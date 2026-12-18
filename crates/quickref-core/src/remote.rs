@@ -84,6 +84,8 @@ struct DevDocsEntry {
 struct DashManifestEntry {
     title: Option<String>,
     source: Option<String>,
+    #[serde(rename = "versionPrefix")]
+    version_prefix: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -91,7 +93,7 @@ struct DashCatalogEntry {
     name: String,
     title: String,
     #[serde(default)]
-    versions: Vec<String>,
+    versions: Vec<Option<String>>,
     #[serde(default)]
     icon: Option<String>,
     #[serde(default)]
@@ -185,7 +187,8 @@ pub fn parse_feed(xml: &str) -> DashFeed {
             _ => {}
         }
     }
-    if !feed.latest.is_empty() && !feed.versions.contains(&feed.latest) {
+    if !feed.latest.is_empty() {
+        feed.versions.retain(|version| version != &feed.latest);
         feed.versions.insert(0, feed.latest.clone());
     }
     feed
@@ -284,7 +287,7 @@ impl Library {
                     .collect())
             }
             DASH => {
-                let feed = self.dash_feed(id)?;
+                let (_, feed) = self.dash_feed(id)?;
                 Ok(feed
                     .versions
                     .iter()
@@ -357,26 +360,26 @@ impl Library {
             .collect())
     }
 
-    fn dash_feed_name(&self, id: &str) -> Result<String> {
+    fn dash_feed(&self, id: &str) -> Result<(String, DashFeed)> {
         let manifest = self.dash_manifest(false)?;
-        Ok(manifest
+        let entry = manifest
             .get(id)
-            .and_then(|entry| entry.source.clone())
-            .unwrap_or_else(|| id.to_string()))
-    }
-
-    fn dash_feed(&self, id: &str) -> Result<DashFeed> {
-        let feed = self.dash_feed_name(id)?;
-        let url = format!("{DASH_FEEDS}/{feed}.xml");
-        let xml = http::get_text(&url, http::MAX_METADATA)
-            .map_err(|_| invalid(format!("No Dash docset feed is published for {id}.")))?;
-        let parsed = parse_feed(&xml);
-        if parsed.latest.is_empty() && parsed.versions.is_empty() {
+            .ok_or_else(|| invalid(format!("Unknown Dash docset: {id}")))?;
+        let feed_name = entry.source.as_deref().unwrap_or(id);
+        let url = format!("{DASH_FEEDS}/{feed_name}.xml");
+        let xml = http::get_text(&url, http::MAX_METADATA)?;
+        let mut feed = parse_feed(&xml);
+        // Zeal splits families such as Ruby into entries that share one Dash feed.
+        // Keep the feed's actual latest version for the unversioned download URL.
+        if let Some(prefix) = &entry.version_prefix {
+            feed.versions.retain(|version| version.starts_with(prefix));
+        }
+        if feed.versions.is_empty() {
             return Err(invalid(format!(
-                "The Dash feed for {id} does not list any version."
+                "The Dash feed does not list an installable version for {id}."
             )));
         }
-        Ok(parsed)
+        Ok((feed_name.to_string(), feed))
     }
 
     fn dash_catalog(&self, refresh: bool) -> Result<Vec<Docset>> {
@@ -394,7 +397,7 @@ impl Library {
                     .unwrap_or_else(|| id.clone()),
                 provider: DASH.to_string(),
                 version: published
-                    .and_then(|entry| entry.versions.first().cloned())
+                    .and_then(|entry| entry.versions.iter().flatten().next().cloned())
                     .unwrap_or_default(),
                 size: published.and_then(|entry| entry.size).unwrap_or(0),
                 icon: published.and_then(|entry| entry.icon.clone()),
@@ -409,12 +412,15 @@ impl Library {
     }
 
     fn install_dash(&mut self, id: &str, version: Option<&str>) -> Result<Source> {
-        let feed = self.dash_feed(id)?;
-        let feed_name = self.dash_feed_name(id)?;
+        let (feed_name, feed) = self.dash_feed(id)?;
         let requested = version
-            .map(str::to_string)
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| feed.latest.clone());
+            .unwrap_or(&feed.versions[0]);
+        if !feed.versions.iter().any(|version| version == requested) {
+            return Err(invalid(format!(
+                "The Dash feed does not list {id} {requested}."
+            )));
+        }
         let temporary = at(Path::new("."), tempfile::tempdir())?;
         let archive_path = temporary.path().join("download.tgz");
         let mut candidates = Vec::new();
@@ -424,7 +430,7 @@ impl Library {
         }
         candidates.push(format!(
             "{DASH_FEEDS}/zzz/versions/{feed_name}/{}/{feed_name}.tgz",
-            percent_encoding::utf8_percent_encode(&requested, percent_encoding::NON_ALPHANUMERIC)
+            percent_encoding::utf8_percent_encode(requested, percent_encoding::NON_ALPHANUMERIC)
         ));
         let mut errors = Vec::new();
         let mut downloaded = false;
@@ -446,7 +452,8 @@ impl Library {
         let extracted = temporary.path().join("extracted");
         archive::extract(&archive_path, &extracted)?;
         let docset = archive::find_docset(&extracted)?;
-        self.import(&docset)
+        // A downloaded bundle's plist may omit the version; the feed selected this release.
+        self.import_directory(&docset, Some(requested))
     }
 
     fn install_devdocs(&mut self, slug: &str) -> Result<Source> {

@@ -79,7 +79,10 @@
     versionsLoading = true;
     try {
       const entries = await docsetVersions(docset);
-      if (request === versionsRequest) versions = entries;
+      if (request === versionsRequest) {
+        versions = entries;
+        version = entries[0]?.id ?? '';
+      }
     } catch (error) {
       if (request === versionsRequest) versionsError = String(error);
     } finally {
@@ -118,7 +121,8 @@
         onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); dialog.close(); } }} />
     </label>
     <label for="docset-provider">Catalog
-      <select id="docset-provider" bind:value={provider} onchange={() => void loadCatalog()} disabled={downloading}>
+      <select id="docset-provider" value={provider} disabled={downloading}
+        onchange={(event) => { provider = event.currentTarget.value as Provider; void loadCatalog(); }}>
         <option value="devdocs">DevDocs</option>
         <option value="dash">Dash / Zeal</option>
       </select>
@@ -154,7 +158,6 @@
         <label for="docset-version">Version
           <select id="docset-version" bind:value={version} disabled={downloading || versionsLoading || !versions.length}
             onchange={() => { downloadError = ''; }}>
-            {#if provider === 'dash'}<option value="">Latest available</option>{/if}
             {#each versions as choice (choice.id)}<option value={choice.id}>{choice.label}</option>{/each}
           </select>
         </label>
@@ -166,7 +169,7 @@
           <p class="success" role="status">Installed: {installed.name} {installed.version}</p>
           <button type="button" class="primary" onclick={() => onbrowse(installed)}>Browse installed symbols</button>
         {:else}
-          <button type="button" class="primary" disabled={downloading || versionsLoading || !!versionsError}
+          <button type="button" class="primary" disabled={downloading || versionsLoading || !version}
             onclick={() => void install()}>{downloading ? 'Downloading…' : 'Download & install'}</button>
           {#if downloading}<p role="status">Downloading and indexing documentation…</p>{/if}
           {#if downloadError}<p class="failure" role="alert">{downloadError}</p>{/if}

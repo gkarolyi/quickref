@@ -120,13 +120,17 @@ impl Library {
             } else {
                 archive::find_docset(&extracted)?
             };
-            return self.import_directory(&source);
+            return self.import_directory(&source, None);
         }
-        self.import_directory(path)
+        self.import_directory(path, None)
     }
 
-    fn import_directory(&mut self, path: &Path) -> Result<Source> {
-        let (pack, pages) = format::load(path)?;
+    pub(crate) fn import_directory(
+        &mut self,
+        path: &Path,
+        dash_version: Option<&str>,
+    ) -> Result<Source> {
+        let (pack, pages) = format::load(path, dash_version)?;
         let manifest = pack.manifest;
         let source = Source {
             id: manifest.id,

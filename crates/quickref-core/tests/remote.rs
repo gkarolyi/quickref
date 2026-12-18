@@ -36,6 +36,26 @@ fn a_feed_without_a_version_is_not_a_catalog() {
 }
 
 #[test]
+fn a_null_version_in_zeal_metadata_does_not_break_the_catalog() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = Library::open(temp.path()).unwrap();
+    let cache = temp.path().join("cache");
+    fs::create_dir(&cache).unwrap();
+    fs::write(
+        cache.join("dash-manifest.json"),
+        r#"{"Sample":{"title":"Sample"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        cache.join("dash-catalog.json"),
+        r#"[{"name":"Sample","title":"Sample","versions":[null,"3.2"]}]"#,
+    )
+    .unwrap();
+    let catalog = library.catalog(remote::DASH, false).unwrap();
+    assert_eq!(catalog[0].version, "3.2");
+}
+
+#[test]
 fn devdocs_slugs_become_stable_source_names() {
     assert_eq!(remote::devdocs_source_id("ruby~4.0"), "ruby-4.0");
     assert_eq!(remote::devdocs_source_id("go"), "go");

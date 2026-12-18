@@ -111,11 +111,14 @@ async function assertFragment(fragment: string, asset = false) {
 }
 
 async function offlineSmoke() {
-  await Bun.write(join(dataHome, 'org.quickref.desktop', 'cache', 'devdocs-catalog.json'), JSON.stringify([
+  const cache = join(dataHome, 'org.quickref.desktop', 'cache');
+  await Bun.write(join(cache, 'devdocs-catalog.json'), JSON.stringify([
     { name: 'Orbit Toolkit', slug: 'orbit', release: '1.3.0' },
     { name: 'Orbit Toolkit', slug: 'orbit~1.2', release: '1.2.0' },
     { name: 'Survey Field Guide', slug: 'survey', release: '2.4' },
   ]));
+  await Bun.write(join(cache, 'dash-manifest.json'), JSON.stringify({ Orbit_Dash: { title: 'Orbit for Dash' } }));
+  await Bun.write(join(cache, 'dash-catalog.json'), JSON.stringify([{ name: 'Orbit_Dash', title: 'Orbit for Dash', versions: [null, '1.3.0'] }]));
   await cp(fixture('orbit.quickref'), orbit, { recursive: true });
   await cp(orbit, expandedOrbit, { recursive: true });
   const manifest = await Bun.file(join(orbit, 'manifest.json')).json();
@@ -142,6 +145,8 @@ async function offlineSmoke() {
   await click('.catalog-list button');
   await eventually(() => readPage<string[]>(`return Array.from(document.querySelectorAll('#docset-version option'), option => option.textContent);`),
     (versions) => JSON.stringify(versions) === '["1.3.0","1.2.0"]', 'offline version selection');
+  await click('#docset-provider option[value=dash]');
+  await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit for Dash"]', 'switching to the cached Dash / Zeal catalog');
   await key('#docset-filter', '\uE00C');
   await eventually(() => readPage<boolean>(`return !!document.querySelector('${sourcesDialog}[open]');`), Boolean, 'Escape returned from discovery to Sources');
   await key(`${sourcesDialog} button`, '\uE00C');

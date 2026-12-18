@@ -323,13 +323,16 @@ fn dash(root: &Dir) -> Result<(Manifest, Vec<Symbol>)> {
     Ok((manifest, rows.collect::<rusqlite::Result<_>>()?))
 }
 
-pub(crate) fn load(path: &Path) -> Result<(Pack, Dir)> {
+pub(crate) fn load(path: &Path, dash_version: Option<&str>) -> Result<(Pack, Dir)> {
     let root = open(path)?;
     let is_dash = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("docset"));
     let (manifest, symbols, pages) = if is_dash {
-        let (manifest, symbols) = dash(&root)?;
+        let (mut manifest, symbols) = dash(&root)?;
+        if let Some(version) = dash_version {
+            manifest.version = version.to_owned();
+        }
         (
             manifest,
             symbols,
@@ -412,7 +415,7 @@ pub(crate) fn copy_pages(dir: &Dir, destination: &Path) -> Result<()> {
 }
 
 pub fn validate_pack(path: &Path) -> Result<Manifest> {
-    let (pack, pages) = load(path)?;
+    let (pack, pages) = load(path, None)?;
     let temp = at(path, tempfile::tempdir())?;
     copy_pages(&pages, &temp.path().join("pages"))?;
     Ok(pack.manifest)
