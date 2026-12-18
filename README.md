@@ -26,8 +26,11 @@ From the repository root:
 ```sh
 mise trust && mise install && mise run setup
 mise run check  # Rust tests, Svelte types, and headless Chromium keyboard test
-mise run smoke  # Real Tauri/WebKitGTK app in Xvfb; writes artifacts/quickref.png
+mise run smoke           # Fast UI/IPC test in real Tauri/WebKitGTK under Xvfb
+mise run smoke:packaged  # Rebuild and test the binary with embedded frontend assets
 mise run build  # Release binary; no installer
 ```
 
-`mise run dev` is for an interactive desktop. The headless tasks need neither a desktop session nor Node. Set `QUICKREF_SCREENSHOT` to override the screenshot path.
+Use `mise run smoke` for normal UI iteration. It serves the current frontend with Vite and reuses Cargo's dev build when only Svelte, TypeScript, or CSS changes. Stop `mise run dev` first if it is using Vite's port (1420). Use `mise run smoke:packaged` to verify changes to asset embedding or production-only desktop behavior.
+
+Both smoke tasks exercise real IPC and write `artifacts/quickref.png`; set `QUICKREF_SCREENSHOT` to override the path. `mise run dev` is for an interactive desktop. The headless tasks need neither a desktop session nor Node.

@@ -19,7 +19,15 @@ description = "Build the desktop release without generating installers"
 run = "bun --bun run tauri build --no-bundle -- --locked"
 
 [tasks.smoke]
-description = "Test the desktop app in Linux/Xvfb and save a screenshot"
+description = "Test UI changes in real Tauri/WebKitGTK without recompiling for frontend-only edits"
+run = [
+  "test \"$(uname -s)\" = Linux || { echo 'The desktop smoke task currently requires Linux.' >&2; exit 1; }",
+  "cargo build --locked -p quickref --no-default-features",
+  "mise exec cargo:tauri-driver@2.0.6 -- xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bun tests/desktop-dev.ts",
+]
+
+[tasks."smoke:packaged"]
+description = "Build and test the desktop binary with embedded frontend assets (no installer)"
 run = [
   "test \"$(uname -s)\" = Linux || { echo 'The desktop smoke task currently requires Linux.' >&2; exit 1; }",
   "bun --bun run tauri build --debug --no-bundle -- --locked",
