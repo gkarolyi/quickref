@@ -38,3 +38,5 @@ Use `mise run smoke` for normal UI iteration. It serves the current frontend wit
 Both smoke tasks exercise real IPC and write `artifacts/quickref.png`; set `QUICKREF_SCREENSHOT` to override the path. `mise run dev` is for an interactive desktop. The headless tasks need neither a desktop session nor Node.
 
 For an opt-in live check, run `QUICKREF_LIVE_DOCSETS=1 mise run smoke`. It downloads Rails and Go from DevDocs into a temporary profile, reopens their documentation after a restart, and writes `artifacts/quickref-{discovery,downloaded,rails,go}.png`. The default check and desktop smoke runs do not contact documentation providers.
+
+Run `QUICKREF_LIVE_DASH=Boost mise run smoke:packaged` to time a large Dash download and install in a temporary profile. The test reports stage transitions, checks that the installed symbols can be browsed, and saves `artifacts/quickref-dash-download.png` if the server reports a total and the test catches the transfer in progress.

@@ -17,6 +17,7 @@ const expandedOrbit = join(temporary, 'orbit-expanded.quickref');
 const survey = join(temporary, 'Survey.docset');
 const dataHome = join(temporary, 'data');
 const live = process.env.QUICKREF_LIVE_DOCSETS === '1';
+const liveDash = process.env.QUICKREF_LIVE_DASH;
 let requests = 0;
 const trap = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { requests++; return new Response('Unexpected documentation request'); } });
 
@@ -376,6 +377,51 @@ async function capture(path: string, frame = false) {
   await Bun.write(path, Buffer.from(png, 'base64'));
 }
 
+async function liveDashInstall(name: string) {
+  await start();
+  await eventually(() => readPage<boolean>(`return !!document.querySelector('.sources-button');`), Boolean, 'QuickRef toolbar');
+  await openDiscovery();
+  await click('#docset-provider option[value=dash]');
+  await key('#docset-filter', name);
+  const snapshot = () => readPage<{ stage?: string; fraction: number; error?: string; installed: boolean }>(`
+    const detail = document.querySelector('#discover-docsets .detail');
+    return { stage: detail?.querySelector('.install-progress')?.dataset.stage,
+      fraction: detail?.querySelector('progress')?.position ?? -1,
+      error: document.querySelector('#discover-docsets [role=alert]')?.textContent,
+      installed: !!detail?.querySelector('.success') };
+  `);
+  const checkState = async () => {
+    const state = await snapshot();
+    if (state.error) throw new Error(state.error);
+    return state;
+  };
+  await eventually(async () => { await checkState(); return catalogNames(); }, (names) => names.includes(name), `${name} in the Dash catalog`, 90_000);
+  const row = await readPage<number>(`return Array.from(document.querySelectorAll('.catalog-list .symbol-name')).findIndex(el => el.textContent === ${JSON.stringify(name)});`);
+  await click(`.catalog-list li:nth-child(${row + 1}) button`);
+  await eventually(async () => {
+    await checkState();
+    return readPage<boolean>(`return !!document.querySelector('#discover-docsets .detail .primary:enabled');`);
+  }, Boolean, 'an installable Dash version', 90_000);
+  const started = performance.now();
+  let previous: string | undefined;
+  let captured = false;
+  await click('#discover-docsets .detail .primary');
+  await eventually(async () => {
+    const state = await checkState();
+    if (state.stage !== previous) {
+      previous = state.stage;
+      console.log(`${name}: ${state.stage ?? (state.installed ? 'installed' : 'waiting')} at ${((performance.now() - started) / 1000).toFixed(1)}s`);
+    }
+    if (!captured && state.stage === 'downloading' && state.fraction >= 0.25 && state.fraction < 0.95) {
+      captured = true;
+      await capture(join(dirname(screenshot), 'quickref-dash-download.png'));
+    }
+    return state.installed;
+  }, Boolean, `installed ${name}`, 600_000);
+  await click('#discover-docsets .detail .primary');
+  await eventually(browsedSymbols, (names) => names.length > 0, `indexed ${name} symbols`);
+}
+
 async function liveDocsets() {
   await start();
   await eventually(() => readPage<boolean>(`return !!document.querySelector('.sources-button');`), Boolean, 'QuickRef toolbar');
@@ -431,7 +477,8 @@ try {
     try { return (await webdriver<{ ready: boolean }>('/status')).ready; }
     catch { return false; }
   }, Boolean, 'WebKitWebDriver to start');
-  if (live) await liveDocsets();
+  if (liveDash) await liveDashInstall(liveDash);
+  else if (live) await liveDocsets();
   else await offlineSmoke();
 } finally {
   try { await stop(); }
