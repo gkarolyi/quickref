@@ -28,7 +28,13 @@ test('keyboard access to Sources, search, outline, and history', async () => {
       () => view.evaluate<boolean>(`document.activeElement === document.querySelector('input')`),
       Boolean, 'the search field to receive keyboard focus',
     );
-    await view.press('Tab');
+    if (mac) {
+      // macOS can skip buttons in the Tab order depending on keyboard settings.
+      // Start from a focused button so Enter and Escape are tested either way.
+      await view.evaluate(`document.querySelector('.sources-button').focus()`);
+    } else {
+      await view.press('Tab');
+    }
     expect(await view.evaluate<boolean>(`document.activeElement.matches('.sources-button')`)).toBe(true);
     await view.press('Enter');
     await eventually(
@@ -36,7 +42,10 @@ test('keyboard access to Sources, search, outline, and history', async () => {
       Boolean, 'the empty Installed Sources dialog',
     );
     await view.press('Escape');
-    expect(await view.evaluate<boolean>(`!document.querySelector('#installed-sources[open]') && document.activeElement.matches('.sources-button')`)).toBe(true);
+    await eventually(
+      () => view.evaluate<boolean>(`!document.querySelector('#installed-sources[open]') && document.activeElement.matches('.sources-button')`),
+      Boolean, 'Escape to close Sources and restore focus to its button',
+    );
     await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
     await view.type('enumerate');
     await eventually(
