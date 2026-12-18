@@ -1,12 +1,18 @@
+mod archive;
 mod format;
+mod http;
+pub mod remote;
 mod render;
 mod store;
 
 pub use format::{Manifest, build_pack, validate_pack};
+pub use remote::{DASH, DEVDOCS, Docset, DocsetVersion};
 pub use store::{BrowsePage, Document, Hit, Library, Source};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("{0}")]
+    Network(String),
     #[error("{0}")]
     Invalid(String),
     #[error("{0}: {1}")]

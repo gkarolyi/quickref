@@ -20,14 +20,13 @@ pub struct Manifest {
     pub attribution: String,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Symbol {
-    name: String,
-    kind: String,
-    target: String,
+pub struct Symbol {
+    pub name: String,
+    pub kind: String,
+    pub target: String,
 }
-
 pub(crate) struct IndexedSymbol {
     pub name: String,
     pub kind: String,
@@ -224,6 +223,38 @@ fn index(symbols: Vec<Symbol>, pages: &Dir) -> Result<Vec<IndexedSymbol>> {
         .collect()
 }
 
+/// Read a target from a Dash search index.
+///
+/// Dash writes the entry name in front of the location, for example
+/// `<dash_entry_name=Read>docs/http.html#//dash_ref_Read/Method/Read/0`, and
+/// addresses anchors with its own `//dash_ref_` scheme. The location is kept
+/// and the anchor is reduced to the identifier that the page really uses.
+fn dash_target(raw: &str) -> String {
+    let mut rest = raw;
+    while let Some(stripped) = rest.strip_prefix('<') {
+        match stripped.find('>') {
+            Some(index) => rest = &stripped[index + 1..],
+            None => break,
+        }
+    }
+    let (page, fragment) = match rest.split_once('#') {
+        Some((page, fragment)) => (page, Some(fragment)),
+        None => (rest, None),
+    };
+    let Some(fragment) = fragment else {
+        return page.to_string();
+    };
+    let Some(anchor) = fragment.strip_prefix("//dash_ref_") else {
+        return format!("{page}#{fragment}");
+    };
+    let name = anchor.split('/').next().unwrap_or_default();
+    if name.is_empty() {
+        page.to_string()
+    } else {
+        format!("{page}#{name}")
+    }
+}
+
 fn dash(root: &Dir) -> Result<(Manifest, Vec<Symbol>)> {
     let plist: plist::Dictionary =
         plist::from_bytes(&read(root, "Contents/Info.plist", 1024 * 1024)?)
@@ -282,10 +313,11 @@ fn dash(root: &Dir) -> Result<(Manifest, Vec<Symbol>)> {
         PrepFlags::SQLITE_PREPARE_NO_VTAB,
     )?;
     let rows = stmt.query_map([], |row| {
+        let raw: String = row.get(2)?;
         Ok(Symbol {
             name: row.get(0)?,
             kind: row.get(1)?,
-            target: row.get(2)?,
+            target: dash_target(&raw),
         })
     })?;
     Ok((manifest, rows.collect::<rusqlite::Result<_>>()?))

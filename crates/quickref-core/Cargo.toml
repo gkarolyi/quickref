@@ -15,3 +15,7 @@ scraper = { version = "0.25", default-features = false }
 tempfile = "3"
 thiserror = "2"
 base64 = "0.22"
+ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tar = "0.4"
+zip = { version = "4", default-features = false, features = ["deflate"] }

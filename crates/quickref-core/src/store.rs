@@ -1,4 +1,4 @@
-use crate::{Result, at, format, invalid, render};
+use crate::{Result, archive, at, format, invalid, render};
 use cap_std::{ambient_authority, fs::Dir};
 use rusqlite::{Connection, OptionalExtension, Row, functions::FunctionFlags, params};
 use serde::Serialize;
@@ -40,6 +40,7 @@ pub struct Document {
 }
 
 pub struct Library {
+    pub(crate) root: PathBuf,
     content: PathBuf,
     db: Connection,
 }
@@ -102,10 +103,29 @@ impl Library {
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
             |ctx| Ok(rank(ctx.get_raw(0).as_str()?, ctx.get_raw(1).as_str()?)),
         )?;
-        Ok(Self { content, db })
+        Ok(Self {
+            root: root.to_path_buf(),
+            content,
+            db,
+        })
     }
 
     pub fn import(&mut self, path: &Path) -> Result<Source> {
+        if archive::supported(path) && at(path, fs::symlink_metadata(path))?.is_file() {
+            let temporary = at(&self.root, tempfile::tempdir_in(&self.root))?;
+            let extracted = temporary.path().join("extracted");
+            archive::extract(path, &extracted)?;
+            let source = if extracted.join("manifest.json").is_file() {
+                extracted
+            } else {
+                archive::find_docset(&extracted)?
+            };
+            return self.import_directory(&source);
+        }
+        self.import_directory(path)
+    }
+
+    fn import_directory(&mut self, path: &Path) -> Result<Source> {
         let (pack, pages) = format::load(path)?;
         let manifest = pack.manifest;
         let source = Source {
