@@ -1,10 +1,10 @@
 # Import and build offline documentation
 
-Choose **Sources → Discover docsets…** to search DevDocs or Dash/Zeal. Select a docset and version, then choose **Download & install**. Try **Ruby on Rails** or **Go** in DevDocs. Discovery and downloading require a connection; the installed documentation does not.
+Choose **Sources → Discover** to search DevDocs or Dash/Zeal. Select a docset and version, then choose **Download & install**. Try **Ruby on Rails** or **Go** in DevDocs. Discovery and downloading require a connection; the installed documentation does not.
 
 For local documentation, choose **Import…** and enter the path to a QuickRef pack, Dash `.docset` directory, or `.zip`, `.tgz`, or `.tar.gz` archive. The archive must contain a single top-level `.docset` directory or the QuickRef pack files at its root. QuickRef copies the content to its app data directory and indexes it into SQLite, so the original can be moved or removed. A source ID and version can be installed only once.
 
-Choose **Sources** to see what’s installed and browse the indexed symbols for an exact version without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close the list without changing your page.
+Choose **Sources → Installed** to browse the indexed symbols for an exact version without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close Sources without changing your page.
 
 Use the source selector or type `orbit:rotate` to scope by source ID (the display name also works). Results show the source and version. Press **Cmd/Ctrl+L**, use **↑/↓**, and press **Enter** to open the result's exact section. **Esc** leaves search, and the Back and Forward buttons (or **Alt+←/→**) navigate the reader history. The outline groups indexed symbols on the current page by kind.
 

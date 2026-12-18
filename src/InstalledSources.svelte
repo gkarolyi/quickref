@@ -1,9 +1,9 @@
 <script lang="ts">
   import { browseSource, sourceKey, type BrowsePage, type InstalledEntry, type Source } from './library';
 
-  let { dialog = $bindable(), selectedKey = $bindable(''), sources, onopen, ondiscover }: {
-    dialog?: HTMLDialogElement; selectedKey?: string; sources: Source[] | null | undefined;
-    onopen: (entry: InstalledEntry) => void; ondiscover: () => void;
+  let { selectedKey = $bindable(''), sources, onopen }: {
+    selectedKey?: string; sources: Source[] | null | undefined;
+    onopen: (entry: InstalledEntry) => void;
   } = $props();
 
   const selected = $derived(sources?.find((source) => sourceKey(source) === selectedKey));
@@ -35,14 +35,13 @@
   }
 </script>
 
-<dialog bind:this={dialog} id="installed-sources" aria-labelledby="installed-sources-title">
-  <h2 id="installed-sources-title">Installed Sources</h2>
+<section id="installed-sources" aria-label="Installed sources">
   {#if sources === undefined}
     <p role="status">Loading installed sources…</p>
   {:else if sources === null}
     <p role="alert">Could not load installed sources.</p>
   {:else if sources.length === 0}
-    <p>No sources installed. Discover docsets to download, or use Import… to add local documentation.</p>
+    <p>No sources installed. Use Discover to download a docset, or Import… to add local documentation.</p>
   {:else}
     <label for="installed-version">Source and version</label>
     <select id="installed-version" bind:value={selectedKey} onchange={() => { pagination = { key: selectedKey, page: 0 }; }}>
@@ -72,7 +71,7 @@
       <ul class="browse-symbols" aria-label="Indexed symbols">
         {#each result.entries as entry (entry.id)}
           <li>
-            <button type="button" class="search-result" onclick={() => { dialog?.close(); onopen(entry); }}>
+            <button type="button" class="search-result" onclick={() => onopen(entry)}>
               <span class="symbol-name">{entry.name}</span><small>{entry.kind}</small>
             </button>
           </li>
@@ -80,15 +79,10 @@
       </ul>
     {/if}
   {/if}
-
-  <div class="dialog-actions">
-    <button type="button" onclick={ondiscover}>Discover docsets…</button>
-    <button type="button" onclick={() => dialog?.close()}>Close</button>
-  </div>
-</dialog>
+</section>
 
 <style>
-  dialog { width: min(540px, 90vw); }
+  p { margin: 8px 0; }
   label { display: block; margin-top: 14px; }
   select { width: 100%; margin: 5px 0 0; padding: 6px; border: 1px solid #55585c; border-radius: 4px; background: var(--reader); }
   h3 { margin: 12px 0 6px; font-size: 14px; }
@@ -97,5 +91,4 @@
   .browse-pages button:not(:disabled):hover { background: var(--selection); }
   .browse-pages button:disabled { opacity: .45; }
   .browse-symbols { max-height: min(38vh, 295px); overflow: auto; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 5px; background: var(--reader); }
-  .dialog-actions { margin-top: 14px; }
 </style>

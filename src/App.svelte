@@ -1,8 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
-  import DiscoverDocsets from './DiscoverDocsets.svelte';
-  import InstalledSources from './InstalledSources.svelte';
+  import Sources from './Sources.svelte';
   import Reader from './Reader.svelte';
   import SymbolOutline from './SymbolOutline.svelte';
   import { importSource, readDocument, search, sourceKey, sources, type Entry, type ImportedDocument, type Source } from './library';
@@ -24,8 +23,7 @@
   let field: HTMLInputElement;
   let installed = $state<Source[] | null>();
   let sourcesDialog = $state<HTMLDialogElement>();
-  let selectedSourceKey = $state('');
-  let discovering = $state(false);
+  let downloading = $state(false);
   let importDialog: HTMLDialogElement;
   let pathField: HTMLInputElement;
   let importPath = $state('');
@@ -50,11 +48,11 @@
 
   onMount(() => {
     let mounted = true;
-    const find = () => { if (!importDialog.open && !discovering) openSymbolSearch(); };
-    const back = () => { if (!importDialog.open && !sourcesDialog?.open && !discovering) moveHistory(-1); };
-    const forward = () => { if (!importDialog.open && !sourcesDialog?.open && !discovering) moveHistory(1); };
+    const find = () => { if (!importDialog.open && !downloading) openSymbolSearch(); };
+    const back = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(-1); };
+    const forward = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(1); };
     const resizeReader = (delta: number) => {
-      if (page && !importDialog.open && !sourcesDialog?.open && !discovering) {
+      if (page && !importDialog.open && !sourcesDialog?.open) {
         readingSize = Math.min(160, Math.max(80, readingSize + delta));
       }
     };
@@ -149,24 +147,13 @@
       query = '';
       importPath = '';
       importDialog.close();
+      sourcesDialog?.close();
       if (addedEntries[0]) open(addedEntries.find((entry) => entry.version === added.version) ?? addedEntries[0]);
     } catch (error) {
       importError = String(error);
     } finally {
       importing = false;
     }
-  }
-
-  function showDiscovery() {
-    sourcesDialog?.close();
-    discovering = true;
-  }
-
-  async function returnToSources(source?: Source) {
-    if (source) selectedSourceKey = sourceKey(source);
-    discovering = false;
-    await tick();
-    sourcesDialog?.showModal();
   }
 
   function recordDownload(source: Source) {
@@ -218,7 +205,7 @@
   }
 
   function shortcuts(event: KeyboardEvent) {
-    if (importDialog?.open || discovering) return;
+    if (importDialog?.open || downloading) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
       event.preventDefault();
@@ -287,7 +274,7 @@
     </div>
 
     <div class="toolbar-group tools-right">
-      <button type="button" class="sources-button" aria-label="Installed Sources" aria-haspopup="dialog" onclick={() => sourcesDialog?.showModal()}>Sources</button>
+      <button type="button" class="sources-button" aria-haspopup="dialog" onclick={() => sourcesDialog?.showModal()}>Sources</button>
       <button type="button" class="import-button" onclick={showImport}>Import…</button>
       <button type="button" class="tool" aria-label="Toggle symbol outline" aria-pressed={showOutline} title="Toggle symbol outline" onclick={() => { showOutline = !showOutline; }}><Icon name="outline" /></button>
     </div>
@@ -299,10 +286,7 @@
   </div>
 </div>
 
-<InstalledSources bind:dialog={sourcesDialog} bind:selectedKey={selectedSourceKey} sources={installed} onopen={open} ondiscover={showDiscovery} />
-{#if discovering}
-  <DiscoverDocsets onback={() => void returnToSources()} oninstalled={recordDownload} onbrowse={(source) => void returnToSources(source)} />
-{/if}
+<Sources bind:dialog={sourcesDialog} bind:downloading sources={installed} onopen={open} onimport={showImport} oninstalled={recordDownload} />
 
 <dialog bind:this={importDialog} aria-labelledby="import-title" oncancel={(event) => { if (importing) event.preventDefault(); }}>
   <form onsubmit={install}>

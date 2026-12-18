@@ -72,7 +72,7 @@ const check = (condition: unknown, message: string) => { if (!condition) throw n
 const searchInput = 'input[role=combobox]';
 const heading = () => readPage<string>(`return document.querySelector('.imported-heading h1')?.textContent`);
 const options = () => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option] .symbol-name'), el => el.textContent)`);
-const sourcesDialog = '#installed-sources';
+const sourcesDialog = '#sources';
 const browsedSymbols = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.browse-symbols .symbol-name'), el => el.textContent)`);
 const selectVersion = (version: string) => click(`#installed-version option[value='${JSON.stringify(['orbit', version])}']`);
 
@@ -200,13 +200,26 @@ async function offlineSmoke() {
     (versions) => JSON.stringify(versions) === '["1.3.0","1.2.0"]', 'offline version selection');
   await click('#docset-provider option[value=dash]');
   await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit for Dash"]', 'switching to the cached Dash / Zeal catalog');
+  await click('#docset-provider option[value=devdocs]');
+  await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit Toolkit"]', 'switching back to the cached DevDocs catalog');
+  await click('.catalog-list button');
+  await eventually(() => readPage<string>(`return document.querySelector('#docset-version').value;`), (version) => version === 'orbit', 'DevDocs version details');
+  await click('#sources-installed');
+  check(await readPage<boolean>(`return document.querySelector('#sources-installed').getAttribute('aria-pressed') === 'true' && document.querySelector('#discover-docsets').parentElement.hidden;`), 'Installed did not replace Discover in the Sources window');
+  await click('#sources-discover');
+  check(await readPage<boolean>(`return document.querySelectorAll('dialog[open]').length === 1 && document.querySelector('#docset-filter').value === 'orbit';`), 'Switching views reopened a dialog or lost the catalog filter');
+  await capture(join(dirname(screenshot), 'quickref-sources-discover.png'));
   await key('#docset-filter', '\uE00C');
-  await eventually(() => readPage<boolean>(`return !!document.querySelector('${sourcesDialog}[open]');`), Boolean, 'Escape returned from discovery to Sources');
-  await key(`${sourcesDialog} button`, '\uE00C');
-  await importPath(join(temporary, 'missing.quickref'));
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.matches('.sources-button');`), Boolean, 'Escape closed Sources from discovery');
+  await click('.sources-button');
+  await click(`${sourcesDialog} .dialog-actions button:first-child`);
+  await key('#import-path', join(temporary, 'missing.quickref'));
+  await key('#import-path', '\uE007');
   await eventually(() => readPage<string>(`return document.querySelector('dialog [role=alert]')?.textContent`),
     (message) => message?.includes('missing.quickref'), 'readable import error');
-  await click('dialog[open] button[type=button]');
+  await click('dialog[open]:not(#sources) button[type=button]');
+  check(await readPage<boolean>(`return document.querySelectorAll('dialog[open]').length === 1 && document.activeElement.matches('#sources .dialog-actions button:first-child');`), 'Cancel import did not return focus to Sources');
+  await click(`${sourcesDialog} .dialog-actions button:last-child`);
   // The failed path remains editable when reopening the dialog.
   await click('.import-button');
   await webdriver(`${elementPath(await element('#import-path'))}/clear`, 'POST', {});
@@ -314,7 +327,7 @@ async function offlineSmoke() {
   await eventually(browsedSymbols, (names) => names.length === 4, 'visible installed source for screenshot');
 
   await capture(screenshot, true);
-  await key(`${sourcesDialog} button`, '\uE00C');
+  await click(`${sourcesDialog} .dialog-actions button:last-child`);
   await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]');`), Boolean, 'Sources closed before reader shortcuts');
   await assertReaderShortcuts();
   console.log(`Desktop import/restart/browsing/reader smoke passed. Screenshot: ${screenshot}`);
@@ -357,7 +370,7 @@ async function assertReaderShortcuts() {
 const catalogNames = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.catalog-list .symbol-name'), el => el.textContent);`);
 async function openDiscovery() {
   await click('.sources-button');
-  await click('#installed-sources .dialog-actions button:first-child');
+  await click('#sources-discover');
   await eventually(() => readPage<boolean>(`return document.activeElement.id === 'docset-filter';`), Boolean, 'focus in the discovery filter');
 }
 

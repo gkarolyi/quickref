@@ -38,12 +38,12 @@ test('keyboard access to Sources, search, outline, and history', async () => {
     expect(await view.evaluate<boolean>(`document.activeElement.matches('.sources-button')`)).toBe(true);
     await view.press('Enter');
     await eventually(
-      () => view.evaluate<boolean>(`document.querySelector('#installed-sources[open]')?.textContent.includes('No sources installed') ?? false`),
-      Boolean, 'the empty Installed Sources dialog',
+      () => view.evaluate<boolean>(`document.querySelector('#sources[open] #installed-sources')?.textContent.includes('No sources installed') ?? false`),
+      Boolean, 'the empty Installed view in Sources',
     );
     await view.press('Escape');
     await eventually(
-      () => view.evaluate<boolean>(`!document.querySelector('#installed-sources[open]') && document.activeElement.matches('.sources-button')`),
+      () => view.evaluate<boolean>(`!document.querySelector('#sources[open]') && document.activeElement.matches('.sources-button')`),
       Boolean, 'Escape to close Sources and restore focus to its button',
     );
     await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
@@ -95,14 +95,15 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
           if (command === 'docset_versions') return [{ id: '2.4', label: '2.4' }];
           if (command === 'download_docset') {
             window.installStep = (event) => args.progress.onmessage(event);
-            return new Promise((_, reject) => { window.failInstall = reject; });
+            return new Promise((resolve, reject) => { window.finishInstall = resolve; window.failInstall = reject; });
           }
+          if (command === 'browse_source') return { entries: [], has_more: false };
           throw new Error(command);
         },
       };
     })()`);
     await view.click('.sources-button');
-    await view.click('#installed-sources .dialog-actions button:first-child');
+    await view.click('#sources-discover');
     await view.evaluate(`(() => {
       const provider = document.getElementById('docset-provider');
       provider.value = 'dash';
@@ -118,6 +119,8 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
       label,
     );
     await assertStage('preparing', 'Preparing download…');
+    await view.press('Escape');
+    expect(await view.evaluate(`!!document.querySelector('#sources[open] #sources-installed:disabled') && !!document.querySelector('#sources .dialog-actions button:last-child:disabled')`)).toBe(true);
     await view.evaluate(`installStep({ stage: 'downloading', part: 'archive', received: 1024, total: null })`);
     await assertStage('downloading', 'Downloading archive…');
     expect(await view.evaluate(`document.querySelector('.install-progress progress').hasAttribute('value')`)).toBe(false);
@@ -135,6 +138,13 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
     await view.evaluate(`failInstall('Indexing symbols failed: fixture error')`);
     await waitFor(`document.querySelector('#discover-docsets [role=alert]')?.textContent === 'Indexing symbols failed: fixture error'`, 'stage-specific failure');
     expect(await view.evaluate(`!document.querySelector('.install-progress') && !!document.querySelector('#discover-docsets .primary:enabled')`)).toBe(true);
+    await view.click('#discover-docsets .primary');
+    await assertStage('preparing', 'Preparing download…');
+    await view.evaluate(`finishInstall({id: 'survey', name: 'Survey Field Guide', version: '2.4', attribution: ''})`);
+    await waitFor(`!!document.querySelector('#discover-docsets .success')`, 'successful retry');
+    await view.click('#discover-docsets .primary');
+    await waitFor(`document.activeElement.id === 'installed-version' && document.activeElement.selectedOptions[0]?.textContent.includes('Survey Field Guide — 2.4')`, 'browse the exact installed version in Sources');
+    expect(await view.evaluate(`document.querySelectorAll('dialog[open]').length`)).toBe(1);
   } finally {
     await server.close();
   }

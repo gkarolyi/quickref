@@ -2,14 +2,13 @@
   import { onMount } from 'svelte';
   import { docsetCatalog, docsetVersions, downloadDocset, type Docset, type DocsetVersion, type InstallProgress, type Provider, type Source } from './library';
 
-  let { onback, oninstalled, onbrowse }: {
-    onback: () => void;
+  let { downloading = $bindable(false), onclose, oninstalled, onbrowse }: {
+    downloading?: boolean;
+    onclose: () => void;
     oninstalled: (source: Source) => void;
     onbrowse: (source: Source) => void;
   } = $props();
 
-  let dialog: HTMLDialogElement;
-  let filter: HTMLInputElement;
   let provider = $state<Provider>('devdocs');
   let query = $state('');
   let catalog = $state<Docset[]>([]);
@@ -21,7 +20,6 @@
   let versionsLoading = $state(false);
   let versionsError = $state('');
   let progress = $state<InstallProgress>();
-  const downloading = $derived(progress !== undefined);
   let downloadError = $state('');
   let downloaded = $state<Record<string, Source>>({});
   let catalogRequest = 0;
@@ -58,11 +56,7 @@
     return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
   }
 
-  onMount(() => {
-    dialog.showModal();
-    filter.focus();
-    void loadCatalog();
-  });
+  onMount(() => { void loadCatalog(); });
 
   async function loadCatalog(refresh = false) {
     const request = ++catalogRequest;
@@ -111,6 +105,7 @@
   async function install() {
     if (!selected || !selectionKey || downloading || installed) return;
     const key = selectionKey;
+    downloading = true;
     progress = { stage: 'preparing' };
     downloadError = '';
     let active = true;
@@ -123,22 +118,17 @@
     } finally {
       active = false;
       progress = undefined;
+      downloading = false;
     }
   }
 </script>
 
-<dialog id="discover-docsets" bind:this={dialog} aria-labelledby="discover-title" onclose={onback}
-  oncancel={(event) => { if (downloading) event.preventDefault(); }}>
-  <header>
-    <p class="eyebrow">QuickRef library</p>
-    <h2 id="discover-title">Discover docsets</h2>
-    <p>Download documentation to search and read offline.</p>
-  </header>
+<section id="discover-docsets" aria-label="Discover docsets">
 
   <div class="filters">
     <label for="docset-filter">Find a docset
-      <input id="docset-filter" type="search" placeholder="e.g. Rails, Go, PostgreSQL" bind:this={filter} bind:value={query} disabled={downloading}
-        onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); dialog.close(); } }} />
+      <input id="docset-filter" type="search" placeholder="e.g. Rails, Go, PostgreSQL" bind:value={query} disabled={downloading}
+        onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onclose(); } }} />
     </label>
     <label for="docset-provider">Catalog
       <select id="docset-provider" value={provider} disabled={downloading}
@@ -212,17 +202,9 @@
       {/if}
     </section>
   </div>
-
-  <div class="dialog-actions">
-    <button type="button" disabled={downloading} onclick={() => dialog.close()}>Back to Sources</button>
-  </div>
-</dialog>
+</section>
 
 <style>
-  dialog { width: min(760px, 94vw); max-height: 90vh; overflow: auto; }
-  header p { margin: 5px 0; }
-  header .eyebrow { color: var(--accent); font-size: 11px; letter-spacing: .13em; font-weight: 700; text-transform: uppercase; }
-  h2 { font-size: 23px; margin-bottom: 5px; }
   h3 { margin: 0 0 9px; font-size: 15px; }
   .filters { display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 9px; margin: 17px 0; }
   label { display: block; font-size: 12px; font-weight: 600; }
@@ -244,7 +226,6 @@
   button.primary { margin-top: 9px; background: var(--selection); border-color: var(--accent); }
   button.primary:not(:disabled):hover { filter: brightness(1.25); }
   button:disabled { opacity: .55; }
-  .dialog-actions { margin-top: 15px; }
   @media (max-width: 560px) {
     .filters { grid-template-columns: 1fr auto; }
     .filters label:first-child { grid-column: 1 / -1; }
