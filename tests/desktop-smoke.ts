@@ -12,6 +12,8 @@ const fixture = (name: string) => resolve('fixtures', name);
 const orbit = join(temporary, 'orbit.quickref');
 const expandedOrbit = join(temporary, 'orbit-expanded.quickref');
 const survey = join(temporary, 'Survey.docset');
+const dataHome = join(temporary, 'data');
+const live = process.env.QUICKREF_LIVE_DOCSETS === '1';
 let requests = 0;
 const trap = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { requests++; return new Response('Unexpected documentation request'); } });
 
@@ -25,7 +27,11 @@ nativeListener.stop();
 const origin = `http://127.0.0.1:${port}`;
 const driver = Bun.spawn(['tauri-driver', '--port', String(port), '--native-port', String(nativePort)], {
   stdout: 'inherit', stderr: 'inherit',
-  env: { ...process.env, XDG_DATA_HOME: join(temporary, 'data'), XDG_CACHE_HOME: join(temporary, 'cache') },
+  env: {
+    ...process.env, XDG_DATA_HOME: dataHome, XDG_CACHE_HOME: join(temporary, 'cache'),
+    // WebKit's accelerated snapshot can omit tiles from very long documentation pages.
+    ...(live ? { WEBKIT_DISABLE_COMPOSITING_MODE: '1' } : {}),
+  },
 });
 
 async function webdriver<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -104,7 +110,12 @@ async function assertFragment(fragment: string, asset = false) {
   }
 }
 
-try {
+async function offlineSmoke() {
+  await Bun.write(join(dataHome, 'org.quickref.desktop', 'cache', 'devdocs-catalog.json'), JSON.stringify([
+    { name: 'Orbit Toolkit', slug: 'orbit', release: '1.3.0' },
+    { name: 'Orbit Toolkit', slug: 'orbit~1.2', release: '1.2.0' },
+    { name: 'Survey Field Guide', slug: 'survey', release: '2.4' },
+  ]));
   await cp(fixture('orbit.quickref'), orbit, { recursive: true });
   await cp(orbit, expandedOrbit, { recursive: true });
   const manifest = await Bun.file(join(orbit, 'manifest.json')).json();
@@ -117,10 +128,6 @@ try {
   await cp(fixture('Survey.docset'), survey, { recursive: true });
   const page = join(survey, 'Contents/Resources/Documents/bearings.html');
   await Bun.write(page, (await Bun.file(page).text()).replaceAll('31979', String(trap.port)));
-  await eventually(async () => {
-    try { return (await webdriver<{ ready: boolean }>('/status')).ready; }
-    catch { return false; }
-  }, Boolean, 'WebKitWebDriver to start');
 
   await start();
   await eventually(() => readPage<string>(`return document.querySelector('.doc-section[data-current="true"]')?.id`),
@@ -129,6 +136,15 @@ try {
   check(await readPage<boolean>(`return document.querySelector('${sourcesDialog}[open]')?.textContent.includes('No sources installed')`), 'The sample was not distinguished from installed sources');
   await key(`${sourcesDialog} button`, '\uE00C');
   await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.matches('.sources-button')`), Boolean, 'Escape returned focus to Sources');
+  await openDiscovery();
+  await key('#docset-filter', 'orbit');
+  await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit Toolkit"]', 'a filtered, grouped offline catalog');
+  await click('.catalog-list button');
+  await eventually(() => readPage<string[]>(`return Array.from(document.querySelectorAll('#docset-version option'), option => option.textContent);`),
+    (versions) => JSON.stringify(versions) === '["1.3.0","1.2.0"]', 'offline version selection');
+  await key('#docset-filter', '\uE00C');
+  await eventually(() => readPage<boolean>(`return !!document.querySelector('${sourcesDialog}[open]');`), Boolean, 'Escape returned from discovery to Sources');
+  await key(`${sourcesDialog} button`, '\uE00C');
   await importPath(join(temporary, 'missing.quickref'));
   await eventually(() => readPage<string>(`return document.querySelector('dialog [role=alert]')?.textContent`),
     (message) => message?.includes('missing.quickref'), 'readable import error');
@@ -216,18 +232,90 @@ try {
   await selectVersion('1.2.0');
   await eventually(browsedSymbols, (names) => names.length === 4, 'visible installed source for screenshot');
 
-  // WebKit's screenshot can lag behind DOM updates; wait for a painted frame.
+  await capture(screenshot, true);
+  console.log(`Desktop import/restart/browsing/reader smoke passed. Screenshot: ${screenshot}`);
+}
+
+const catalogNames = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.catalog-list .symbol-name'), el => el.textContent);`);
+async function openDiscovery() {
+  await click('.sources-button');
+  await click('#installed-sources .dialog-actions button:first-child');
+  await eventually(() => readPage<boolean>(`return document.activeElement.id === 'docset-filter';`), Boolean, 'focus in the discovery filter');
+}
+
+async function capture(path: string, frame = false) {
+  // WebKit's screenshot can lag behind DOM updates; wait for painted frames.
   const afterPaint = () => webdriver(`${session}/execute/async`, 'POST', {
     script: 'const done = arguments[arguments.length - 1]; requestAnimationFrame(() => requestAnimationFrame(() => done()));',
     args: [],
   });
-  await webdriver(`${session}/frame`, 'POST', { id: await element('iframe') });
-  try { await afterPaint(); }
-  finally { await webdriver(`${session}/frame`, 'POST', { id: null }); }
+  if (frame) {
+    await webdriver(`${session}/frame`, 'POST', { id: await element('iframe') });
+    try { await afterPaint(); }
+    finally { await webdriver(`${session}/frame`, 'POST', { id: null }); }
+  }
   await afterPaint();
   const png = await webdriver<string>(`${session}/screenshot`);
-  await Bun.write(screenshot, Buffer.from(png, 'base64'));
-  console.log(`Desktop import/restart/browsing/reader smoke passed. Screenshot: ${screenshot}`);
+  await Bun.write(path, Buffer.from(png, 'base64'));
+}
+
+async function liveDocsets() {
+  await start();
+  await eventually(() => readPage<boolean>(`return !!document.querySelector('.sources-button');`), Boolean, 'QuickRef toolbar');
+  const output = (name: string) => resolve('artifacts', `quickref-${name}.png`);
+  const targets = [
+    { name: 'Ruby on Rails', query: 'ruby', symbol: 'ActiveRecord::Persistence#save', fragment: 'method-i-save', screenshot: 'rails' },
+    { name: 'Go', query: 'go', symbol: 'http.Get()', fragment: 'Get', screenshot: 'go' },
+  ];
+  for (const target of targets) {
+    await openDiscovery();
+    await key('#docset-filter', target.query);
+    const alert = () => readPage<string | null>(`return document.querySelector('#discover-docsets [role=alert]')?.textContent ?? null;`);
+    await eventually(async () => {
+      const failure = await alert();
+      if (failure) throw new Error(failure);
+      return catalogNames();
+    }, (names) => names.includes(target.name), `${target.name} in the live DevDocs catalog`, 90_000);
+    const row = await readPage<number>(`return Array.from(document.querySelectorAll('.catalog-list .symbol-name')).findIndex(el => el.textContent === ${JSON.stringify(target.name)});`);
+    await click(`.catalog-list li:nth-child(${row + 1}) button`);
+    if (target.screenshot === 'rails') await capture(output('discovery'));
+    await click('#discover-docsets .detail .primary');
+    await eventually(async () => {
+      const failure = await alert();
+      if (failure) throw new Error(failure);
+      return readPage<string>(`return document.querySelector('#discover-docsets .detail [role=status]')?.textContent;`);
+    }, (message) => message?.startsWith(`Installed: ${target.name}`), `installed ${target.name}`, 240_000);
+    if (target.screenshot === 'rails') await capture(output('downloaded'));
+    await click('#discover-docsets .detail .primary');
+    await eventually(browsedSymbols, (names) => names.length > 0, `indexed ${target.name} symbols in Sources`);
+    await key(`${sourcesDialog} .dialog-actions button:last-child`, '\uE00C');
+    await openLiveSymbol(target);
+    await capture(output(target.screenshot), true);
+  }
+
+  await stop();
+  await start();
+  await eventually(heading, Boolean, 'installed documentation restored on restart');
+  for (const target of targets) await openLiveSymbol(target);
+  console.log('Live DevDocs discovery, download, and reader passed for Rails and Go. Screenshots: artifacts/quickref-{discovery,downloaded,rails,go}.png');
+}
+
+async function openLiveSymbol(target: { symbol: string; fragment: string }) {
+  await chord('\uE009', 'l');
+  await key(searchInput, target.symbol);
+  await eventually(options, (names) => names[0] === target.symbol, `search result for ${target.symbol}`);
+  await key(searchInput, '\uE007');
+  await eventually(heading, (name) => name === target.symbol, `opened ${target.symbol}`);
+  await assertFragment(target.fragment);
+}
+
+try {
+  await eventually(async () => {
+    try { return (await webdriver<{ ready: boolean }>('/status')).ready; }
+    catch { return false; }
+  }, Boolean, 'WebKitWebDriver to start');
+  if (live) await liveDocsets();
+  else await offlineSmoke();
 } finally {
   try { await stop(); }
   finally {

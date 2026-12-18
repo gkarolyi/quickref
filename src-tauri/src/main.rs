@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use quickref_core::{BrowsePage, Document, Entry, Hit, Library, Source};
+use quickref_core::{BrowsePage, Docset, DocsetVersion, Document, Entry, Hit, Library, Source};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "linux"))]
@@ -84,10 +84,59 @@ async fn import_source(path: String, state: State<'_, AppLibrary>) -> CommandRes
     tauri::async_runtime::spawn_blocking(move || {
         let path = Path::new(path.trim());
         if path.as_os_str().is_empty() {
-            return Err("Enter a directory path.".into());
+            return Err("Enter a documentation path.".into());
         }
         Library::open(&root)
             .and_then(|mut library| library.import(path))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn docset_catalog(
+    provider: String,
+    refresh: bool,
+    state: State<'_, AppLibrary>,
+) -> CommandResult<Vec<Docset>> {
+    let root = state.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Library::open(&root)
+            .and_then(|library| library.catalog(&provider, refresh))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn docset_versions(
+    provider: String,
+    id: String,
+    state: State<'_, AppLibrary>,
+) -> CommandResult<Vec<DocsetVersion>> {
+    let root = state.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Library::open(&root)
+            .and_then(|library| library.versions(&provider, &id))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn download_docset(
+    provider: String,
+    id: String,
+    version: Option<String>,
+    state: State<'_, AppLibrary>,
+) -> CommandResult<Source> {
+    let root = state.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Library::open(&root)
+            .and_then(|mut library| library.install_docset(&provider, &id, version.as_deref()))
             .map_err(|e| e.to_string())
     })
     .await
@@ -190,7 +239,10 @@ fn main() {
             sources,
             browse_source,
             import_source,
-            document
+            docset_catalog,
+            docset_versions,
+            download_docset,
+            document,
         ])
         .run(tauri::generate_context!())
         .expect("QuickRef could not start");

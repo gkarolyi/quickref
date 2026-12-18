@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import DiscoverDocsets from './DiscoverDocsets.svelte';
   import InstalledSources from './InstalledSources.svelte';
   import Reader from './Reader.svelte';
   import SymbolOutline from './SymbolOutline.svelte';
-  import { importSource, readDocument, search, sources, type Entry, type ImportedDocument, type Source } from './library';
+  import { importSource, readDocument, search, sourceKey, sources, type Entry, type ImportedDocument, type Source } from './library';
 
   const mac = navigator.userAgent.includes('Macintosh');
   let library = $state<Entry[]>([]);
@@ -22,6 +23,8 @@
   let field: HTMLInputElement;
   let installed = $state<Source[] | null>();
   let sourcesDialog = $state<HTMLDialogElement>();
+  let selectedSourceKey = $state('');
+  let discovering = $state(false);
   let importDialog: HTMLDialogElement;
   let pathField: HTMLInputElement;
   let importPath = $state('');
@@ -46,9 +49,9 @@
 
   onMount(() => {
     let mounted = true;
-    const find = () => { if (!importDialog.open) openSymbolSearch(); };
-    const back = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(-1); };
-    const forward = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(1); };
+    const find = () => { if (!importDialog.open && !discovering) openSymbolSearch(); };
+    const back = () => { if (!importDialog.open && !sourcesDialog?.open && !discovering) moveHistory(-1); };
+    const forward = () => { if (!importDialog.open && !sourcesDialog?.open && !discovering) moveHistory(1); };
     window.addEventListener('quickref-find', find);
     window.addEventListener('quickref-back', back);
     window.addEventListener('quickref-forward', forward);
@@ -142,6 +145,31 @@
     }
   }
 
+  function showDiscovery() {
+    sourcesDialog?.close();
+    discovering = true;
+  }
+
+  async function returnToSources(source?: Source) {
+    if (source) selectedSourceKey = sourceKey(source);
+    discovering = false;
+    await tick();
+    sourcesDialog?.showModal();
+  }
+
+  function recordDownload(source: Source) {
+    const combined = (installed ?? []).filter((entry) => sourceKey(entry) !== sourceKey(source));
+    installed = [...combined, source].sort((left, right) => left.name.localeCompare(right.name));
+    void search('').then((entries) => {
+      library = entries;
+      if (page && !page.imported) {
+        history = [];
+        position = -1;
+        libraryMessage = 'Search for a symbol or browse your installed sources.';
+      }
+    }).catch(() => {});
+  }
+
   function focusSearch(select = false) {
     field.focus();
     showSearch = true;
@@ -178,7 +206,7 @@
   }
 
   function shortcuts(event: KeyboardEvent) {
-    if (importDialog?.open) return;
+    if (importDialog?.open || discovering) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
       event.preventDefault();
@@ -259,13 +287,16 @@
   </div>
 </div>
 
-<InstalledSources bind:dialog={sourcesDialog} sources={installed} onopen={open} />
+<InstalledSources bind:dialog={sourcesDialog} bind:selectedKey={selectedSourceKey} sources={installed} onopen={open} ondiscover={showDiscovery} />
+{#if discovering}
+  <DiscoverDocsets onback={() => void returnToSources()} oninstalled={recordDownload} onbrowse={(source) => void returnToSources(source)} />
+{/if}
 
 <dialog bind:this={importDialog} aria-labelledby="import-title" oncancel={(event) => { if (importing) event.preventDefault(); }}>
   <form onsubmit={install}>
     <h2 id="import-title">Import documentation</h2>
-    <p>Enter the path to a local Dash .docset or QuickRef pack directory.</p>
-    <label for="import-path">Directory path</label>
+    <p>Enter a Dash .docset or QuickRef pack directory, or a .zip, .tgz, or .tar.gz archive.</p>
+    <label for="import-path">Documentation path</label>
     <input id="import-path" bind:this={pathField} bind:value={importPath} readonly={importing} required />
     {#if importError}<p class="import-error" role="alert">{importError}</p>{/if}
     <div class="dialog-actions">

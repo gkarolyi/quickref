@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { browseSource, type BrowsePage, type InstalledEntry, type Source } from './library';
+  import { browseSource, sourceKey, type BrowsePage, type InstalledEntry, type Source } from './library';
 
-  let { dialog = $bindable(), sources, onopen }: {
-    dialog?: HTMLDialogElement; sources: Source[] | null | undefined; onopen: (entry: InstalledEntry) => void;
+  let { dialog = $bindable(), selectedKey = $bindable(''), sources, onopen, ondiscover }: {
+    dialog?: HTMLDialogElement; selectedKey?: string; sources: Source[] | null | undefined;
+    onopen: (entry: InstalledEntry) => void; ondiscover: () => void;
   } = $props();
 
-  const sourceKey = (source: Source) => JSON.stringify([source.id, source.version]);
-  let selectedKey = $state('');
   const selected = $derived(sources?.find((source) => sourceKey(source) === selectedKey));
-  let page = $state(0);
+  let pagination = $state({ key: '', page: 0 });
+  const page = $derived(pagination.key === selectedKey ? pagination.page : 0);
   let result = $state<BrowsePage>();
   let error = $state('');
   let symbolHeading = $state<HTMLHeadingElement>();
@@ -30,7 +30,7 @@
   });
 
   function turnPage(step: number) {
-    page += step;
+    pagination = { key: selectedKey, page: page + step };
     symbolHeading?.focus();
   }
 </script>
@@ -42,10 +42,10 @@
   {:else if sources === null}
     <p role="alert">Could not load installed sources.</p>
   {:else if sources.length === 0}
-    <p>No sources installed. The bundled sample isn’t an installed source. Use Import… to add local documentation.</p>
+    <p>No sources installed. Discover docsets to download, or use Import… to add local documentation.</p>
   {:else}
     <label for="installed-version">Source and version</label>
-    <select id="installed-version" bind:value={selectedKey} onchange={() => { page = 0; }}>
+    <select id="installed-version" bind:value={selectedKey} onchange={() => { pagination = { key: selectedKey, page: 0 }; }}>
       <option value="">Choose an installed source…</option>
       {#each sources as source (sourceKey(source))}
         <option value={sourceKey(source)}>{source.name} — {source.version} ({source.id})</option>
@@ -82,6 +82,7 @@
   {/if}
 
   <div class="dialog-actions">
+    <button type="button" onclick={ondiscover}>Discover docsets…</button>
     <button type="button" onclick={() => dialog?.close()}>Close</button>
   </div>
 </dialog>

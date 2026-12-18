@@ -2,9 +2,9 @@
 
 QuickRef is a free, open-source, offline documentation browser for macOS, Windows, and Linux. Inspired by [Dash](https://kapeli.com/dash), [DevDocs](https://devdocs.io/), and [Zeal](https://zealdocs.org/), it aims to make API lookups fast and custom documentation easy to add.
 
-The first milestone: import a standard Dash `.docset` and an independently built QuickRef pack, then use the keyboard to search across them, scope with `source:query`, and jump to the exact section offline. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
+Use **Sources → Discover docsets…** to download documentation from DevDocs or Dash/Zeal, or import a local Dash `.docset` or QuickRef pack. Search across installed sources, scope with `source:query`, and jump to the exact section offline. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
 
-[Import documentation or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
+[Discover or import documentation, or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
 
 ## Stack and development
 
@@ -34,3 +34,5 @@ mise run build  # Release binary; no installer
 Use `mise run smoke` for normal UI iteration. It serves the current frontend with Vite and reuses Cargo's dev build when only Svelte, TypeScript, or CSS changes. Stop `mise run dev` first if it is using Vite's port (1420). Use `mise run smoke:packaged` to verify changes to asset embedding or production-only desktop behavior.
 
 Both smoke tasks exercise real IPC and write `artifacts/quickref.png`; set `QUICKREF_SCREENSHOT` to override the path. `mise run dev` is for an interactive desktop. The headless tasks need neither a desktop session nor Node.
+
+For an opt-in live check, run `QUICKREF_LIVE_DOCSETS=1 mise run smoke`. It downloads Rails and Go from DevDocs into a temporary profile, reopens their documentation after a restart, and writes `artifacts/quickref-{discovery,downloaded,rails,go}.png`. The default check and desktop smoke runs do not contact documentation providers.

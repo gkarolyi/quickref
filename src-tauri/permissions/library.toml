@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-library"
-description = "Allow the trusted QuickRef UI to query, import, and open installed documentation."
-commands.allow = ["search", "sources", "browse_source", "import_source", "document"]
+description = "Allow the trusted QuickRef UI to discover, install, and browse documentation."
+commands.allow = ["search", "sources", "browse_source", "import_source", "document", "docset_catalog", "docset_versions", "download_docset"]

@@ -1,6 +1,8 @@
 # Import and build offline documentation
 
-In QuickRef, select **Import…**, enter the path to an unpacked pack or `.docset` directory, and select **Import**. QuickRef copies the content to its app data directory and indexes the symbols into its own SQLite database. The original folder can be moved or removed. A source ID and version can be installed only once. The bundled sample is shown only until the first import.
+Choose **Sources → Discover docsets…** to search DevDocs or Dash/Zeal. Select a docset and version, then choose **Download & install**. Try **Ruby on Rails** or **Go** in DevDocs. Discovery and downloading require a connection; the installed documentation does not.
+
+For local documentation, choose **Import…** and enter the path to a QuickRef pack, Dash `.docset` directory, or `.zip`, `.tgz`, or `.tar.gz` archive. The archive must contain a single top-level `.docset` directory or the QuickRef pack files at its root. QuickRef copies the content to its app data directory and indexes it into SQLite, so the original can be moved or removed. A source ID and version can be installed only once.
 
 Choose **Sources** to see what’s installed and browse the indexed symbols for an exact version without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close the list without changing your page.
 
@@ -51,7 +53,7 @@ mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- build fi
 mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- validate ./example.quickref
 ```
 
-Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). The Dash importer supports the standard `Contents/Info.plist`, `Contents/Resources/docSet.dsidx` with a `searchIndex` table, and `Contents/Resources/Documents` layout. If no version is supplied by the plist, QuickRef shows `unknown`. Feeds, downloads, archives, legacy indexes, automatic updates, and removal in the app are not part of v1.
+Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). The Dash importer supports the standard `Contents/Info.plist`, `Contents/Resources/docSet.dsidx` with a `searchIndex` table, and `Contents/Resources/Documents` layout. If no version is supplied by the plist, QuickRef shows `unknown`. Legacy indexes, automatic updates, and removal in the app are not supported.
 
 ### Passive reader
 

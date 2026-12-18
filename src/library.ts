@@ -7,6 +7,10 @@ export type Entry = SampleEntry | InstalledEntry;
 export type Source = { id: string; name: string; version: string; attribution: string };
 export type ImportedDocument = { url: string; attribution: string; outline: InstalledEntry[] };
 export type BrowsePage = { entries: InstalledEntry[]; has_more: boolean };
+export type Provider = 'devdocs' | 'dash';
+export type Docset = { id: string; name: string; provider: Provider; version: string; size: number; attribution: string | null };
+export type DocsetVersion = { id: string; label: string };
+export const sourceKey = (source: Source) => JSON.stringify([source.id, source.version]);
 
 const browserTest = import.meta.env.DEV && import.meta.env.MODE === 'browser-test';
 
@@ -31,3 +35,11 @@ export const browseSource = (source: Source, page: number): Promise<BrowsePage> 
   invoke('browse_source', { source: source.id, version: source.version, page });
 export const importSource = (path: string): Promise<Source> => invoke('import_source', { path });
 export const readDocument = (id: string): Promise<ImportedDocument> => invoke('document', { id });
+export const docsetCatalog = (provider: Provider, refresh: boolean): Promise<Docset[]> =>
+  invoke('docset_catalog', { provider, refresh });
+export const docsetVersions = (docset: Docset): Promise<DocsetVersion[]> =>
+  invoke('docset_versions', { provider: docset.provider, id: docset.id });
+export const downloadDocset = (docset: Docset, version: string): Promise<Source> =>
+  invoke('download_docset', docset.provider === 'devdocs'
+    ? { provider: docset.provider, id: version }
+    : { provider: docset.provider, id: docset.id, version: version || null });
