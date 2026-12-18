@@ -11,8 +11,8 @@
   "app": {
     "windows": [{ "label": "main", "title": "QuickRef", "width": 1120, "height": 720, "minWidth": 700, "minHeight": 480 }],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",
-      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-KnTHTw9uBPDYtDRrJX3ngXCwBf/3gX9KwzzP6uGjp5o='; img-src 'self' data:; frame-src data:; connect-src ipc: http://ipc.localhost",
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src data:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420"
     }
   },
   "bundle": {

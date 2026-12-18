@@ -2388,7 +2388,9 @@ dependencies = [
 name = "quickref"
 version = "0.1.0"
 dependencies = [
+ "gtk",
  "quickref-core",
+ "serde",
  "tauri",
  "tauri-build",
 ]

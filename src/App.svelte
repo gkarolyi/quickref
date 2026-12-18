@@ -3,14 +3,14 @@
   import Icon from './Icon.svelte';
   import Reader from './Reader.svelte';
   import SymbolOutline from './SymbolOutline.svelte';
-  import { search, type Entry } from './library';
+  import { importSource, readDocument, search, sources, type Entry, type ImportedDocument, type Source } from './library';
 
   const mac = navigator.userAgent.includes('Macintosh');
   let library = $state<Entry[]>([]);
   let history = $state<Entry[]>([]);
   let position = $state(-1);
   let showOutline = $state(true);
-  let libraryMessage = $state('Loading the sample library…');
+  let libraryMessage = $state('Loading the documentation library…');
   let query = $state('');
   let scope = $state('');
   let showSearch = $state(false);
@@ -19,37 +19,68 @@
   let pending = $state(false);
   let searchMessage = $state('');
   let field: HTMLInputElement;
+  let installed = $state<Source[]>([]);
+  let importDialog: HTMLDialogElement;
+  let pathField: HTMLInputElement;
+  let importPath = $state('');
+  let importing = $state(false);
+  let importError = $state('');
+  let reading = $state<{ id: string; document: ImportedDocument }>();
+  let readError = $state('');
 
   const page = $derived(history[position]);
-  const sources = $derived([...new Set(library.map((entry) => entry.source))]);
-  const symbols = $derived(library.filter((entry) => entry.source === page?.source && entry.version === page.version));
+  const sourceOptions = $derived.by(() => {
+    if (!installed.length) return [...new Set(library.map((entry) => entry.source))].map((name) => ({ id: name.toLowerCase(), label: name }));
+    const labels = new Map<string, string>();
+    for (const { id, name, version } of installed) {
+      const existing = labels.get(id);
+      labels.set(id, existing ? `${existing}, ${version}` : `${name} ${version}`);
+    }
+    return [...labels].map(([id, label]) => ({ id, label }));
+  });
+  const contentForPage = $derived(reading?.id === page?.id ? reading?.document : undefined);
+  const symbols = $derived(page?.imported ? contentForPage?.outline ?? []
+    : library.filter((entry) => entry.source === page?.source && entry.version === page.version));
 
   onMount(() => {
     let mounted = true;
-    search('').then((entries) => {
+    const find = () => { if (!importDialog.open) focusSearch(true); };
+    const back = () => { if (!importDialog.open) moveHistory(-1); };
+    const forward = () => { if (!importDialog.open) moveHistory(1); };
+    window.addEventListener('quickref-find', find);
+    window.addEventListener('quickref-back', back);
+    window.addEventListener('quickref-forward', forward);
+    Promise.all([search(''), sources()]).then(([entries, installedSources]) => {
       if (!mounted) return;
       library = entries;
-      libraryMessage = 'The sample library is empty.';
+      installed = installedSources;
+      libraryMessage = 'No documentation is available. Import a local pack to get started.';
       if (position < 0 && entries[0]) {
         history = [entries[0]];
         position = 0;
+        void reveal(entries[0]);
       }
     }).catch(() => {
-      if (mounted) libraryMessage = 'Could not load the sample library.';
+      if (mounted) libraryMessage = 'Could not load the documentation library.';
     });
-    return () => { mounted = false; };
+    return () => {
+      mounted = false;
+      window.removeEventListener('quickref-find', find);
+      window.removeEventListener('quickref-back', back);
+      window.removeEventListener('quickref-forward', forward);
+    };
   });
 
   $effect(() => {
     if (!showSearch) return;
     const term = query.trim();
-    const request = scope ? `${scope}:${term}` : term;
+    const selected = scope;
     let current = true;
     pending = true;
     results = [];
     active = 0;
     searchMessage = '';
-    search(request).then((entries) => {
+    search(term, selected).then((entries) => {
       if (!current) return;
       results = entries.slice(0, 40);
       searchMessage = 'No matching symbols.';
@@ -60,6 +91,51 @@
     });
     return () => { current = false; };
   });
+
+  $effect(() => {
+    const entry = page;
+    readError = '';
+    if (!entry?.imported) return;
+    let current = true;
+    readDocument(entry.id).then(async (content) => {
+      if (!current) return;
+      reading = { id: entry.id, document: content };
+      await tick();
+      if (current) document.querySelector('#outline [aria-current="location"]')?.scrollIntoView({ block: 'nearest' });
+    }).catch((error: unknown) => {
+      if (current) readError = `Could not open ${entry.name}: ${String(error)}`;
+    });
+    return () => { current = false; };
+  });
+
+  function showImport() {
+    importError = '';
+    importDialog.showModal();
+    pathField.focus();
+  }
+
+  async function install(event: SubmitEvent) {
+    event.preventDefault();
+    if (importing || !importPath.trim()) return;
+    importing = true;
+    importError = '';
+    try {
+      const added = await importSource(importPath);
+      const [allSources, entries, addedEntries] = await Promise.all([sources(), search(''), search('', added.id)]);
+      installed = allSources;
+      library = entries;
+      if (!page?.imported) { history = []; position = -1; }
+      scope = '';
+      query = '';
+      importPath = '';
+      importDialog.close();
+      if (addedEntries[0]) open(addedEntries.find((entry) => entry.version === added.version) ?? addedEntries[0]);
+    } catch (error) {
+      importError = String(error);
+    } finally {
+      importing = false;
+    }
+  }
 
   function focusSearch(select = false) {
     field.focus();
@@ -92,6 +168,7 @@
   }
 
   function shortcuts(event: KeyboardEvent) {
+    if (importDialog?.open) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
       event.preventDefault();
@@ -136,7 +213,7 @@
         <Icon name="search" />
         <select aria-label="Documentation source" bind:value={scope} onchange={() => focusSearch()}>
           <option value="">All sources</option>
-          {#each sources as source (source)}<option value={source}>{source}</option>{/each}
+          {#each sourceOptions as source (source.id)}<option value={source.id}>{source.label}</option>{/each}
         </select>
         <input type="text" role="combobox" aria-label="Search symbols" aria-keyshortcuts="Control+L Meta+L Control+K Meta+K" aria-controls={showSearch ? 'results' : undefined} aria-autocomplete="list" aria-expanded={showSearch} aria-activedescendant={showSearch && results[active] ? `result-${results[active].id}` : undefined} placeholder="Search documentation…" bind:this={field} bind:value={query} oninput={() => { showSearch = true; pending = true; }} onfocus={() => { showSearch = true; }} onblur={() => { showSearch = false; }} onkeydown={navigate} />
         <kbd aria-hidden="true">{mac ? '⌘L' : 'Ctrl L'}</kbd>
@@ -150,7 +227,7 @@
           <div id="results" role="listbox" aria-label="Search results" aria-busy={pending}>
             {#each results as entry, index (entry.id)}
               <button type="button" id={`result-${entry.id}`} class="search-result" role="option" tabindex="-1" aria-selected={index === active} onmousedown={(event) => event.preventDefault()} onclick={() => open(entry)}>
-                <span class="symbol-name">{entry.name}</span><small>{entry.source} · {entry.kind}</small>
+                <span class="symbol-name">{entry.name}</span><small>{entry.source} {entry.version} · {entry.kind}</small>
               </button>
             {/each}
           </div>
@@ -160,13 +237,27 @@
     </div>
 
     <div class="toolbar-group tools-right">
-      <span class="library-label">Sample library</span>
+      <button type="button" class="import-button" onclick={showImport}>Import…</button>
       <button type="button" class="tool" aria-label="Toggle symbol outline" aria-pressed={showOutline} title="Toggle symbol outline" onclick={() => { showOutline = !showOutline; }}><Icon name="outline" /></button>
     </div>
   </header>
 
   <div class="workspace" class:wide={!showOutline || !page}>
     {#if showOutline && page}<SymbolOutline entries={symbols} current={page.id} onopen={open} />{/if}
-    <Reader entries={symbols} current={page} message={libraryMessage} />
+    <Reader entries={symbols} current={page} imported={contentForPage} message={page?.imported ? (readError || 'Loading documentation…') : libraryMessage} />
   </div>
 </div>
+
+<dialog bind:this={importDialog} aria-labelledby="import-title" oncancel={(event) => { if (importing) event.preventDefault(); }}>
+  <form onsubmit={install}>
+    <h2 id="import-title">Import documentation</h2>
+    <p>Enter the path to a local Dash .docset or QuickRef pack directory.</p>
+    <label for="import-path">Directory path</label>
+    <input id="import-path" bind:this={pathField} bind:value={importPath} readonly={importing} required />
+    {#if importError}<p class="import-error" role="alert">{importError}</p>{/if}
+    <div class="dialog-actions">
+      <button type="button" disabled={importing} onclick={() => importDialog.close()}>Cancel</button>
+      <button type="submit" disabled={importing || !importPath.trim()}>{importing ? 'Importing…' : 'Import'}</button>
+    </div>
+  </form>
+</dialog>

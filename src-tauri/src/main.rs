@@ -1,19 +1,179 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use quickref_core::Entry;
+use quickref_core::{Document, Entry, Hit, Library, Source};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "linux"))]
+use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
+use tauri::{Manager, State};
+
+type CommandResult<T> = Result<T, String>;
+
+struct AppLibrary {
+    root: PathBuf,
+    sample: Vec<Entry>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum SearchResults {
+    Sample(Vec<Entry>),
+    Installed(Vec<Hit>),
+}
 
 #[tauri::command]
-fn search(query: &str, library: tauri::State<'_, Vec<Entry>>) -> Vec<Entry> {
-    quickref_core::search(&library, query)
-        .into_iter()
-        .cloned()
-        .collect()
+fn search(
+    query: &str,
+    scope: Option<&str>,
+    state: State<'_, AppLibrary>,
+) -> CommandResult<SearchResults> {
+    let library = Library::open(&state.root).map_err(|e| e.to_string())?;
+    if !library.sources().map_err(|e| e.to_string())?.is_empty() {
+        return library
+            .search(query, scope)
+            .map(SearchResults::Installed)
+            .map_err(|e| e.to_string());
+    }
+    let explicit = query.trim().split_once(':').is_some_and(|(prefix, term)| {
+        !term.starts_with(':')
+            && state
+                .sample
+                .iter()
+                .any(|entry| entry.source.eq_ignore_ascii_case(prefix))
+    });
+    let scoped = if !explicit && let Some(scope) = scope {
+        format!("{scope}:{query}")
+    } else {
+        query.to_owned()
+    };
+    Ok(SearchResults::Sample(
+        quickref_core::search(&state.sample, &scoped)
+            .into_iter()
+            .cloned()
+            .collect(),
+    ))
+}
+
+#[tauri::command]
+fn sources(state: State<'_, AppLibrary>) -> CommandResult<Vec<Source>> {
+    Library::open(&state.root)
+        .and_then(|library| library.sources())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn import_source(path: String, state: State<'_, AppLibrary>) -> CommandResult<Source> {
+    let root = state.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(path.trim());
+        if path.as_os_str().is_empty() {
+            return Err("Enter a directory path.".into());
+        }
+        Library::open(&root)
+            .and_then(|mut library| library.import(path))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn document(id: String, state: State<'_, AppLibrary>) -> CommandResult<Document> {
+    let root = state.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Library::open(&root)
+            .and_then(|library| library.document(&id))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// A sandboxed frame cannot bubble key events to the toolbar. Route these
+// window-local shortcuts through the native layer as well as the parent UI.
+fn run_shortcut(app: &tauri::AppHandle, id: &str) {
+    let script = match id {
+        "find-symbol" => "window.dispatchEvent(new Event('quickref-find'))",
+        "reader-back" => "window.dispatchEvent(new Event('quickref-back'))",
+        "reader-forward" => "window.dispatchEvent(new Event('quickref-forward'))",
+        _ => return,
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval(script);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
+    use gtk::{
+        gdk::{ModifierType as M, keys::constants as key},
+        glib::Propagation,
+        prelude::*,
+    };
+    let window = app
+        .get_webview_window("main")
+        .expect("configured main window")
+        .gtk_window()?;
+    let app = app.handle().clone();
+    window.connect_key_press_event(move |_, event| {
+        let mods = event.state()
+            & (M::CONTROL_MASK | M::SHIFT_MASK | M::MOD1_MASK | M::SUPER_MASK | M::META_MASK);
+        let shortcut = match (mods, event.keyval()) {
+            (M::CONTROL_MASK, key::l) => "find-symbol",
+            (M::MOD1_MASK, key::Left) => "reader-back",
+            (M::MOD1_MASK, key::Right) => "reader-forward",
+            _ => return Propagation::Proceed,
+        };
+        run_shortcut(&app, shortcut);
+        Propagation::Stop
+    });
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
+    let menu = if cfg!(target_os = "macos") {
+        Menu::default(app.handle())?
+    } else {
+        Menu::new(app)?
+    };
+    let find = MenuItemBuilder::with_id("find-symbol", "Search Symbols")
+        .accelerator("CmdOrCtrl+L")
+        .build(app)?;
+    let back = MenuItemBuilder::with_id("reader-back", "Back")
+        .accelerator("Alt+ArrowLeft")
+        .build(app)?;
+    let forward = MenuItemBuilder::with_id("reader-forward", "Forward")
+        .accelerator("Alt+ArrowRight")
+        .build(app)?;
+    menu.append(
+        &SubmenuBuilder::new(app, "Documentation")
+            .items(&[&find, &back, &forward])
+            .build()?,
+    )?;
+    app.set_menu(menu)?;
+    #[cfg(not(target_os = "macos"))]
+    app.hide_menu()?;
+    Ok(())
 }
 
 fn main() {
     tauri::Builder::default()
-        .manage(quickref_core::sample_library().expect("bundled sample library must be valid"))
-        .invoke_handler(tauri::generate_handler![search])
+        .setup(|app| {
+            app.manage(AppLibrary {
+                root: app.path().app_data_dir()?,
+                sample: quickref_core::sample_library()?,
+            });
+            install_shortcuts(app)?;
+            Ok(())
+        })
+        .on_menu_event(|app, event| run_shortcut(app, event.id().as_ref()))
+        .invoke_handler(tauri::generate_handler![
+            search,
+            sources,
+            import_source,
+            document
+        ])
         .run(tauri::generate_context!())
         .expect("QuickRef could not start");
 }

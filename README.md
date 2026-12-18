@@ -4,11 +4,13 @@ QuickRef is a free, open-source, offline documentation browser for macOS, Window
 
 The first milestone: import a standard Dash `.docset` and an independently built QuickRef pack, then use the keyboard to search across them, scope with `source:query`, and jump to the exact section offline. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
 
+[Import documentation or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
+
 ## Stack and development
 
 - **Rust + SQLite** for import and search, shared by the desktop app and CLI. **Tauri 2 + Svelte/TypeScript + Vite** for the desktop UI.
 - **Bun** is the only required JavaScript tooling runtime and package manager. **mise** pins Bun and Rust and runs project tasks; no Makefile needed.
-- **ARM64 Linux in Lima** is the first headless development target. The current scaffold searches a bundled sample library; docset import and SQLite indexing are not implemented yet.
+- **ARM64 Linux in Lima** is the first headless development target.
 
 ### Develop in Lima
 

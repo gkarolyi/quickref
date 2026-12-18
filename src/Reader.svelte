@@ -1,14 +1,26 @@
 <script lang="ts">
-  import type { Entry } from './library';
+  import type { Entry, ImportedDocument, SampleEntry } from './library';
 
-  let { entries, current, message }: { entries: Entry[]; current?: Entry; message: string } = $props();
+  let { entries, current, imported, message }: {
+    entries: Entry[]; current?: Entry; imported?: ImportedDocument; message: string;
+  } = $props();
+  const sample = $derived(entries.filter((entry): entry is SampleEntry => !entry.imported));
 </script>
 
-<main id="reader" class="reader" tabindex="-1" aria-label="Documentation reader">
-  {#if current}
+<main id="reader" class="reader" class:imported={current?.imported} tabindex="-1" aria-label="Documentation reader">
+  {#if current?.imported && imported}
+    <header class="imported-heading">
+      <h1>{current.name}</h1>
+      <span class="doc-source">{current.source} {current.version}</span>
+      <p title={imported.attribution}>{imported.attribution}</p>
+    </header>
+    {#key current.id}
+      <iframe sandbox="" referrerpolicy="no-referrer" title={`${current.name} — ${current.source} ${current.version}`} src={imported.url}></iframe>
+    {/key}
+  {:else if current && !current.imported}
     {#key current.source}
       <article aria-label={`${current.source} ${current.version} reference`}>
-        {#each entries as entry (entry.id)}
+        {#each sample as entry (entry.id)}
           <section class="doc-section" id={`doc-${entry.id}`} aria-labelledby={`heading-${entry.id}`} data-current={entry.id === current.id}>
             <header>
               <h2 id={`heading-${entry.id}`} aria-label={entry.name}><span>{entry.kind.toLowerCase()}</span> <strong>{entry.name}</strong></h2>
@@ -27,6 +39,6 @@
       </article>
     {/key}
   {:else}
-    <p class="reader-message">{message}</p>
+    <p class="reader-message" role="status">{message}</p>
   {/if}
 </main>
