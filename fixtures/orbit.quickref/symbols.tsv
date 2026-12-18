@@ -1,0 +1,4 @@
+rotate	Function	api/rotation%20guide.html#rotate%28angle%29
+rotateAxis	Function	api/rotation%20guide.html#rotate-axis
+reorganizeTiltAngleToEast	Function	api/rotation%20guide.html#tilt-east
+Orbit::Frame	Type	api/frame.html#frame

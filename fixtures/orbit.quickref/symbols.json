@@ -1,0 +1,22 @@
+[
+  {
+    "name": "rotate",
+    "kind": "Function",
+    "target": "api/rotation%20guide.html#rotate%28angle%29"
+  },
+  {
+    "name": "rotateAxis",
+    "kind": "Function",
+    "target": "api/rotation%20guide.html#rotate-axis"
+  },
+  {
+    "name": "reorganizeTiltAngleToEast",
+    "kind": "Function",
+    "target": "api/rotation%20guide.html#tilt-east"
+  },
+  {
+    "name": "Orbit::Frame",
+    "kind": "Type",
+    "target": "api/frame.html#frame"
+  }
+]

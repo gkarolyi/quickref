@@ -1,0 +1,239 @@
+use crate::{Result, at, format, invalid, render};
+use cap_std::{ambient_authority, fs::Dir};
+use rusqlite::{Connection, OptionalExtension, Row, functions::FunctionFlags, params};
+use serde::Serialize;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Source {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub attribution: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Hit {
+    pub id: String,
+    pub source: String,
+    pub version: String,
+    pub name: String,
+    pub kind: String,
+    pub imported: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Document {
+    pub url: String,
+    pub attribution: String,
+    pub outline: Vec<Hit>,
+}
+
+pub struct Library {
+    content: PathBuf,
+    db: Connection,
+}
+
+fn hit(row: &Row<'_>) -> rusqlite::Result<Hit> {
+    Ok(Hit {
+        id: format!("installed-{}", row.get::<_, i64>(0)?),
+        source: row.get(1)?,
+        version: row.get(2)?,
+        name: row.get(3)?,
+        kind: row.get(4)?,
+        imported: true,
+    })
+}
+
+fn rank(name: &str, term: &str) -> Option<u8> {
+    if name == term {
+        return Some(0);
+    }
+    if name.starts_with(term) {
+        return Some(1);
+    }
+    if name.contains(term) {
+        return Some(2);
+    }
+    // Ordered subsequence matching, starting at two characters to avoid noise.
+    if term.chars().count() < 2 {
+        return None;
+    }
+    let mut haystack = name.chars();
+    term.chars()
+        .all(|needle| haystack.any(|c| c == needle))
+        .then_some(3)
+}
+
+impl Library {
+    pub fn open(root: &Path) -> Result<Self> {
+        let content = root.join("content");
+        at(&content, fs::create_dir_all(&content))?;
+        let db = Connection::open(root.join("library.sqlite3"))?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.execute_batch(
+            "PRAGMA foreign_keys=ON;
+            CREATE TABLE IF NOT EXISTS sources (
+                key INTEGER PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL,
+                version TEXT NOT NULL, attribution TEXT NOT NULL, folder TEXT NOT NULL UNIQUE,
+                UNIQUE(slug, version)
+            );
+            CREATE TABLE IF NOT EXISTS symbols (
+                id INTEGER PRIMARY KEY, source_key INTEGER NOT NULL REFERENCES sources(key),
+                name TEXT NOT NULL, folded TEXT NOT NULL, kind TEXT NOT NULL,
+                page TEXT NOT NULL, fragment TEXT
+            );
+            CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);",
+        )?;
+        db.create_scalar_function(
+            "symbol_rank",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| Ok(rank(ctx.get_raw(0).as_str()?, ctx.get_raw(1).as_str()?)),
+        )?;
+        Ok(Self { content, db })
+    }
+
+    pub fn import(&mut self, path: &Path) -> Result<Source> {
+        let (pack, pages) = format::load(path)?;
+        let manifest = pack.manifest;
+        let source = Source {
+            id: manifest.id,
+            name: manifest.name,
+            version: manifest.version,
+            attribution: manifest.attribution,
+        };
+        let temp = at(
+            &self.content,
+            tempfile::Builder::new()
+                .prefix("pack-")
+                .tempdir_in(&self.content),
+        )?;
+        let folder = temp
+            .path()
+            .file_name()
+            .expect("tempfile has name")
+            .to_string_lossy();
+        let dest = temp.path().join("pages");
+        format::copy_pages(&pages, &dest)?;
+        // Check the installed snapshot too, in case the source changed during import.
+        let snapshot = at(&dest, Dir::open_ambient_dir(&dest, ambient_authority()))?;
+        let mut seen = std::collections::HashSet::new();
+        for symbol in &pack.symbols {
+            if seen.insert(&symbol.page)
+                && format::regular(&snapshot, &symbol.page)? > format::MAX_HTML
+            {
+                return Err(invalid(format!(
+                    "HTML page is too large: {:?}",
+                    symbol.page
+                )));
+            }
+        }
+        let tx = self.db.transaction()?;
+        if tx.execute("INSERT INTO sources(slug,name,version,attribution,folder) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(slug,version) DO NOTHING", params![source.id, source.name, source.version, source.attribution, folder])? == 0 {
+            return Err(invalid(format!("{} {} is already installed (source id: {})", source.name, source.version, source.id)));
+        }
+        let key = tx.last_insert_rowid();
+        {
+            let mut insert = tx.prepare("INSERT INTO symbols(source_key,name,folded,kind,page,fragment) VALUES(?1,?2,?3,?4,?5,?6)")?;
+            for symbol in pack.symbols {
+                insert.execute(params![
+                    key,
+                    symbol.name,
+                    symbol.name.to_lowercase(),
+                    symbol.kind,
+                    symbol.page,
+                    symbol.fragment
+                ])?;
+            }
+        }
+        // Keep the finished content before publishing the index. A failed
+        // commit leaves no visible source and discards the unreferenced copy.
+        let dest = temp.keep();
+        if let Err(error) = tx.commit() {
+            let _ = fs::remove_dir_all(dest);
+            return Err(error.into());
+        }
+        Ok(source)
+    }
+
+    pub fn sources(&self) -> Result<Vec<Source>> {
+        let mut stmt = self.db.prepare("SELECT slug,name,version,attribution FROM sources ORDER BY name COLLATE NOCASE,slug,version")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Source {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                version: r.get(2)?,
+                attribution: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn search(&self, query: &str, selected: Option<&str>) -> Result<Vec<Hit>> {
+        if query.len() > 4096 {
+            return Ok(vec![]);
+        }
+        let query = query.trim().to_lowercase();
+        let sources = self.sources()?;
+        let (scope, term) = match query.split_once(':') {
+            Some((prefix, term))
+                if !term.starts_with(':')
+                    && sources
+                        .iter()
+                        .any(|s| s.id == prefix || s.name.to_lowercase() == prefix) =>
+            {
+                (Some(prefix), term.trim())
+            }
+            _ => (selected, query.as_str()),
+        };
+        let slugs: Vec<_> = sources
+            .iter()
+            .filter(|s| scope.is_none_or(|value| s.id == value || s.name.to_lowercase() == value))
+            .map(|s| s.id.as_str())
+            .collect();
+        // Source identifiers cannot contain commas. An explicitly selected slug
+        // takes precedence over a matching display name in the source selector.
+        let exact = scope.filter(|value| slugs.contains(value));
+        let scoped = scope.map(|_| exact.map(str::to_owned).unwrap_or_else(|| slugs.join(",")));
+        let mut stmt = self.db.prepare("SELECT i.id,s.name,s.version,i.name,i.kind,symbol_rank(i.folded,?1) AS rank
+            FROM symbols i JOIN sources s ON s.key=i.source_key
+            WHERE (?2 IS NULL OR instr(',' || ?2 || ',', ',' || s.slug || ',') > 0) AND rank IS NOT NULL
+            ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT 40")?;
+        let rows = stmt.query_map(params![term, scoped], hit)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn document(&self, id: &str) -> Result<Document> {
+        let id = id
+            .strip_prefix("installed-")
+            .and_then(|s| s.parse::<i64>().ok())
+            .ok_or_else(|| invalid("Invalid installed symbol id"))?;
+        let (key, folder, page, fragment, attribution): (i64, String, String, Option<String>, String) = self.db.query_row(
+            "SELECT s.key,s.folder,i.page,i.fragment,s.attribution FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
+            [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?.ok_or_else(|| invalid("Installed symbol not found"))?;
+        // Include the current symbol even on very large pages, but display
+        // the resulting outline in index order.
+        let mut stmt = self.db.prepare("SELECT id,name,version,symbol,kind FROM (
+            SELECT i.id,s.name,s.version,i.name AS symbol,i.kind FROM symbols i JOIN sources s ON s.key=i.source_key
+            WHERE i.source_key=?1 AND i.page=?2 ORDER BY (i.id=?3) DESC,i.id LIMIT 500
+        ) ORDER BY id")?;
+        let rows = stmt.query_map(params![key, page, id], hit)?;
+        let outline = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let root = at(
+            &self.content,
+            Dir::open_ambient_dir(&self.content, ambient_authority()),
+        )?;
+        let dir = at(&folder, root.open_dir(Path::new(&folder).join("pages")))?;
+        let url = render::page(&dir, &page, fragment.as_deref())?;
+        Ok(Document {
+            url,
+            attribution,
+            outline,
+        })
+    }
+}

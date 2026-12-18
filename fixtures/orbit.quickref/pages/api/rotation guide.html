@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Rotation · Orbit Toolkit</title></head>
+<body>
+<h1>Rotation</h1>
+<p>Orbit Toolkit 1.2.0 · Geometry reference</p>
+<p>Angles are specified in radians. Positive angles turn counterclockwise in a right-handed coordinate system.</p>
+<section>
+<h2 id="rotate(angle)">rotate</h2>
+<p>Rotate a two-dimensional vector around the origin.</p>
+<pre><code>rotate(vector: Vec2, angle: Radians) → Vec2</code></pre>
+<p>The input is not modified. The length of the returned vector matches the length of the input.</p>
+<figure><img src="../assets/axes.png" alt="Rotation coordinate axes"><figcaption>Rotation takes place in the x–y plane.</figcaption></figure>
+<h3>Example</h3>
+<pre><code>let east = Vec2(1, 0)
+let north = rotate(east, π / 2)   // Vec2(0, 1)</code></pre>
+</section>
+<section>
+<h2 id="rotate-axis">rotateAxis</h2>
+<p>Rotate a three-dimensional vector around a unit axis.</p>
+<pre><code>rotateAxis(vector: Vec3, axis: UnitVec3, angle: Radians) → Vec3</code></pre>
+<p>Use the right-hand rule to determine the direction of rotation. Pass a normalized axis; a zero-length axis is invalid.</p>
+<h3>Example</h3>
+<pre><code>let east = Vec3(1, 0, 0)
+let up = UnitVec3(0, 0, 1)
+let north = rotateAxis(east, up, π / 2)   // Vec3(0, 1, 0)</code></pre>
+<h3>See also</h3>
+<p><code>rotate</code> is the simpler equivalent for two-dimensional vectors.</p>
+</section>
+<section>
+<h2 id="tilt-east">reorganizeTiltAngleToEast</h2>
+<p>Express a tilted reference frame relative to the east axis.</p>
+<pre><code>reorganizeTiltAngleToEast(frame: Frame) → Radians</code></pre>
+</section>
+</body></html>

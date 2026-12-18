@@ -1,3 +1,30 @@
+mod format;
+mod render;
+mod store;
+
+pub use format::{Manifest, build_pack, validate_pack};
+pub use store::{Document, Hit, Library, Source};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}: {1}")]
+    File(std::path::PathBuf, #[source] std::io::Error),
+    #[error("SQLite index: {0}")]
+    Sql(#[from] rusqlite::Error),
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+fn invalid(message: impl Into<String>) -> Error {
+    Error::Invalid(message.into())
+}
+
+fn at<T>(path: impl AsRef<std::path::Path>, result: std::io::Result<T>) -> Result<T> {
+    result.map_err(|error| Error::File(path.as_ref().to_owned(), error))
+}
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -12,11 +39,11 @@ pub struct Entry {
     pub example: String,
 }
 
-pub fn sample_library() -> Result<Vec<Entry>, serde_json::Error> {
+pub fn sample_library() -> serde_json::Result<Vec<Entry>> {
     serde_json::from_str(include_str!("../../../fixtures/library.json"))
 }
 
-/// Search the bundled fixture. SQLite-backed indexing is a later milestone.
+/// Search the starter library shown before the first import.
 pub fn search<'a>(entries: &'a [Entry], query: &str) -> Vec<&'a Entry> {
     let query = query.trim().to_lowercase();
     let (scope, needle) = match query.split_once(':') {

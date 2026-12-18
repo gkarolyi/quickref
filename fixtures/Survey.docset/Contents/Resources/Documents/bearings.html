@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Field bearings</title>
+<!-- This fixture doubles as a test of the passive reader. -->
+<base href="http://127.0.0.1:31979/">
+<link rel="dns-prefetch" href="//127.0.0.1:31979">
+<link rel="stylesheet" href="http://127.0.0.1:31979/style.css">
+<meta http-equiv="refresh" content="0;url=http://127.0.0.1:31979/refresh">
+<style>body {background:url(http://127.0.0.1:31979/css)}</style>
+<script>parent.document.body.dataset.packScript = 'ran'; fetch('http://127.0.0.1:31979/script');</script>
+</head><body onload="alert('pack script ran')">
+<h1>Field bearings</h1>
+<h2 id="bearing">bearing</h2>
+<p>Measure a clockwise angle from true north. Use degrees from 0 to 360.</p>
+<h2><a name="//apple_ref/func/rotate"></a>rotate</h2>
+<p>Turn a bearing around true north by adding a signed angle and normalizing the result.</p>
+<p>For example, rotating 350° by +20° produces a bearing of 10°.</p>
+<img src="http://127.0.0.1:31979/pixel" srcset="//127.0.0.1:31979/set" alt="">
+<iframe src="http://127.0.0.1:31979/frame"></iframe>
+<svg><image href="http://127.0.0.1:31979/svg" /></svg>
+<form action="http://127.0.0.1:31979/form"><input autofocus><button>Submit</button></form>
+<p><a href="javascript:alert('clicked')">Untrusted link</a></p>
+</body></html>
