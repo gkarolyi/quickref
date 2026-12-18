@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use quickref_core::{Document, Entry, Hit, Library, Source};
+use quickref_core::{BrowsePage, Document, Entry, Hit, Library, Source};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "linux"))]
@@ -59,6 +59,23 @@ fn sources(state: State<'_, AppLibrary>) -> CommandResult<Vec<Source>> {
     Library::open(&state.root)
         .and_then(|library| library.sources())
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn browse_source(
+    source: String,
+    version: String,
+    page: u32,
+    state: State<'_, AppLibrary>,
+) -> CommandResult<BrowsePage> {
+    let root = state.root.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Library::open(&root)
+            .and_then(|library| library.browse(&source, &version, page))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -171,6 +188,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             search,
             sources,
+            browse_source,
             import_source,
             document
         ])

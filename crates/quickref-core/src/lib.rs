@@ -3,7 +3,7 @@ mod render;
 mod store;
 
 pub use format::{Manifest, build_pack, validate_pack};
-pub use store::{Document, Hit, Library, Source};
+pub use store::{BrowsePage, Document, Hit, Library, Source};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

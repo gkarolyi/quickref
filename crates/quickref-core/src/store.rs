@@ -27,6 +27,12 @@ pub struct Hit {
 }
 
 #[derive(Debug, Serialize)]
+pub struct BrowsePage {
+    pub entries: Vec<Hit>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Serialize)]
 pub struct Document {
     pub url: String,
     pub attribution: String,
@@ -87,7 +93,8 @@ impl Library {
                 name TEXT NOT NULL, folded TEXT NOT NULL, kind TEXT NOT NULL,
                 page TEXT NOT NULL, fragment TEXT
             );
-            CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);",
+            CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);
+            CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);",
         )?;
         db.create_scalar_function(
             "symbol_rank",
@@ -206,6 +213,28 @@ impl Library {
             ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT 40")?;
         let rows = stmt.query_map(params![term, scoped], hit)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Browse one installed version in case-folded name order, with stable ties.
+    pub fn browse(&self, source: &str, version: &str, page: u32) -> Result<BrowsePage> {
+        const PAGE_SIZE: u32 = 50;
+        let mut stmt = self.db.prepare(
+            "SELECT i.id,s.name,s.version,i.name,i.kind FROM sources s JOIN symbols i ON i.source_key=s.key
+            WHERE s.slug=?1 AND s.version=?2 ORDER BY i.folded,i.id LIMIT ?3 OFFSET ?4",
+        )?;
+        let rows = stmt.query_map(
+            params![
+                source,
+                version,
+                PAGE_SIZE + 1,
+                i64::from(page) * i64::from(PAGE_SIZE)
+            ],
+            hit,
+        )?;
+        let mut entries = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let has_more = entries.len() > PAGE_SIZE as usize;
+        entries.truncate(PAGE_SIZE as usize);
+        Ok(BrowsePage { entries, has_more })
     }
 
     pub fn document(&self, id: &str) -> Result<Document> {
