@@ -17,7 +17,13 @@ test('keyboard search opens the selected result', async () => {
       () => view.evaluate<number>(`document.querySelectorAll('[role="option"]').length`),
       (count) => count === 4, 'the sample library',
     );
-    await view.click('input');
+    const mac = process.platform === 'darwin';
+    expect(await view.evaluate<string>(`document.querySelector('.search-shortcut').textContent`)).toBe(mac ? '⌘ K' : 'Ctrl K');
+    await view.press('k', { modifiers: [mac ? 'Meta' : 'Control'] });
+    await eventually(
+      () => view.evaluate<boolean>(`document.activeElement === document.querySelector('input')`),
+      Boolean, 'the search field to receive keyboard focus',
+    );
     await view.type('enumerate');
     await eventually(
       () => view.evaluate<number>(`document.querySelectorAll('[role="option"]').length`),

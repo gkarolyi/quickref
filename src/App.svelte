@@ -1,6 +1,7 @@
 <script lang="ts">
   import { search, type Entry } from './library';
 
+  const searchShortcut = navigator.userAgent.includes('Macintosh') ? '⌘ K' : 'Ctrl K';
   let query = $state('');
   let results = $state<Entry[]>([]);
   let active = $state(0);
@@ -58,7 +59,8 @@
 
     <label class="search">
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
-      <input type="text" role="combobox" aria-label="Search symbols" aria-controls="results" aria-autocomplete="list" aria-expanded={results.length > 0} aria-activedescendant={results[active]?.id} placeholder="Search symbols…" bind:this={field} bind:value={query} onkeydown={navigate} />
+      <input type="text" role="combobox" aria-label="Search symbols" aria-keyshortcuts="Control+K Meta+K" aria-controls="results" aria-autocomplete="list" aria-expanded={results.length > 0} aria-activedescendant={results[active]?.id} placeholder="Search symbols…" bind:this={field} bind:value={query} onkeydown={navigate} />
+      <kbd class="search-shortcut" aria-hidden="true">{searchShortcut}</kbd>
     </label>
 
     <div class="result-heading"><span>SYMBOLS</span><span>{results.length}</span></div>

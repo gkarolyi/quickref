@@ -38,6 +38,7 @@ input::placeholder { color: var(--muted); }
 .offline-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .keys { margin-left: auto; font-family: var(--mono); }
 kbd { border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
+.search-shortcut { flex: none; color: var(--muted); font: 10px var(--mono); white-space: nowrap; }
 main { min-width: 0; overflow: auto; }
 .crumb { display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 0 clamp(24px, 5vw, 64px); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .crumb span:first-child { color: #d7e0d8; }
