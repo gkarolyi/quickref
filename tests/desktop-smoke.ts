@@ -1,14 +1,20 @@
-import { resolve } from 'node:path';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { eventually } from './support';
 
 type Session = { sessionId: string };
 type Element = { 'element-6066-11e4-a52e-4f735466cecf': string };
+const temporary = await mkdtemp(join(tmpdir(), 'quickref-smoke-'));
+const app = resolve(process.argv[2] ?? 'target/debug/quickref');
+const screenshot = resolve(process.env.QUICKREF_SCREENSHOT ?? 'artifacts/quickref.png');
+const fixture = (name: string) => resolve('fixtures', name);
+const orbit = join(temporary, 'orbit.quickref');
+const survey = join(temporary, 'Survey.docset');
+let requests = 0;
+const trap = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { requests++; return new Response('Unexpected documentation request'); } });
 
-function availablePort() {
-  const socket = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
-  return socket;
-}
-
+const availablePort = () => Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
 const listener = availablePort();
 const nativeListener = availablePort();
 const port = listener.port;
@@ -16,10 +22,9 @@ const nativePort = nativeListener.port;
 listener.stop();
 nativeListener.stop();
 const origin = `http://127.0.0.1:${port}`;
-const app = resolve(process.argv[2] ?? 'target/debug/quickref');
-const screenshot = resolve(process.env.QUICKREF_SCREENSHOT ?? 'artifacts/quickref.png');
 const driver = Bun.spawn(['tauri-driver', '--port', String(port), '--native-port', String(nativePort)], {
   stdout: 'inherit', stderr: 'inherit',
+  env: { ...process.env, XDG_DATA_HOME: join(temporary, 'data'), XDG_CACHE_HOME: join(temporary, 'cache') },
 });
 
 async function webdriver<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -33,46 +38,147 @@ async function webdriver<T>(path: string, method = 'GET', body?: unknown): Promi
 }
 
 let session: string | undefined;
+async function start() {
+  const { sessionId } = await webdriver<Session>('/session', 'POST', {
+    capabilities: { alwaysMatch: { 'tauri:options': { application: app } } },
+  });
+  session = `/session/${sessionId}`;
+}
+async function stop() {
+  if (session) await webdriver(session, 'DELETE');
+  session = undefined;
+}
+const readPage = <T>(script: string) => webdriver<T>(`${session}/execute/sync`, 'POST', { script, args: [] });
+const element = (value: string) => webdriver<Element>(`${session}/element`, 'POST', { using: 'css selector', value });
+const elementPath = (el: Element) => `${session}/element/${el['element-6066-11e4-a52e-4f735466cecf']}`;
+const click = async (selector: string) => webdriver(`${elementPath(await element(selector))}/click`, 'POST', {});
+const key = async (selector: string, text: string) => webdriver(`${elementPath(await element(selector))}/value`, 'POST', { text });
+const chord = (modifier: string, value: string) => webdriver(`${session}/actions`, 'POST', { actions: [{ type: 'key', id: 'keyboard', actions: [
+  { type: 'keyDown', value: modifier }, { type: 'keyDown', value },
+  { type: 'keyUp', value }, { type: 'keyUp', value: modifier },
+] }] });
+const check = (condition: unknown, message: string) => { if (!condition) throw new Error(message); };
+const searchInput = 'input[role=combobox]';
+const heading = () => readPage<string>(`return document.querySelector('.imported-heading h1')?.textContent`);
+const options = () => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option] .symbol-name'), el => el.textContent)`);
+
+async function search(term: string, expected: string[]) {
+  const focused = () => readPage<string>(`return document.activeElement.tagName + ':' + document.activeElement.id;`);
+  const before = await focused();
+  await chord('\uE009', 'l');
+  await eventually(focused, (el) => el === 'INPUT:', `Ctrl+L to focus search for ${term} (initial focus ${before})`);
+  await key(searchInput, term);
+  await eventually(options, (names) => JSON.stringify(names) === JSON.stringify(expected), `ranked results for ${term}`);
+}
+
+async function importPath(path: string) {
+  await click('.import-button');
+  await key('#import-path', path);
+  await key('#import-path', '\uE007');
+}
+
+async function assertFragment(fragment: string, asset = false) {
+  // WebDriver may inspect the sandboxed browsing context; the parent cannot.
+  await eventually(() => readPage<boolean>(`const frame = document.querySelector('iframe'); return !!frame && frame.getAttribute('sandbox') === '' && frame.contentDocument === null;`), Boolean, 'opaque sandboxed frame');
+  await webdriver(`${session}/frame`, 'POST', { id: await element('iframe') });
+  try {
+    const target = JSON.stringify(fragment);
+    await eventually(() => readPage<boolean>(`
+      const target = document.getElementById(${target}) || document.getElementsByName(${target})[0];
+      return !!target && decodeURIComponent(location.hash.slice(1)) === ${target}
+        && target.getBoundingClientRect().top >= 0 && target.getBoundingClientRect().top < 95
+        && getComputedStyle(document.body).paddingTop === '24px';
+    `), Boolean, `styled reader scrolled to ${fragment}`);
+    check(await readPage<boolean>(`return typeof window.__TAURI_INTERNALS__ === 'undefined' && typeof window.__TAURI__ === 'undefined';`), 'Tauri API leaked into the imported frame');
+    check(await readPage<boolean>(`return !document.querySelector('script,base,link,iframe,form,svg,[onload],[href],[srcset]');`), 'Active HTML survived sanitization');
+    if (asset) await eventually(() => readPage<boolean>(`return document.querySelector('img')?.naturalWidth === 124;`), Boolean, 'the offline local raster asset');
+  } finally {
+    await webdriver(`${session}/frame`, 'POST', { id: null });
+    // WebKit's automation can leave keystrokes targeted at the previously
+    // inspected frame even after switching context. Restore the top UI target.
+    await click('.imported-heading h1');
+  }
+}
+
 try {
+  await cp(fixture('orbit.quickref'), orbit, { recursive: true });
+  await cp(fixture('Survey.docset'), survey, { recursive: true });
+  const page = join(survey, 'Contents/Resources/Documents/bearings.html');
+  await Bun.write(page, (await Bun.file(page).text()).replaceAll('31979', String(trap.port)));
   await eventually(async () => {
     try { return (await webdriver<{ ready: boolean }>('/status')).ready; }
     catch { return false; }
   }, Boolean, 'WebKitWebDriver to start');
 
-  const { sessionId } = await webdriver<Session>('/session', 'POST', {
-    capabilities: { alwaysMatch: { 'tauri:options': { application: app } } },
-  });
-  session = `/session/${sessionId}`;
-  const readPage = <T>(script: string) => webdriver<T>(`${session}/execute/sync`, 'POST', { script, args: [] });
-  const current = `document.querySelector('.doc-section[data-current="true"]')`;
-  await eventually(() => readPage<string>(`return ${current}?.id`),
-    (value) => value === 'doc-python-enumerate', 'the default page loaded via Tauri IPC');
+  await start();
+  await eventually(() => readPage<string>(`return document.querySelector('.doc-section[data-current="true"]')?.id`),
+    (id) => id === 'doc-python-enumerate', 'empty-profile sample library');
+  await importPath(join(temporary, 'missing.quickref'));
+  await eventually(() => readPage<string>(`return document.querySelector('dialog [role=alert]')?.textContent`),
+    (message) => message?.includes('missing.quickref'), 'readable import error');
+  await click('dialog button[type=button]');
+  // The failed path remains editable when reopening the dialog.
+  await click('.import-button');
+  await webdriver(`${elementPath(await element('#import-path'))}/clear`, 'POST', {});
+  await key('#import-path', orbit);
+  await key('#import-path', '\uE007');
+  await eventually(heading, (name) => name === 'rotate', 'QuickRef pack import');
+  await importPath(survey);
+  await eventually(heading, (name) => name === 'rotate' || name === 'bearing', 'Dash docset import');
+  await eventually(() => readPage<string[]>(`return Array.from(document.querySelector('select').options, el => el.textContent);`),
+    (labels) => labels.includes('Orbit Toolkit 1.2.0') && labels.includes('Survey Field Guide 2.4'), 'both installed sources and versions');
+  await stop();
+  await Promise.all([rm(orbit, { recursive: true }), rm(survey, { recursive: true })]);
 
-  await webdriver(`${session}/actions`, 'POST', { actions: [{ type: 'key', id: 'keyboard', actions: [
-    { type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: 'l' },
-    { type: 'keyUp', value: 'l' }, { type: 'keyUp', value: '\uE009' },
-  ] }] });
-  await eventually(() => readPage<boolean>(`return document.activeElement === document.querySelector('input')`),
-    Boolean, 'Ctrl+L to focus search');
+  await start();
+  await eventually(heading, Boolean, 'automatically opened installed content after restarting');
+  await search('rotate', ['rotate', 'rotate', 'rotateAxis', 'reorganizeTiltAngleToEast']);
+  await key(searchInput, '\uE00C');
+  check(await readPage<boolean>(`return document.activeElement.id === 'reader' && !document.querySelector('#results');`), 'Esc did not return focus to the reader');
 
-  const input = await webdriver<Element>(`${session}/element`, 'POST', { using: 'css selector', value: 'input' });
-  const inputPath = `${session}/element/${input['element-6066-11e4-a52e-4f735466cecf']}/value`;
-  await webdriver(inputPath, 'POST', { text: 'rust:filter' });
-  await eventually(() => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option]'), el => el.id)`),
-    (ids) => ids.length === 2 && ids[0] === 'result-rust-filter', 'the scoped results from Rust');
-  await webdriver(inputPath, 'POST', { text: '\uE007' });
-  await eventually(() => readPage<boolean>(`return ${current}?.id === 'doc-rust-filter' && ${current}.getBoundingClientRect().top < 85 && document.activeElement.id === 'reader'`),
-    Boolean, 'the reader to focus and jump to the Rust symbol');
+  await search('survey:rotate', ['rotate']);
+  await key(searchInput, '\uE007');
+  await eventually(() => readPage<string>(`return document.querySelector('.imported-heading .doc-source')?.textContent`),
+    (source) => source === 'Survey Field Guide 2.4', 'the Dash result in the reader');
+  await assertFragment('//apple_ref/func/rotate');
 
-  // WebKit's screenshot can lag behind DOM updates; wait for a frame to be painted.
-  await webdriver(`${session}/execute/async`, 'POST', {
+  await search('orbit:rotate', ['rotate', 'rotateAxis', 'reorganizeTiltAngleToEast']);
+  await key(searchInput, '\uE007');
+  await eventually(heading, (name) => name === 'rotate', 'the exact QuickRef result');
+  await assertFragment('rotate(angle)', true);
+  await search('orbit:rotate', ['rotate', 'rotateAxis', 'reorganizeTiltAngleToEast']);
+  await key(searchInput, '\uE015');
+  await key(searchInput, '\uE007');
+  await eventually(heading, (name) => name === 'rotateAxis', 'arrow-key selection and Enter');
+  await assertFragment('rotate-axis', true);
+  check(await readPage<boolean>(`return document.activeElement.id === 'reader' && document.querySelector('#outline [aria-current]').textContent.includes('rotateAxis');`), 'Reader focus or outline selection was lost');
+
+  await chord('\uE00A', '\uE012');
+  await eventually(heading, (name) => name === 'rotate', 'Back across fragments');
+  await assertFragment('rotate(angle)', true);
+  await click('button[aria-label=Forward]');
+  await eventually(heading, (name) => name === 'rotateAxis', 'Forward across fragments');
+  await assertFragment('rotate-axis', true);
+  check(requests === 0, `Imported HTML reached the network (${requests} requests)`);
+
+  // WebKit's screenshot can lag behind DOM updates; wait for a painted frame.
+  const afterPaint = () => webdriver(`${session}/execute/async`, 'POST', {
     script: 'const done = arguments[arguments.length - 1]; requestAnimationFrame(() => requestAnimationFrame(() => done()));',
     args: [],
   });
+  await webdriver(`${session}/frame`, 'POST', { id: await element('iframe') });
+  try { await afterPaint(); }
+  finally { await webdriver(`${session}/frame`, 'POST', { id: null }); }
+  await afterPaint();
   const png = await webdriver<string>(`${session}/screenshot`);
   await Bun.write(screenshot, Buffer.from(png, 'base64'));
-  console.log(`Desktop smoke passed. Screenshot: ${screenshot}`);
+  console.log(`Desktop import/restart/reader smoke passed. Screenshot: ${screenshot}`);
 } finally {
-  try { if (session) await webdriver(session, 'DELETE'); }
-  finally { driver.kill(); await driver.exited; }
+  try { await stop(); }
+  finally {
+    driver.kill();
+    await driver.exited;
+    trap.stop(true);
+    await rm(temporary, { recursive: true, force: true });
+  }
 }
