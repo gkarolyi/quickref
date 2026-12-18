@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { docsetCatalog, docsetVersions, downloadDocset, type Docset, type DocsetVersion, type Provider, type Source } from './library';
+  import { docsetCatalog, docsetVersions, downloadDocset, type Docset, type DocsetVersion, type InstallProgress, type Provider, type Source } from './library';
 
   let { onback, oninstalled, onbrowse }: {
     onback: () => void;
@@ -20,7 +20,8 @@
   let version = $state('');
   let versionsLoading = $state(false);
   let versionsError = $state('');
-  let downloading = $state(false);
+  let progress = $state<InstallProgress>();
+  const downloading = $derived(progress !== undefined);
   let downloadError = $state('');
   let downloaded = $state<Record<string, Source>>({});
   let catalogRequest = 0;
@@ -39,6 +40,23 @@
   const detail = $derived(provider === 'devdocs' ? catalog.find((set) => set.id === version) ?? selected : selected);
   const selectionKey = $derived(selected && JSON.stringify([provider, selected.id, version]));
   const installed = $derived(selectionKey ? downloaded[selectionKey] : undefined);
+  const transfer = $derived(progress?.stage === 'downloading' ? progress : undefined);
+  const stage = $derived.by(() => {
+    switch (progress?.stage) {
+      case 'preparing': return 'Preparing download…';
+      case 'downloading': return `Downloading ${{ archive: 'archive', pages: 'pages', symbol_index: 'symbol index' }[progress.part]}…`;
+      case 'extracting': return provider === 'dash' ? 'Extracting archive…' : 'Preparing documentation files…';
+      case 'installing': return 'Installing documentation files…';
+      case 'indexing': return 'Indexing symbols…';
+      default: return '';
+    }
+  });
+
+  function byteSize(bytes: number) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`;
+    return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
+  }
 
   onMount(() => {
     dialog.showModal();
@@ -93,16 +111,18 @@
   async function install() {
     if (!selected || !selectionKey || downloading || installed) return;
     const key = selectionKey;
-    downloading = true;
+    progress = { stage: 'preparing' };
     downloadError = '';
+    let active = true;
     try {
-      const source = await downloadDocset(selected, version);
+      const source = await downloadDocset(selected, version, (event) => { if (active) progress = event; });
       downloaded[key] = source;
       oninstalled(source);
     } catch (error) {
       downloadError = String(error);
     } finally {
-      downloading = false;
+      active = false;
+      progress = undefined;
     }
   }
 </script>
@@ -170,8 +190,20 @@
           <button type="button" class="primary" onclick={() => onbrowse(installed)}>Browse installed symbols</button>
         {:else}
           <button type="button" class="primary" disabled={downloading || versionsLoading || !version}
-            onclick={() => void install()}>{downloading ? 'Downloading…' : 'Download & install'}</button>
-          {#if downloading}<p role="status">Downloading and indexing documentation…</p>{/if}
+            onclick={() => void install()}>{downloading ? 'Installing…' : 'Download & install'}</button>
+          {#if progress}
+            <div class="install-progress" data-stage={progress.stage}>
+              <p id="install-stage" role="status">{stage}</p>
+              {#if transfer?.total}
+                <progress aria-labelledby="install-stage" aria-describedby="install-bytes" max={transfer.total} value={transfer.received}></progress>
+              {:else}
+                <progress aria-labelledby="install-stage"></progress>
+              {/if}
+              {#if transfer && (transfer.total || transfer.received)}
+                <p id="install-bytes">{byteSize(transfer.received)}{transfer.total ? ` / ${byteSize(transfer.total)}` : ' received'}</p>
+              {/if}
+            </div>
+          {/if}
           {#if downloadError}<p class="failure" role="alert">{downloadError}</p>{/if}
         {/if}
       {:else}
@@ -201,6 +233,8 @@
   .count { font-size: 12px; margin: 6px 0 0; }
   .detail { align-self: start; min-height: 135px; padding: 13px; background: var(--reader); border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
   .detail p { margin: 9px 0; }
+  .install-progress progress { display: block; width: 100%; height: 12px; accent-color: var(--accent); }
+  #install-bytes { font: 12px var(--mono); }
   .attribution { max-height: 75px; overflow: auto; font-size: 12px; }
   .detail .success { font-weight: 600; color: var(--accent); }
   .failure { color: #ffb4aa; }

@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 
 type Symbol = { id: string; source: string; version: string; kind: string; name: string };
 export type SampleEntry = Symbol & { imported?: false; summary: string; signature: string; example: string };
@@ -10,6 +10,9 @@ export type BrowsePage = { entries: InstalledEntry[]; has_more: boolean };
 export type Provider = 'devdocs' | 'dash';
 export type Docset = { id: string; name: string; provider: Provider; version: string; size: number; attribution: string | null };
 export type DocsetVersion = { id: string; label: string };
+export type InstallProgress =
+  | { stage: 'preparing' | 'extracting' | 'installing' | 'indexing' }
+  | { stage: 'downloading'; part: 'archive' | 'pages' | 'symbol_index'; received: number; total: number | null };
 export const sourceKey = (source: Source) => JSON.stringify([source.id, source.version]);
 
 const browserTest = import.meta.env.DEV && import.meta.env.MODE === 'browser-test';
@@ -39,7 +42,9 @@ export const docsetCatalog = (provider: Provider, refresh: boolean): Promise<Doc
   invoke('docset_catalog', { provider, refresh });
 export const docsetVersions = (docset: Docset): Promise<DocsetVersion[]> =>
   invoke('docset_versions', { provider: docset.provider, id: docset.id });
-export const downloadDocset = (docset: Docset, version: string): Promise<Source> =>
-  invoke('download_docset', docset.provider === 'devdocs'
-    ? { provider: docset.provider, id: version }
-    : { provider: docset.provider, id: docset.id, version: version || null });
+export function downloadDocset(docset: Docset, version: string, onProgress: (event: InstallProgress) => void): Promise<Source> {
+  const progress = new Channel<InstallProgress>(onProgress);
+  return invoke('download_docset', docset.provider === 'devdocs'
+    ? { provider: docset.provider, id: version, progress }
+    : { provider: docset.provider, id: docset.id, version: version || null, progress });
+}

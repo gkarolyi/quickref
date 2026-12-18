@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use quickref_core::remote::InstallProgress;
 use quickref_core::{BrowsePage, Docset, DocsetVersion, Document, Entry, Hit, Library, Source};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use tauri::ipc::Channel;
 #[cfg(not(target_os = "linux"))]
 use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
 use tauri::{Manager, State};
@@ -131,13 +133,29 @@ async fn download_docset(
     provider: String,
     id: String,
     version: Option<String>,
+    progress: Channel<InstallProgress>,
     state: State<'_, AppLibrary>,
 ) -> CommandResult<Source> {
     let root = state.root.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let mut stage = "Preparing the download";
         Library::open(&root)
-            .and_then(|mut library| library.install_docset(&provider, &id, version.as_deref()))
-            .map_err(|e| e.to_string())
+            .and_then(|mut library| {
+                library.install_docset_with_progress(&provider, &id, version.as_deref(), |event| {
+                    stage = match event {
+                        InstallProgress::Preparing => "Preparing the download",
+                        InstallProgress::Downloading { .. } => "Downloading documentation",
+                        InstallProgress::Extracting if provider == "devdocs" => {
+                            "Preparing documentation files"
+                        }
+                        InstallProgress::Extracting => "Extracting documentation",
+                        InstallProgress::Installing => "Installing documentation files",
+                        InstallProgress::Indexing => "Indexing symbols",
+                    };
+                    let _ = progress.send(event);
+                })
+            })
+            .map_err(|e| format!("{stage} failed: {e}"))
     })
     .await
     .map_err(|e| e.to_string())?

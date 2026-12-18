@@ -76,3 +76,66 @@ test('keyboard access to Sources, search, outline, and history', async () => {
     await server.close();
   }
 }, 20_000);
+
+test('discovery distinguishes byte progress, extraction, indexing, and a failed install', async () => {
+  const server = await createServer({ mode: 'browser-test', server: { port: 0, ws: false } });
+  try {
+    await server.listen();
+    const url = server.resolvedUrls?.local[0];
+    if (!url) throw new Error('Vite did not report a local URL');
+    await using view = new Bun.WebView({ width: 1120, height: 720 });
+    await view.navigate(url);
+    // Control the install stages without a network download or timing assumptions.
+    await view.evaluate(`(() => {
+      window.__TAURI_INTERNALS__ = {
+        transformCallback: () => 1,
+        invoke: async (command, args) => {
+          if (command === 'docset_catalog') return args.provider === 'dash'
+            ? [{ id: 'Survey', name: 'Survey Field Guide', provider: 'dash', version: '2.4', size: 0 }] : [];
+          if (command === 'docset_versions') return [{ id: '2.4', label: '2.4' }];
+          if (command === 'download_docset') {
+            window.installStep = (event) => args.progress.onmessage(event);
+            return new Promise((_, reject) => { window.failInstall = reject; });
+          }
+          throw new Error(command);
+        },
+      };
+    })()`);
+    await view.click('.sources-button');
+    await view.click('#installed-sources .dialog-actions button:first-child');
+    await view.evaluate(`(() => {
+      const provider = document.getElementById('docset-provider');
+      provider.value = 'dash';
+      provider.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    const waitFor = (script: string, label: string) => eventually(() => view.evaluate<boolean>(script), Boolean, label);
+    await waitFor(`document.querySelector('.catalog-list button')?.textContent.includes('Survey')`, 'fixture in the Dash catalog');
+    await view.click('.catalog-list button');
+    await waitFor(`!!document.querySelector('#discover-docsets .primary:enabled')`, 'install button enabled');
+    await view.click('#discover-docsets .primary');
+    const assertStage = (stage: string, label: string) => waitFor(
+      `document.querySelector('.install-progress[data-stage="${stage}"] [role=status]')?.textContent === ${JSON.stringify(label)}`,
+      label,
+    );
+    await assertStage('preparing', 'Preparing download…');
+    await view.evaluate(`installStep({ stage: 'downloading', part: 'archive', received: 1024, total: null })`);
+    await assertStage('downloading', 'Downloading archive…');
+    expect(await view.evaluate(`document.querySelector('.install-progress progress').hasAttribute('value')`)).toBe(false);
+    expect(await view.evaluate(`document.getElementById('install-bytes').textContent`)).toBe('1.0 KiB received');
+    await view.evaluate(`installStep({ stage: 'downloading', part: 'archive', received: 1024, total: 4096 })`);
+    await waitFor(`document.querySelector('.install-progress progress')?.position === 0.25`, '25 percent downloaded');
+    expect(await view.evaluate(`document.getElementById('install-bytes').textContent`)).toBe('1.0 KiB / 4.0 KiB');
+    await view.evaluate(`installStep({ stage: 'extracting' })`);
+    await assertStage('extracting', 'Extracting archive…');
+    expect(await view.evaluate(`!document.getElementById('install-bytes')`)).toBe(true);
+    await view.evaluate(`installStep({ stage: 'installing' })`);
+    await assertStage('installing', 'Installing documentation files…');
+    await view.evaluate(`installStep({ stage: 'indexing' })`);
+    await assertStage('indexing', 'Indexing symbols…');
+    await view.evaluate(`failInstall('Indexing symbols failed: fixture error')`);
+    await waitFor(`document.querySelector('#discover-docsets [role=alert]')?.textContent === 'Indexing symbols failed: fixture error'`, 'stage-specific failure');
+    expect(await view.evaluate(`!document.querySelector('.install-progress') && !!document.querySelector('#discover-docsets .primary:enabled')`)).toBe(true);
+  } finally {
+    await server.close();
+  }
+}, 20_000);
