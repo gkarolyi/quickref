@@ -10,6 +10,7 @@ const app = resolve(process.argv[2] ?? 'target/debug/quickref');
 const screenshot = resolve(process.env.QUICKREF_SCREENSHOT ?? 'artifacts/quickref.png');
 const fixture = (name: string) => resolve('fixtures', name);
 const orbit = join(temporary, 'orbit.quickref');
+const expandedOrbit = join(temporary, 'orbit-expanded.quickref');
 const survey = join(temporary, 'Survey.docset');
 let requests = 0;
 const trap = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { requests++; return new Response('Unexpected documentation request'); } });
@@ -61,6 +62,9 @@ const check = (condition: unknown, message: string) => { if (!condition) throw n
 const searchInput = 'input[role=combobox]';
 const heading = () => readPage<string>(`return document.querySelector('.imported-heading h1')?.textContent`);
 const options = () => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option] .symbol-name'), el => el.textContent)`);
+const sourcesDialog = '#installed-sources';
+const browsedSymbols = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.browse-symbols .symbol-name'), el => el.textContent)`);
+const selectVersion = (version: string) => click(`#installed-version option[value='${JSON.stringify(['orbit', version])}']`);
 
 async function search(term: string, expected: string[]) {
   const focused = () => readPage<string>(`return document.activeElement.tagName + ':' + document.activeElement.id;`);
@@ -102,6 +106,14 @@ async function assertFragment(fragment: string, asset = false) {
 
 try {
   await cp(fixture('orbit.quickref'), orbit, { recursive: true });
+  await cp(orbit, expandedOrbit, { recursive: true });
+  const manifest = await Bun.file(join(orbit, 'manifest.json')).json();
+  await Bun.write(join(expandedOrbit, 'manifest.json'), JSON.stringify({ ...manifest, version: '1.3.0' }));
+  const indexed = await Bun.file(join(orbit, 'symbols.json')).json();
+  const extraSymbols = Array.from({ length: 51 }, (_, index) => ({
+    ...indexed[0], name: `browseSymbol${String(51 - index).padStart(2, '0')}`,
+  }));
+  await Bun.write(join(expandedOrbit, 'symbols.json'), JSON.stringify(extraSymbols));
   await cp(fixture('Survey.docset'), survey, { recursive: true });
   const page = join(survey, 'Contents/Resources/Documents/bearings.html');
   await Bun.write(page, (await Bun.file(page).text()).replaceAll('31979', String(trap.port)));
@@ -113,10 +125,14 @@ try {
   await start();
   await eventually(() => readPage<string>(`return document.querySelector('.doc-section[data-current="true"]')?.id`),
     (id) => id === 'doc-python-enumerate', 'empty-profile sample library');
+  await click('.sources-button');
+  check(await readPage<boolean>(`return document.querySelector('${sourcesDialog}[open]')?.textContent.includes('No sources installed')`), 'The sample was not distinguished from installed sources');
+  await key(`${sourcesDialog} button`, '\uE00C');
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.matches('.sources-button')`), Boolean, 'Escape returned focus to Sources');
   await importPath(join(temporary, 'missing.quickref'));
   await eventually(() => readPage<string>(`return document.querySelector('dialog [role=alert]')?.textContent`),
     (message) => message?.includes('missing.quickref'), 'readable import error');
-  await click('dialog button[type=button]');
+  await click('dialog[open] button[type=button]');
   // The failed path remains editable when reopening the dialog.
   await click('.import-button');
   await webdriver(`${elementPath(await element('#import-path'))}/clear`, 'POST', {});
@@ -127,8 +143,15 @@ try {
   await eventually(heading, (name) => name === 'rotate' || name === 'bearing', 'Dash docset import');
   await eventually(() => readPage<string[]>(`return Array.from(document.querySelector('select').options, el => el.textContent);`),
     (labels) => labels.includes('Orbit Toolkit 1.2.0') && labels.includes('Survey Field Guide 2.4'), 'both installed sources and versions');
+  await importPath(expandedOrbit);
+  await eventually(() => readPage<boolean>(`return !document.querySelector('dialog[open]') && document.querySelector('select').textContent.includes('1.3.0')`), Boolean, 'second version installed');
+  await click('.sources-button');
+  const installedLabels = () => readPage<string[]>(`return Array.from(document.querySelectorAll('#installed-version option:not([value=""])'), option => option.textContent)`);
+  const expectedLabels = ['Orbit Toolkit — 1.2.0 (orbit)', 'Orbit Toolkit — 1.3.0 (orbit)', 'Survey Field Guide — 2.4 (survey)'];
+  const hasAllVersions = (labels: string[]) => JSON.stringify(labels) === JSON.stringify(expectedLabels);
+  await eventually(installedLabels, hasAllVersions, 'separate versions immediately after import');
   await stop();
-  await Promise.all([rm(orbit, { recursive: true }), rm(survey, { recursive: true })]);
+  await Promise.all([orbit, expandedOrbit, survey].map((path) => rm(path, { recursive: true })));
 
   await start();
   await eventually(heading, Boolean, 'automatically opened installed content after restarting');
@@ -159,7 +182,39 @@ try {
   await click('button[aria-label=Forward]');
   await eventually(heading, (name) => name === 'rotateAxis', 'Forward across fragments');
   await assertFragment('rotate-axis', true);
+  await click('.sources-button');
+  await eventually(installedLabels, hasAllVersions, 'separate versions after restart');
+  await selectVersion('1.2.0');
+  await eventually(browsedSymbols, (names) => JSON.stringify(names) === JSON.stringify(['Orbit::Frame', 'reorganizeTiltAngleToEast', 'rotate', 'rotateAxis']), 'only the original version’s symbols in alphabetical order');
+  await selectVersion('1.3.0');
+  await eventually(browsedSymbols, (names) => names.length === 50 && names.every((name, i) => name === extraSymbols[50 - i].name), '50 sorted symbols from only the expanded version');
+  await click('.browse-pages button:last-child');
+  await eventually(browsedSymbols, (names) => names.length === 1 && names[0] === 'browseSymbol51', 'symbol beyond the first 50');
+  await click('.browse-pages button:first-child');
+  await eventually(browsedSymbols, (names) => names.length === 50 && names[0] === 'browseSymbol01', 'Previous page returned to the start');
+  await click('.browse-pages button:last-child');
+  await eventually(browsedSymbols, (names) => names.length === 1 && names[0] === 'browseSymbol51', 'Next page returned to the same symbol');
+  await key('.browse-symbols button', '\uE007');
+  await eventually(heading, (name) => name === 'browseSymbol51', 'opening a browsed symbol with Enter');
+  check(await readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.id === 'reader' && document.querySelector('.imported-heading .doc-source').textContent === 'Orbit Toolkit 1.3.0'`), 'Opening a symbol did not return focus to the exact version in the reader');
+  await assertFragment('rotate(angle)', true);
+  await chord('\uE00A', '\uE012');
+  await eventually(heading, (name) => name === 'rotateAxis', 'Back from a browsed symbol');
+  await assertFragment('rotate-axis', true);
+  await click('button[aria-label=Forward]');
+  await eventually(heading, (name) => name === 'browseSymbol51', 'Forward to a browsed symbol');
+  await assertFragment('rotate(angle)', true);
   check(requests === 0, `Imported HTML reached the network (${requests} requests)`);
+
+  await click('.sources-button');
+  await chord('\uE009', 'l');
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.matches('input[role=combobox]')`), Boolean, 'Ctrl+L returned to symbol search from Sources');
+  await key(searchInput, '\uE00C');
+  await chord('\uE00A', '\uE012');
+  await eventually(heading, (name) => name === 'rotateAxis', 'original fixture in reader for screenshot');
+  await click('.sources-button');
+  await selectVersion('1.2.0');
+  await eventually(browsedSymbols, (names) => names.length === 4, 'visible installed source for screenshot');
 
   // WebKit's screenshot can lag behind DOM updates; wait for a painted frame.
   const afterPaint = () => webdriver(`${session}/execute/async`, 'POST', {
@@ -172,7 +227,7 @@ try {
   await afterPaint();
   const png = await webdriver<string>(`${session}/screenshot`);
   await Bun.write(screenshot, Buffer.from(png, 'base64'));
-  console.log(`Desktop import/restart/reader smoke passed. Screenshot: ${screenshot}`);
+  console.log(`Desktop import/restart/browsing/reader smoke passed. Screenshot: ${screenshot}`);
 } finally {
   try { await stop(); }
   finally {

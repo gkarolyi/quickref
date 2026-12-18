@@ -2,6 +2,8 @@
 
 In QuickRef, select **Import…**, enter the path to an unpacked pack or `.docset` directory, and select **Import**. QuickRef copies the content to its app data directory and indexes the symbols into its own SQLite database. The original folder can be moved or removed. A source ID and version can be installed only once. The bundled sample is shown only until the first import.
 
+Choose **Sources** to see what’s installed and browse the indexed symbols for an exact version without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close the list without changing your page.
+
 Use the source selector or type `orbit:rotate` to scope by source ID (the display name also works). Results show the source and version. Press **Cmd/Ctrl+L**, use **↑/↓**, and press **Enter** to open the result's exact section. **Esc** leaves search, and the Back and Forward buttons (or **Alt+←/→**) navigate the reader history. The outline groups indexed symbols on the current page by kind.
 
 ## QuickRef pack v1

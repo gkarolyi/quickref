@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createServer } from 'vite';
 import { eventually } from './support';
 
-test('keyboard search, outline navigation, and history keep the reader in sync', async () => {
+test('keyboard access to Sources, search, outline, and history', async () => {
   const server = await createServer({
     mode: 'browser-test',
     server: { port: 0, ws: false },
@@ -28,6 +28,16 @@ test('keyboard search, outline navigation, and history keep the reader in sync',
       () => view.evaluate<boolean>(`document.activeElement === document.querySelector('input')`),
       Boolean, 'the search field to receive keyboard focus',
     );
+    await view.press('Tab');
+    expect(await view.evaluate<boolean>(`document.activeElement.matches('.sources-button')`)).toBe(true);
+    await view.press('Enter');
+    await eventually(
+      () => view.evaluate<boolean>(`document.querySelector('#installed-sources[open]')?.textContent.includes('No sources installed') ?? false`),
+      Boolean, 'the empty Installed Sources dialog',
+    );
+    await view.press('Escape');
+    expect(await view.evaluate<boolean>(`!document.querySelector('#installed-sources[open]') && document.activeElement.matches('.sources-button')`)).toBe(true);
+    await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
     await view.type('enumerate');
     await eventually(
       () => view.evaluate<number>(`document.querySelectorAll('[role="option"]').length`),

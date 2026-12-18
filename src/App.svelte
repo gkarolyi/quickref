@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import InstalledSources from './InstalledSources.svelte';
   import Reader from './Reader.svelte';
   import SymbolOutline from './SymbolOutline.svelte';
   import { importSource, readDocument, search, sources, type Entry, type ImportedDocument, type Source } from './library';
@@ -19,7 +20,8 @@
   let pending = $state(false);
   let searchMessage = $state('');
   let field: HTMLInputElement;
-  let installed = $state<Source[]>([]);
+  let installed = $state<Source[] | null>();
+  let sourcesDialog = $state<HTMLDialogElement>();
   let importDialog: HTMLDialogElement;
   let pathField: HTMLInputElement;
   let importPath = $state('');
@@ -30,7 +32,7 @@
 
   const page = $derived(history[position]);
   const sourceOptions = $derived.by(() => {
-    if (!installed.length) return [...new Set(library.map((entry) => entry.source))].map((name) => ({ id: name.toLowerCase(), label: name }));
+    if (!installed?.length) return [...new Set(library.map((entry) => entry.source))].map((name) => ({ id: name.toLowerCase(), label: name }));
     const labels = new Map<string, string>();
     for (const { id, name, version } of installed) {
       const existing = labels.get(id);
@@ -44,9 +46,9 @@
 
   onMount(() => {
     let mounted = true;
-    const find = () => { if (!importDialog.open) focusSearch(true); };
-    const back = () => { if (!importDialog.open) moveHistory(-1); };
-    const forward = () => { if (!importDialog.open) moveHistory(1); };
+    const find = () => { if (!importDialog.open) openSymbolSearch(); };
+    const back = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(-1); };
+    const forward = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(1); };
     window.addEventListener('quickref-find', find);
     window.addEventListener('quickref-back', back);
     window.addEventListener('quickref-forward', forward);
@@ -61,7 +63,10 @@
         void reveal(entries[0]);
       }
     }).catch(() => {
-      if (mounted) libraryMessage = 'Could not load the documentation library.';
+      if (mounted) {
+        installed = null;
+        libraryMessage = 'Could not load the documentation library.';
+      }
     });
     return () => {
       mounted = false;
@@ -167,13 +172,18 @@
     }
   }
 
+  function openSymbolSearch() {
+    if (sourcesDialog?.open) sourcesDialog.close();
+    focusSearch(true);
+  }
+
   function shortcuts(event: KeyboardEvent) {
     if (importDialog?.open) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
       event.preventDefault();
-      focusSearch(true);
-    } else if (event.altKey && !event.metaKey && !event.ctrlKey && (key === 'arrowleft' || key === 'arrowright')) {
+      openSymbolSearch();
+    } else if (!sourcesDialog?.open && event.altKey && !event.metaKey && !event.ctrlKey && (key === 'arrowleft' || key === 'arrowright')) {
       event.preventDefault();
       moveHistory(key === 'arrowleft' ? -1 : 1);
     }
@@ -237,6 +247,7 @@
     </div>
 
     <div class="toolbar-group tools-right">
+      <button type="button" class="sources-button" aria-label="Installed Sources" aria-haspopup="dialog" onclick={() => sourcesDialog?.showModal()}>Sources</button>
       <button type="button" class="import-button" onclick={showImport}>Import…</button>
       <button type="button" class="tool" aria-label="Toggle symbol outline" aria-pressed={showOutline} title="Toggle symbol outline" onclick={() => { showOutline = !showOutline; }}><Icon name="outline" /></button>
     </div>
@@ -247,6 +258,8 @@
     <Reader entries={symbols} current={page} imported={contentForPage} message={page?.imported ? (readError || 'Loading documentation…') : libraryMessage} />
   </div>
 </div>
+
+<InstalledSources bind:dialog={sourcesDialog} sources={installed} onopen={open} />
 
 <dialog bind:this={importDialog} aria-labelledby="import-title" oncancel={(event) => { if (importing) event.preventDefault(); }}>
   <form onsubmit={install}>
