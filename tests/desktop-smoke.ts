@@ -1,6 +1,6 @@
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { eventually } from './support';
 
 type Session = { sessionId: string };
@@ -8,6 +8,7 @@ type Element = { 'element-6066-11e4-a52e-4f735466cecf': string };
 const temporary = await mkdtemp(join(tmpdir(), 'quickref-smoke-'));
 const app = resolve(process.argv[2] ?? 'target/debug/quickref');
 const screenshot = resolve(process.env.QUICKREF_SCREENSHOT ?? 'artifacts/quickref.png');
+const dashScreenshot = join(dirname(screenshot), 'quickref-dash-reader.png');
 const fixture = (name: string) => resolve('fixtures', name);
 const orbit = join(temporary, 'orbit.quickref');
 const expandedOrbit = join(temporary, 'orbit-expanded.quickref');
@@ -110,6 +111,45 @@ async function assertFragment(fragment: string, asset = false) {
   }
 }
 
+async function assertPaintedFragment(path?: string) {
+  let png = '';
+  // Inspect the screenshot before switching into the iframe or interacting with it.
+  // Anchor geometry alone still passes when WebKit has not painted the viewport.
+  await eventually(async () => {
+    png = await webdriver<string>(`${session}/screenshot`);
+    return webdriver<boolean>(`${session}/execute/async`, 'POST', {
+      args: [png],
+      script: `
+        const [png, done] = arguments;
+        const frame = document.querySelector('#reader iframe');
+        if (!frame) return done(false);
+        const image = new Image();
+        image.onerror = () => done(false);
+        image.onload = () => {
+          const rect = frame.getBoundingClientRect();
+          const sx = image.width / innerWidth, sy = image.height / innerHeight;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.floor(rect.width * sx);
+          canvas.height = Math.floor(Math.min(rect.height, 160) * sy);
+          if (!canvas.width || !canvas.height) return done(false);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(image, -Math.round(rect.left * sx), -Math.round(rect.top * sy));
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          let outline = 0, text = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+            if (r < 75 && g > 100 && g < 165 && b > 165) outline++;
+            if (r > 180 && g > 180 && b > 180) text++;
+          }
+          done(outline > 20 && text > 100);
+        };
+        image.src = 'data:image/png;base64,' + png;
+      `,
+    });
+  }, Boolean, 'painted Dash fragment highlight and text without scrolling');
+  if (path) await Bun.write(path, Buffer.from(png, 'base64'));
+}
+
 async function offlineSmoke() {
   const cache = join(dataHome, 'org.quickref.desktop', 'cache');
   await Bun.write(join(cache, 'devdocs-catalog.json'), JSON.stringify([
@@ -130,7 +170,10 @@ async function offlineSmoke() {
   await Bun.write(join(expandedOrbit, 'symbols.json'), JSON.stringify(extraSymbols));
   await cp(fixture('Survey.docset'), survey, { recursive: true });
   const page = join(survey, 'Contents/Resources/Documents/bearings.html');
-  await Bun.write(page, (await Bun.file(page).text()).replaceAll('31979', String(trap.port)));
+  // Put the legacy named anchor far enough down to exercise WebKit's tiled painting.
+  const introduction = '<p>Survey field notes: record each measurement and its reference point before moving to the next station.</p>'.repeat(400);
+  await Bun.write(page, (await Bun.file(page).text()).replaceAll('31979', String(trap.port))
+    .replace('<h2><a name=', `${introduction}<h2><a name=`));
 
   await start();
   await eventually(() => readPage<string>(`return document.querySelector('.doc-section[data-current="true"]')?.id`),
@@ -184,6 +227,15 @@ async function offlineSmoke() {
   await key(searchInput, '\uE007');
   await eventually(() => readPage<string>(`return document.querySelector('.imported-heading .doc-source')?.textContent`),
     (source) => source === 'Survey Field Guide 2.4', 'the Dash result in the reader');
+  await assertPaintedFragment(dashScreenshot);
+  await assertFragment('//apple_ref/func/rotate');
+  await click('#outline section[aria-label=Guides] .symbol-row');
+  await eventually(heading, (name) => name === 'bearing', 'the Dash ID anchor on the same page');
+  await assertPaintedFragment();
+  await assertFragment('bearing');
+  await click('button[aria-label=Back]');
+  await eventually(heading, (name) => name === 'rotate', 'back to the deep Dash anchor');
+  await assertPaintedFragment();
   await assertFragment('//apple_ref/func/rotate');
 
   await search('orbit:rotate', ['rotate', 'rotateAxis', 'reorganizeTiltAngleToEast']);

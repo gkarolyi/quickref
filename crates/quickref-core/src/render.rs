@@ -7,12 +7,14 @@ use ego_tree::NodeRef;
 use scraper::{Html, Node};
 use std::fmt::Write;
 
+// Scroll the body, not the iframe viewport: WebKit can leave the viewport blank
+// after navigating to a deep fragment until the user scrolls.
 // Keep the stylesheet hash in tauri.conf.json in sync when changing this CSS.
 const HEADER: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>
-:root{color-scheme:dark;font:16px/1.65 system-ui,sans-serif;color:#e8e9ec;background:#27282a}
-body{margin:0;padding:24px clamp(20px,5vw,64px) 60vh;overflow-wrap:anywhere}
+:root{color-scheme:dark;font:16px/1.65 system-ui,sans-serif;color:#e8e9ec;background:#27282a;overflow:hidden}
+body{box-sizing:border-box;height:100dvh;overflow:auto;margin:0;padding:24px clamp(20px,5vw,64px) 60vh;overflow-wrap:anywhere}
 h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.3em 0 .5em}
 :target{outline:2px solid #2784c9;outline-offset:5px;scroll-margin-top:20px}
 pre,code,kbd,samp{font-family:ui-monospace,monospace;background:#80808020;border-radius:5px}
