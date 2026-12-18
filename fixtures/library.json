@@ -1,0 +1,42 @@
+[
+  {
+    "id": "python-enumerate",
+    "source": "Python",
+    "version": "3.14",
+    "kind": "Function",
+    "name": "enumerate",
+    "summary": "Loop over an iterable while keeping track of the index.",
+    "signature": "enumerate(iterable, start=0)",
+    "example": ">>> for index, name in enumerate(['Ada', 'Lin'], start=1):\n...     print(index, name)\n1 Ada\n2 Lin"
+  },
+  {
+    "id": "python-dict-items",
+    "source": "Python",
+    "version": "3.14",
+    "kind": "Method",
+    "name": "dict.items",
+    "summary": "Return a view of the dictionary’s key-value pairs.",
+    "signature": "dict.items()",
+    "example": ">>> list({'color': 'green'}.items())\n[('color', 'green')]"
+  },
+  {
+    "id": "rust-enumerate",
+    "source": "Rust",
+    "version": "1.100",
+    "kind": "Method",
+    "name": "Iterator::enumerate",
+    "summary": "Pair each item from an iterator with its zero-based index.",
+    "signature": "fn enumerate(self) -> Enumerate<Self>",
+    "example": "for (index, name) in [\"Ada\", \"Lin\"].iter().enumerate() {\n    println!(\"{index}: {name}\");\n}"
+  },
+  {
+    "id": "javascript-array-map",
+    "source": "JavaScript",
+    "version": "ES2025",
+    "kind": "Method",
+    "name": "Array.map",
+    "summary": "Create a new array by applying a function to every element.",
+    "signature": "array.map(callbackFn)",
+    "example": "[1, 2, 3].map(n => n * 2);\n// [2, 4, 6]"
+  }
+]
