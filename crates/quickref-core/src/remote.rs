@@ -62,6 +62,30 @@ pub struct DocsetVersion {
     pub label: String,
 }
 
+/// Progress for an individual install. Byte counts are per HTTP response, not
+/// estimates for the whole install; a fallback download starts at zero again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum InstallProgress {
+    Preparing,
+    Downloading {
+        part: DownloadPart,
+        received: u64,
+        total: Option<u64>,
+    },
+    Extracting,
+    Installing,
+    Indexing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadPart {
+    Archive,
+    Pages,
+    SymbolIndex,
+}
+
 #[derive(Deserialize)]
 struct DevDocsEntry {
     name: String,
@@ -308,9 +332,21 @@ impl Library {
         id: &str,
         version: Option<&str>,
     ) -> Result<Source> {
+        self.install_docset_with_progress(provider, id, version, |_| {})
+    }
+
+    /// Download and install a docset, reporting progress from the calling thread.
+    pub fn install_docset_with_progress(
+        &mut self,
+        provider: &str,
+        id: &str,
+        version: Option<&str>,
+        mut progress: impl FnMut(InstallProgress),
+    ) -> Result<Source> {
+        progress(InstallProgress::Preparing);
         match provider {
-            DEVDOCS => self.install_devdocs(id),
-            DASH => self.install_dash(id, version),
+            DEVDOCS => self.install_devdocs(id, &mut progress),
+            DASH => self.install_dash(id, version, &mut progress),
             other => Err(invalid(format!("Unknown documentation source: {other}"))),
         }
     }
@@ -411,7 +447,12 @@ impl Library {
         Ok(docsets)
     }
 
-    fn install_dash(&mut self, id: &str, version: Option<&str>) -> Result<Source> {
+    fn install_dash(
+        &mut self,
+        id: &str,
+        version: Option<&str>,
+        progress: &mut impl FnMut(InstallProgress),
+    ) -> Result<Source> {
         let (feed_name, feed) = self.dash_feed(id)?;
         let requested = version
             .filter(|value| !value.is_empty())
@@ -435,8 +476,16 @@ impl Library {
         let mut errors = Vec::new();
         let mut downloaded = false;
         for url in &candidates {
-            match http::download(url, &archive_path, http::MAX_ARCHIVE) {
-                Ok(_) => {
+            let report = |received, total| InstallProgress::Downloading {
+                part: DownloadPart::Archive,
+                received,
+                total,
+            };
+            progress(report(0, None));
+            match http::download(url, &archive_path, http::MAX_ARCHIVE, |received, total| {
+                progress(report(received, total))
+            }) {
+                Ok(()) => {
                     downloaded = true;
                     break;
                 }
@@ -449,14 +498,22 @@ impl Library {
                 errors.join("; ")
             )));
         }
+        progress(InstallProgress::Extracting);
         let extracted = temporary.path().join("extracted");
         archive::extract(&archive_path, &extracted)?;
         let docset = archive::find_docset(&extracted)?;
+        progress(InstallProgress::Installing);
         // A downloaded bundle's plist may omit the version; the feed selected this release.
-        self.import_directory(&docset, Some(requested))
+        self.import_directory(&docset, Some(requested), || {
+            progress(InstallProgress::Indexing)
+        })
     }
 
-    fn install_devdocs(&mut self, slug: &str) -> Result<Source> {
+    fn install_devdocs(
+        &mut self,
+        slug: &str,
+        progress: &mut impl FnMut(InstallProgress),
+    ) -> Result<Source> {
         let entries = self.devdocs_entries(false)?;
         let entry = entries
             .iter()
@@ -467,24 +524,31 @@ impl Library {
             .mtime
             .map(|mtime| format!("?{mtime}"))
             .unwrap_or_default();
-        let pages: HashMap<String, String> = {
-            let url = format!("{DEVDOCS_DOCUMENTS}/{slug}/db.json{revision}");
-            let bytes = http::get(&url, http::MAX_ARCHIVE)?;
-            serde_json::from_slice(&bytes).map_err(|e| {
-                invalid(format!(
-                    "devdocs.io returned unexpected pages for {slug}: {e}"
-                ))
-            })?
+        let mut download = |file: &str, part, limit| {
+            let url = format!("{DEVDOCS_DOCUMENTS}/{slug}/{file}{revision}");
+            let report = |received, total| InstallProgress::Downloading {
+                part,
+                received,
+                total,
+            };
+            progress(report(0, None));
+            http::get_with_progress(&url, limit, |received, total| {
+                progress(report(received, total))
+            })
         };
-        let index: DevDocsIndex = {
-            let url = format!("{DEVDOCS_DOCUMENTS}/{slug}/index.json{revision}");
-            let bytes = http::get(&url, http::MAX_METADATA)?;
-            serde_json::from_slice(&bytes).map_err(|e| {
-                invalid(format!(
-                    "devdocs.io returned an unexpected index for {slug}: {e}"
-                ))
-            })?
-        };
+        let pages = download("db.json", DownloadPart::Pages, http::MAX_ARCHIVE)?;
+        let index = download("index.json", DownloadPart::SymbolIndex, http::MAX_METADATA)?;
+        progress(InstallProgress::Extracting);
+        let pages: HashMap<String, String> = serde_json::from_slice(&pages).map_err(|e| {
+            invalid(format!(
+                "devdocs.io returned unexpected pages for {slug}: {e}"
+            ))
+        })?;
+        let index: DevDocsIndex = serde_json::from_slice(&index).map_err(|e| {
+            invalid(format!(
+                "devdocs.io returned an unexpected index for {slug}: {e}"
+            ))
+        })?;
         let temporary = at(Path::new("."), tempfile::tempdir())?;
         let pack = temporary.path().join("pack");
         let pages_directory = pack.join("pages");
@@ -533,7 +597,8 @@ impl Library {
                 serde_json::to_vec_pretty(&symbols).map_err(|e| invalid(e.to_string()))?,
             ),
         )?;
-        self.import(&pack)
+        progress(InstallProgress::Installing);
+        self.import_directory(&pack, None, || progress(InstallProgress::Indexing))
     }
 }
 
