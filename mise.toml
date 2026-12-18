@@ -12,8 +12,16 @@ run = "bun --bun run tauri dev"
 
 [tasks.check]
 description = "Type-check and test QuickRef without a desktop session"
-run = ["cargo test --locked", "bun --bun run typecheck", "bun test"]
+run = ["cargo fmt --all --check", "cargo test --locked", "bun --bun run typecheck", "bun test tests/browser.test.ts"]
 
 [tasks.build]
 description = "Build the desktop release without generating installers"
-run = "bun --bun run tauri build --no-bundle"
+run = "bun --bun run tauri build --no-bundle -- --locked"
+
+[tasks.smoke]
+description = "Test the desktop app in Linux/Xvfb and save a screenshot"
+run = [
+  "test \"$(uname -s)\" = Linux || { echo 'The desktop smoke task currently requires Linux.' >&2; exit 1; }",
+  "bun --bun run tauri build --debug --no-bundle -- --locked",
+  "mise exec cargo:tauri-driver@2.0.6 -- xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bun tests/desktop-smoke.ts",
+]
