@@ -253,7 +253,7 @@
           <option value="">All sources</option>
           {#each sourceOptions as source (source.id)}<option value={source.id}>{source.label}</option>{/each}
         </select>
-        <input type="text" role="combobox" aria-label="Search symbols" aria-keyshortcuts="Control+L Meta+L Control+K Meta+K" aria-controls={showSearch ? 'results' : undefined} aria-autocomplete="list" aria-expanded={showSearch} aria-activedescendant={showSearch && results[active] ? `result-${results[active].id}` : undefined} placeholder="Search documentation…" bind:this={field} bind:value={query} oninput={() => { showSearch = true; pending = true; }} onfocus={() => { showSearch = true; }} onblur={() => { showSearch = false; }} onkeydown={navigate} />
+        <input type="text" spellcheck="false" autocorrect="off" autocapitalize="off" role="combobox" aria-label="Search symbols" aria-keyshortcuts="Control+L Meta+L Control+K Meta+K" aria-controls={showSearch ? 'results' : undefined} aria-autocomplete="list" aria-expanded={showSearch} aria-activedescendant={showSearch && results[active] ? `result-${results[active].id}` : undefined} placeholder="Search documentation…" bind:this={field} bind:value={query} oninput={() => { showSearch = true; pending = true; }} onfocus={() => { showSearch = true; }} onblur={() => { showSearch = false; }} onkeydown={navigate} />
         <kbd aria-hidden="true">{mac ? '⌘L' : 'Ctrl L'}</kbd>
         {#if query}
           <button type="button" class="tool clear" aria-label="Clear search" title="Clear search" onmousedown={(event) => event.preventDefault()} onclick={() => { query = ''; focusSearch(); }}><Icon name="clear" /></button>

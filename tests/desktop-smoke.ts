@@ -9,6 +9,7 @@ const temporary = await mkdtemp(join(tmpdir(), 'quickref-smoke-'));
 const app = resolve(process.argv[2] ?? 'target/debug/quickref');
 const screenshot = resolve(process.env.QUICKREF_SCREENSHOT ?? 'artifacts/quickref.png');
 const dashScreenshot = join(dirname(screenshot), 'quickref-dash-reader.png');
+const symbolSearchScreenshot = join(dirname(screenshot), 'quickref-symbol-search.png');
 const fixture = (name: string) => resolve('fixtures', name);
 const orbit = join(temporary, 'orbit.quickref');
 const expandedOrbit = join(temporary, 'orbit-expanded.quickref');
@@ -219,6 +220,20 @@ async function offlineSmoke() {
 
   await start();
   await eventually(heading, Boolean, 'automatically opened installed content after restarting');
+  check(await readPage<boolean>(`
+    const input = document.querySelector('${searchInput}');
+    return input.spellcheck === false && input.getAttribute('autocorrect') === 'off'
+      && input.getAttribute('autocapitalize') === 'off';
+  `), 'Symbol search must opt out of spelling corrections and automatic capitalization');
+  const literalQuery = 'Orbit::Frame '; // A word boundary where a text service may commit a correction.
+  await search(literalQuery, ['Orbit::Frame']);
+  const searchValue = () => readPage<string>(`return document.querySelector('${searchInput}').value;`);
+  check(await searchValue() === literalQuery, 'Typing changed the literal symbol query');
+  await capture(symbolSearchScreenshot);
+  await key(searchInput, '\uE007');
+  await eventually(heading, (name) => name === 'Orbit::Frame', 'opening the literal symbol result');
+  check(await searchValue() === literalQuery, 'Leaving search changed the literal symbol query');
+
   await search('rotate', ['rotate', 'rotate', 'rotateAxis', 'reorganizeTiltAngleToEast']);
   await key(searchInput, '\uE00C');
   check(await readPage<boolean>(`return document.activeElement.id === 'reader' && !document.querySelector('#results');`), 'Esc did not return focus to the reader');
