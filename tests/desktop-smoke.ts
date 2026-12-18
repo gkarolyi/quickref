@@ -44,17 +44,25 @@ try {
   });
   session = `/session/${sessionId}`;
   const readPage = <T>(script: string) => webdriver<T>(`${session}/execute/sync`, 'POST', { script, args: [] });
-  await eventually(() => readPage<string>(`return document.querySelector('h1')?.textContent`),
-    (value) => value === 'enumerate', 'the default page loaded via Tauri IPC');
+  const current = `document.querySelector('.doc-section[data-current="true"]')`;
+  await eventually(() => readPage<string>(`return ${current}?.id`),
+    (value) => value === 'doc-python-enumerate', 'the default page loaded via Tauri IPC');
+
+  await webdriver(`${session}/actions`, 'POST', { actions: [{ type: 'key', id: 'keyboard', actions: [
+    { type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: 'l' },
+    { type: 'keyUp', value: 'l' }, { type: 'keyUp', value: '\uE009' },
+  ] }] });
+  await eventually(() => readPage<boolean>(`return document.activeElement === document.querySelector('input')`),
+    Boolean, 'Ctrl+L to focus search');
 
   const input = await webdriver<Element>(`${session}/element`, 'POST', { using: 'css selector', value: 'input' });
   const inputPath = `${session}/element/${input['element-6066-11e4-a52e-4f735466cecf']}/value`;
-  await webdriver(inputPath, 'POST', { text: 'rust:enum' });
+  await webdriver(inputPath, 'POST', { text: 'rust:filter' });
   await eventually(() => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option]'), el => el.id)`),
-    (ids) => ids.length === 1 && ids[0] === 'rust-enumerate', 'the scoped result from Rust');
+    (ids) => ids.length === 2 && ids[0] === 'result-rust-filter', 'the scoped results from Rust');
   await webdriver(inputPath, 'POST', { text: '\uE007' });
-  await eventually(() => readPage<string>(`return document.querySelector('h1')?.textContent`),
-    (value) => value === 'Iterator::enumerate', 'the Rust reference page');
+  await eventually(() => readPage<boolean>(`return ${current}?.id === 'doc-rust-filter' && ${current}.getBoundingClientRect().top < 85 && document.activeElement.id === 'reader'`),
+    Boolean, 'the reader to focus and jump to the Rust symbol');
 
   // WebKit's screenshot can lag behind DOM updates; wait for a frame to be painted.
   await webdriver(`${session}/execute/async`, 'POST', {

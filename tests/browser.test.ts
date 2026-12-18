@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createServer } from 'vite';
 import { eventually } from './support';
 
-test('keyboard search opens the selected result', async () => {
+test('keyboard search, outline navigation, and history keep the reader in sync', async () => {
   const server = await createServer({
     mode: 'browser-test',
     server: { port: 0, ws: false },
@@ -13,13 +13,17 @@ test('keyboard search opens the selected result', async () => {
     if (!url) throw new Error('Vite did not report a local URL');
     await using view = new Bun.WebView({ width: 1120, height: 720 });
     await view.navigate(url);
-    await eventually(
-      () => view.evaluate<number>(`document.querySelectorAll('[role="option"]').length`),
-      (count) => count === 4, 'the sample library',
+
+    const current = `.doc-section[data-current="true"]`;
+    const waitForSymbol = (id: string) => eventually(
+      () => view.evaluate<string | null>(`document.querySelector('${current}')?.id ?? null`),
+      (value) => value === `doc-${id}`, `${id} in the reader`,
     );
+    await waitForSymbol('python-enumerate');
+
     const mac = process.platform === 'darwin';
-    expect(await view.evaluate<string>(`document.querySelector('.search-shortcut').textContent`)).toBe(mac ? '⌘ K' : 'Ctrl K');
-    await view.press('k', { modifiers: [mac ? 'Meta' : 'Control'] });
+    expect(await view.evaluate<string>(`document.querySelector('.search-field kbd').textContent`)).toBe(mac ? '⌘L' : 'Ctrl L');
+    await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
     await eventually(
       () => view.evaluate<boolean>(`document.activeElement === document.querySelector('input')`),
       Boolean, 'the search field to receive keyboard focus',
@@ -31,10 +35,24 @@ test('keyboard search opens the selected result', async () => {
     );
     await view.press('ArrowDown');
     await view.press('Enter');
-    expect(await eventually(
-      () => view.evaluate<string | null>(`document.querySelector('h1')?.textContent ?? null`),
-      (heading) => heading === 'Iterator::enumerate', 'the Rust reference page',
-    )).toBe('Iterator::enumerate');
+    await waitForSymbol('rust-enumerate');
+    expect(await view.evaluate<string>(`document.activeElement.id`)).toBe('reader');
+    expect(await view.evaluate<boolean>(`document.querySelector('#results') === null`)).toBe(true);
+
+    await view.click('#outline button:nth-of-type(2)');
+    await waitForSymbol('rust-map');
+    expect(await view.evaluate<string>(`document.querySelector('#outline [aria-current]').textContent.trim()`)).toContain('Iterator::map');
+    await view.press('ArrowLeft', { modifiers: ['Alt'] });
+    await waitForSymbol('rust-enumerate');
+    await view.click('button[aria-label="Forward"]');
+    await waitForSymbol('rust-map');
+
+    await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
+    await view.press('Escape');
+    expect(await view.evaluate<string>(`document.activeElement.id`)).toBe('reader');
+    await waitForSymbol('rust-map');
+    await view.click('button[aria-label="Toggle symbol outline"]');
+    expect(await view.evaluate<boolean>(`document.querySelector('#outline') === null`)).toBe(true);
   } finally {
     await server.close();
   }

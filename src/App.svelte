@@ -1,49 +1,122 @@
 <script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import Icon from './Icon.svelte';
+  import Reader from './Reader.svelte';
+  import SymbolOutline from './SymbolOutline.svelte';
   import { search, type Entry } from './library';
 
-  const searchShortcut = navigator.userAgent.includes('Macintosh') ? '⌘ K' : 'Ctrl K';
+  const mac = navigator.userAgent.includes('Macintosh');
+  let library = $state<Entry[]>([]);
+  let history = $state<Entry[]>([]);
+  let position = $state(-1);
+  let showOutline = $state(true);
+  let libraryMessage = $state('Loading the sample library…');
   let query = $state('');
+  let scope = $state('');
+  let showSearch = $state(false);
   let results = $state<Entry[]>([]);
   let active = $state(0);
-  let page = $state<Entry>();
-  let status = $state<'loading' | 'ready' | 'error'>('loading');
+  let pending = $state(false);
+  let searchMessage = $state('');
   let field: HTMLInputElement;
 
-  $effect(() => {
-    const input = query;
-    let current = true;
-    search(input).then((entries) => {
-      if (!current) return;
-      results = entries;
-      active = 0;
-      page ??= entries[0];
-      status = 'ready';
+  const page = $derived(history[position]);
+  const sources = $derived([...new Set(library.map((entry) => entry.source))]);
+  const symbols = $derived(library.filter((entry) => entry.source === page?.source && entry.version === page.version));
+
+  onMount(() => {
+    let mounted = true;
+    search('').then((entries) => {
+      if (!mounted) return;
+      library = entries;
+      libraryMessage = 'The sample library is empty.';
+      if (position < 0 && entries[0]) {
+        history = [entries[0]];
+        position = 0;
+      }
     }).catch(() => {
+      if (mounted) libraryMessage = 'Could not load the sample library.';
+    });
+    return () => { mounted = false; };
+  });
+
+  $effect(() => {
+    if (!showSearch) return;
+    const term = query.trim();
+    const request = scope ? `${scope}:${term}` : term;
+    let current = true;
+    pending = true;
+    results = [];
+    active = 0;
+    searchMessage = '';
+    search(request).then((entries) => {
       if (!current) return;
-      results = [];
-      status = 'error';
+      results = entries.slice(0, 40);
+      searchMessage = 'No matching symbols.';
+    }).catch(() => {
+      if (current) searchMessage = 'Could not search the library.';
+    }).finally(() => {
+      if (current) pending = false;
     });
     return () => { current = false; };
   });
 
+  function focusSearch(select = false) {
+    field.focus();
+    showSearch = true;
+    if (select) field.select();
+  }
+
+  async function reveal(entry: Entry) {
+    showSearch = false;
+    await tick();
+    document.getElementById('reader')?.focus({ preventScroll: true });
+    document.getElementById(`doc-${entry.id}`)?.scrollIntoView({ block: 'start' });
+    document.querySelector('#outline [aria-current="location"]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function open(entry: Entry) {
+    if (page?.id !== entry.id) {
+      history = [...history.slice(0, position + 1), entry];
+      position = history.length - 1;
+    }
+    void reveal(entry);
+  }
+
+  function moveHistory(step: number) {
+    const next = history[position + step];
+    if (next) {
+      position += step;
+      void reveal(next);
+    }
+  }
+
   function shortcuts(event: KeyboardEvent) {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
       event.preventDefault();
-      field.focus();
-      field.select();
+      focusSearch(true);
+    } else if (event.altKey && !event.metaKey && !event.ctrlKey && (key === 'arrowleft' || key === 'arrowright')) {
+      event.preventDefault();
+      moveHistory(key === 'arrowleft' ? -1 : 1);
     }
   }
 
   function navigate(event: KeyboardEvent) {
-    if (!results.length) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (event.key === 'Escape') {
       event.preventDefault();
+      showSearch = false;
+      document.getElementById('reader')?.focus({ preventScroll: true });
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!showSearch) focusSearch();
+      if (!results.length) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
       active = Math.max(0, Math.min(results.length - 1, active + step));
-      document.getElementById(results[active].id)?.scrollIntoView({ block: 'nearest' });
-    } else if (event.key === 'Enter') {
+      document.getElementById(`result-${results[active].id}`)?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' && showSearch && !pending && results[active]) {
       event.preventDefault();
-      page = results[active];
+      open(results[active]);
     }
   }
 </script>
@@ -51,51 +124,49 @@
 <svelte:window onkeydown={shortcuts} />
 
 <div class="shell">
-  <aside aria-label="Library">
-    <header class="brand">
-      <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg></div>
-      <div><strong>QuickRef</strong><small>OFFLINE REFERENCE</small></div>
-    </header>
-
-    <label class="search">
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
-      <input type="text" role="combobox" aria-label="Search symbols" aria-keyshortcuts="Control+K Meta+K" aria-controls="results" aria-autocomplete="list" aria-expanded={results.length > 0} aria-activedescendant={results[active]?.id} placeholder="Search symbols…" bind:this={field} bind:value={query} onkeydown={navigate} />
-      <kbd class="search-shortcut" aria-hidden="true">{searchShortcut}</kbd>
-    </label>
-
-    <div class="result-heading"><span>SYMBOLS</span><span>{results.length}</span></div>
-    <div class="results" id="results" role="listbox" aria-label="Symbols">
-      {#each results as entry, index (entry.id)}
-        <button id={entry.id} role="option" aria-selected={index === active} onclick={() => { active = index; page = entry; }}>
-          <span class="symbol" class:method={entry.kind === 'Method'} aria-hidden="true">{entry.kind === 'Method' ? 'm' : 'ƒ'}</span>
-          <span class="entry"><strong>{entry.name}</strong><small>{entry.source} {entry.version} · {entry.kind}</small></span>
-        </button>
-      {:else}
-        <p class="empty">{status === 'error' ? 'Could not load the library.' : status === 'loading' ? 'Loading library…' : 'No matching symbols.'}</p>
-      {/each}
+  <header class="toolbar" aria-label="QuickRef toolbar">
+    <div class="toolbar-group">
+      <button type="button" class="tool" aria-label="Back" title="Back (Alt+←)" disabled={position <= 0} onclick={() => moveHistory(-1)}><Icon name="back" /></button>
+      <button type="button" class="tool" aria-label="Forward" title="Forward (Alt+→)" disabled={position >= history.length - 1} onclick={() => moveHistory(1)}><Icon name="forward" /></button>
+      <button type="button" class="tool home" aria-label="Home" title="Open the first symbol" disabled={!library.length} onclick={() => open(library[0])}><Icon name="home" /></button>
     </div>
 
-    <footer class="rail-footer"><span class="offline-dot"></span> Sample library <span class="keys">↑ ↓ <kbd>↵</kbd></span></footer>
-  </aside>
+    <div class="search-area">
+      <div class="search-field">
+        <Icon name="search" />
+        <select aria-label="Documentation source" bind:value={scope} onchange={() => focusSearch()}>
+          <option value="">All sources</option>
+          {#each sources as source (source)}<option value={source}>{source}</option>{/each}
+        </select>
+        <input type="text" role="combobox" aria-label="Search symbols" aria-keyshortcuts="Control+L Meta+L Control+K Meta+K" aria-controls={showSearch ? 'results' : undefined} aria-autocomplete="list" aria-expanded={showSearch} aria-activedescendant={showSearch && results[active] ? `result-${results[active].id}` : undefined} placeholder="Search documentation…" bind:this={field} bind:value={query} oninput={() => { showSearch = true; pending = true; }} onfocus={() => { showSearch = true; }} onblur={() => { showSearch = false; }} onkeydown={navigate} />
+        <kbd aria-hidden="true">{mac ? '⌘L' : 'Ctrl L'}</kbd>
+        {#if query}
+          <button type="button" class="tool clear" aria-label="Clear search" title="Clear search" onmousedown={(event) => event.preventDefault()} onclick={() => { query = ''; focusSearch(); }}><Icon name="clear" /></button>
+        {/if}
+      </div>
 
-  <main>
-    {#if page}
-      <div class="crumb"><span>{page.source} {page.version}</span><span class="slash">/</span>{page.kind}</div>
-      <article>
-        <div class="eyebrow">{page.kind}</div>
-        <h1>{page.name}</h1>
-        <p class="lede">{page.summary}</p>
-        <section aria-label="Signature">
-          <h2>Signature</h2>
-          <pre class="signature"><code>{page.signature}</code></pre>
-        </section>
-        <section aria-label="Example">
-          <h2>Example</h2>
-          <pre><code>{page.example}</code></pre>
-        </section>
-      </article>
-    {:else}
-      <article><h1>QuickRef</h1><p class="lede">{status === 'error' ? 'The sample library could not be loaded.' : 'Loading the sample library…'}</p></article>
-    {/if}
-  </main>
+      {#if showSearch}
+        <div class="search-popover">
+          <div id="results" role="listbox" aria-label="Search results" aria-busy={pending}>
+            {#each results as entry, index (entry.id)}
+              <button type="button" id={`result-${entry.id}`} class="search-result" role="option" tabindex="-1" aria-selected={index === active} onmousedown={(event) => event.preventDefault()} onclick={() => open(entry)}>
+                <span class="symbol-name">{entry.name}</span><small>{entry.source} · {entry.kind}</small>
+              </button>
+            {/each}
+          </div>
+          {#if !results.length}<p role="status">{pending ? 'Searching…' : searchMessage}</p>{/if}
+        </div>
+      {/if}
+    </div>
+
+    <div class="toolbar-group tools-right">
+      <span class="library-label">Sample library</span>
+      <button type="button" class="tool" aria-label="Toggle symbol outline" aria-pressed={showOutline} title="Toggle symbol outline" onclick={() => { showOutline = !showOutline; }}><Icon name="outline" /></button>
+    </div>
+  </header>
+
+  <div class="workspace" class:wide={!showOutline || !page}>
+    {#if showOutline && page}<SymbolOutline entries={symbols} current={page.id} onopen={open} />{/if}
+    <Reader entries={symbols} current={page} message={libraryMessage} />
+  </div>
 </div>
