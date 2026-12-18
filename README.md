@@ -4,6 +4,8 @@ QuickRef is a free, open-source, offline documentation browser for macOS, Window
 
 Use **Sources → Discover docsets…** to download documentation from DevDocs or Dash/Zeal, or import a local Dash `.docset` or QuickRef pack. Search across installed sources, scope with `source:query`, and jump to the exact section offline. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
 
+Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the reading size without resizing the toolbar or symbol outline.
+
 [Discover or import documentation, or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
 
 ## Stack and development
@@ -17,7 +19,7 @@ Use **Sources → Discover docsets…** to download documentation from DevDocs o
 One-time system setup on Ubuntu 26.04 (older Ubuntu releases call `webkitgtk-webdriver` `webkit2gtk-driver`):
 
 ```sh
-sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev webkitgtk-webdriver xvfb xauth dbus-daemon
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev webkitgtk-webdriver xvfb xauth dbus-daemon libxtst6
 sudo snap install chromium  # or use an installed browser via BUN_CHROME_PATH
 ```
 

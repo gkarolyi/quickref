@@ -162,6 +162,8 @@ fn run_shortcut(app: &tauri::AppHandle, id: &str) {
         "find-symbol" => "window.dispatchEvent(new Event('quickref-find'))",
         "reader-back" => "window.dispatchEvent(new Event('quickref-back'))",
         "reader-forward" => "window.dispatchEvent(new Event('quickref-forward'))",
+        "reader-larger" => "window.dispatchEvent(new Event('quickref-reader-larger'))",
+        "reader-smaller" => "window.dispatchEvent(new Event('quickref-reader-smaller'))",
         _ => return,
     };
     if let Some(window) = app.get_webview_window("main") {
@@ -188,12 +190,39 @@ fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
             (M::CONTROL_MASK, key::l) => "find-symbol",
             (M::MOD1_MASK, key::Left) => "reader-back",
             (M::MOD1_MASK, key::Right) => "reader-forward",
+            (mods, key::plus | key::KP_Add)
+                if mods == M::CONTROL_MASK || mods == (M::CONTROL_MASK | M::SHIFT_MASK) =>
+            {
+                "reader-larger"
+            }
+            (M::CONTROL_MASK, key::equal) => "reader-larger",
+            (M::CONTROL_MASK, key::minus | key::KP_Subtract) => "reader-smaller",
             _ => return Propagation::Proceed,
         };
         run_shortcut(&app, shortcut);
         Propagation::Stop
     });
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn set_plus_key_equivalent() {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventModifierFlags};
+    use objc2_foundation::NSString;
+
+    // Tauri's physical accelerator parser cannot express a literal '+'. AppKit
+    // expects the character itself, independent of the Shift key or layout.
+    let mtm = MainThreadMarker::new().expect("main-thread menu setup");
+    let menu = NSApplication::sharedApplication(mtm).mainMenu();
+    if let Some(item) = menu
+        .and_then(|menu| menu.itemWithTitle(&NSString::from_str("Documentation")))
+        .and_then(|item| item.submenu())
+        .and_then(|menu| menu.itemWithTitle(&NSString::from_str("Increase Reading Size")))
+    {
+        item.setKeyEquivalent(&NSString::from_str("+"));
+        item.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -212,12 +241,20 @@ fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
     let forward = MenuItemBuilder::with_id("reader-forward", "Forward")
         .accelerator("Alt+ArrowRight")
         .build(app)?;
+    let larger = MenuItemBuilder::with_id("reader-larger", "Increase Reading Size")
+        .accelerator("CmdOrCtrl+Equal")
+        .build(app)?;
+    let smaller = MenuItemBuilder::with_id("reader-smaller", "Decrease Reading Size")
+        .accelerator("CmdOrCtrl+-")
+        .build(app)?;
     menu.append(
         &SubmenuBuilder::new(app, "Documentation")
-            .items(&[&find, &back, &forward])
+            .items(&[&find, &back, &forward, &larger, &smaller])
             .build()?,
     )?;
     app.set_menu(menu)?;
+    #[cfg(target_os = "macos")]
+    app.run_on_main_thread(set_plus_key_equivalent)?;
     #[cfg(not(target_os = "macos"))]
     app.hide_menu()?;
     Ok(())

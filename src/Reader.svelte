@@ -1,22 +1,24 @@
 <script lang="ts">
   import type { Entry, ImportedDocument, SampleEntry } from './library';
 
-  let { entries, current, imported, message }: {
-    entries: Entry[]; current?: Entry; imported?: ImportedDocument; message: string;
+  let { entries, current, imported, message, readingSize }: {
+    entries: Entry[]; current?: Entry; imported?: ImportedDocument; message: string; readingSize: number;
   } = $props();
   const sample = $derived(entries.filter((entry): entry is SampleEntry => !entry.imported));
 </script>
 
-<main id="reader" class="reader" class:imported={current?.imported} tabindex="-1" aria-label="Documentation reader">
+<main id="reader" class="reader" class:imported={current?.imported} style:--reading-scale={readingSize / 100} tabindex="-1" aria-label="Documentation reader">
   {#if current?.imported && imported}
     <header class="imported-heading">
       <h1>{current.name}</h1>
       <span class="doc-source">{current.source} {current.version}</span>
       <p title={imported.attribution}>{imported.attribution}</p>
     </header>
-    {#key current.id}
-      <iframe sandbox="" referrerpolicy="no-referrer" title={`${current.name} — ${current.source} ${current.version}`} src={imported.url}></iframe>
-    {/key}
+    <div class="imported-content">
+      {#key current.id}
+        <iframe sandbox="" referrerpolicy="no-referrer" title={`${current.name} — ${current.source} ${current.version}`} src={imported.url}></iframe>
+      {/key}
+    </div>
   {:else if current && !current.imported}
     {#key current.source}
       <article aria-label={`${current.source} ${current.version} reference`}>

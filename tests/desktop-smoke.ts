@@ -2,6 +2,7 @@ import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { eventually } from './support';
+import { pressReadingSizeShortcut } from './x11-keyboard';
 
 type Session = { sessionId: string };
 type Element = { 'element-6066-11e4-a52e-4f735466cecf': string };
@@ -179,6 +180,13 @@ async function offlineSmoke() {
   await start();
   await eventually(() => readPage<string>(`return document.querySelector('.doc-section[data-current="true"]')?.id`),
     (id) => id === 'doc-python-enumerate', 'empty-profile sample library');
+  const sampleHeadingHeight = () => readPage<number>(`return document.querySelector('.doc-section[data-current="true"] h2').getBoundingClientRect().height;`);
+  check(await readPage<boolean>(`return document.activeElement.id === 'reader';`), 'Sample reader was not focused');
+  const sampleSize = await sampleHeadingHeight();
+  pressReadingSizeShortcut('+');
+  await eventually(sampleHeadingHeight, (height) => height > sampleSize, 'Ctrl+plus enlarged the sample reader');
+  pressReadingSizeShortcut('-');
+  await eventually(sampleHeadingHeight, (height) => height === sampleSize, 'Ctrl+minus restored the sample reader');
   await click('.sources-button');
   check(await readPage<boolean>(`return document.querySelector('${sourcesDialog}[open]')?.textContent.includes('No sources installed')`), 'The sample was not distinguished from installed sources');
   await key(`${sourcesDialog} button`, '\uE00C');
@@ -305,7 +313,44 @@ async function offlineSmoke() {
   await eventually(browsedSymbols, (names) => names.length === 4, 'visible installed source for screenshot');
 
   await capture(screenshot, true);
+  await key(`${sourcesDialog} button`, '\uE00C');
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]');`), Boolean, 'Sources closed before reader shortcuts');
+  await assertReaderShortcuts();
   console.log(`Desktop import/restart/browsing/reader smoke passed. Screenshot: ${screenshot}`);
+}
+
+async function assertReaderShortcuts() {
+  const inFrame = async <T>(action: () => Promise<T>) => {
+    await webdriver(`${session}/frame`, 'POST', { id: await element('#reader iframe') });
+    try { return await action(); }
+    finally { await webdriver(`${session}/frame`, 'POST', { id: null }); }
+  };
+  await readPage(`document.querySelector('#reader iframe').focus({ preventScroll: true });`);
+  const layout = () => readPage<{ focused: boolean; frameWidth: number; toolbarHeight: number }>(`
+    const frame = document.querySelector('#reader iframe');
+    return { focused: document.activeElement === frame, frameWidth: frame.getBoundingClientRect().width,
+      toolbarHeight: document.querySelector('.toolbar').getBoundingClientRect().height };
+  `);
+  const measureText = async () => {
+    const { frameWidth } = await layout();
+    return inFrame(() => readPage<number>(`
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById('rotate-axis'));
+      return range.getBoundingClientRect().width * ${frameWidth} / innerWidth;
+    `));
+  };
+  const initial = await layout();
+  check(initial.focused, 'Imported document iframe was not focused');
+  const normal = await measureText();
+  await capture(join(dirname(screenshot), 'quickref-reader-size-default.png'), true);
+  for (let i = 0; i < 3; i++) pressReadingSizeShortcut('+');
+  await eventually(measureText, (width) => width > normal * 1.2, 'Ctrl+plus enlarged the focused imported document');
+  const enlarged = await layout();
+  check(enlarged.focused && Math.abs(enlarged.frameWidth - initial.frameWidth) < 1 && enlarged.toolbarHeight === initial.toolbarHeight,
+    'Scaling the document changed focus, reader width, or toolbar size');
+  await capture(join(dirname(screenshot), 'quickref-reader-size-larger.png'), true);
+  for (let i = 0; i < 3; i++) pressReadingSizeShortcut('-');
+  await eventually(measureText, (width) => Math.abs(width - normal) < 1, 'Ctrl+minus restored the focused imported document');
 }
 
 const catalogNames = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.catalog-list .symbol-name'), el => el.textContent);`);

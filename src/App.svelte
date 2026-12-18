@@ -12,6 +12,7 @@
   let history = $state<Entry[]>([]);
   let position = $state(-1);
   let showOutline = $state(true);
+  let readingSize = $state(100);
   let libraryMessage = $state('Loading the documentation library…');
   let query = $state('');
   let scope = $state('');
@@ -52,9 +53,18 @@
     const find = () => { if (!importDialog.open && !discovering) openSymbolSearch(); };
     const back = () => { if (!importDialog.open && !sourcesDialog?.open && !discovering) moveHistory(-1); };
     const forward = () => { if (!importDialog.open && !sourcesDialog?.open && !discovering) moveHistory(1); };
+    const resizeReader = (delta: number) => {
+      if (page && !importDialog.open && !sourcesDialog?.open && !discovering) {
+        readingSize = Math.min(160, Math.max(80, readingSize + delta));
+      }
+    };
+    const larger = () => resizeReader(10);
+    const smaller = () => resizeReader(-10);
     window.addEventListener('quickref-find', find);
     window.addEventListener('quickref-back', back);
     window.addEventListener('quickref-forward', forward);
+    window.addEventListener('quickref-reader-larger', larger);
+    window.addEventListener('quickref-reader-smaller', smaller);
     Promise.all([search(''), sources()]).then(([entries, installedSources]) => {
       if (!mounted) return;
       library = entries;
@@ -76,6 +86,8 @@
       window.removeEventListener('quickref-find', find);
       window.removeEventListener('quickref-back', back);
       window.removeEventListener('quickref-forward', forward);
+      window.removeEventListener('quickref-reader-larger', larger);
+      window.removeEventListener('quickref-reader-smaller', smaller);
     };
   });
 
@@ -283,7 +295,7 @@
 
   <div class="workspace" class:wide={!showOutline || !page}>
     {#if showOutline && page}<SymbolOutline entries={symbols} current={page.id} onopen={open} />{/if}
-    <Reader entries={symbols} current={page} imported={contentForPage} message={page?.imported ? (readError || 'Loading documentation…') : libraryMessage} />
+    <Reader entries={symbols} current={page} imported={contentForPage} {readingSize} message={page?.imported ? (readError || 'Loading documentation…') : libraryMessage} />
   </div>
 </div>
 
