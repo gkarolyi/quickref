@@ -24,6 +24,10 @@ button:disabled { cursor: default; }
 svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .shell { display: grid; grid-template-rows: var(--toolbar-height) minmax(0, 1fr); height: 100vh; }
 .toolbar { position: relative; z-index: 2; display: grid; grid-template-columns: 1fr minmax(300px, 420px) 1fr; align-items: center; column-gap: 12px; padding: 0 12px; background: var(--toolbar); border-bottom: 1px solid #202123; }
+/* AppKit lights occupy the leading inset; the search stays centered at minimum width. */
+.toolbar.unified-titlebar { grid-template-columns: minmax(192px, 1fr) minmax(220px, 420px) minmax(192px, 1fr); }
+.unified-titlebar .tools-left { padding-left: 76px; }
+.unified-titlebar .toolbar-group { align-self: stretch; }
 .toolbar-group { display: flex; gap: 5px; align-items: center; }
 .tools-right { justify-content: flex-end; }
 .tool { display: grid; flex: none; width: 32px; height: 30px; place-items: center; padding: 0; background: transparent; border: 0; border-radius: 5px; color: #d3d6db; }

@@ -36,6 +36,31 @@ jobs:
           dmg=(target/universal-apple-darwin/release/bundle/dmg/*.dmg)
           [[ ${#dmg[@]} -eq 1 && -f "${dmg[0]}" ]]
           hdiutil verify "${dmg[0]}"
+      - name: Capture the native title bar and Quicklink search
+        shell: bash
+        run: |
+          app=target/universal-apple-darwin/release/bundle/macos/QuickRef.app
+          /usr/libexec/PlistBuddy -c 'Print CFBundleURLTypes:0:CFBundleURLSchemes:0' "$app/Contents/Info.plist" | grep -Fx quickref
+          "$app/Contents/MacOS/quickref" --raycast sources | grep -Fx '[]'
+          swiftc scripts/macos-window-id.swift -o "$RUNNER_TEMP/quickref-window-id"
+          mkdir -p artifacts
+          open "$app"
+          window_id=
+          for attempt in {1..30}; do
+            if window_id=$("$RUNNER_TEMP/quickref-window-id"); then break; fi
+            sleep 1
+          done
+          [[ -n "$window_id" ]]
+          sleep 2
+          screencapture -x -l "$window_id" artifacts/quickref-macos-toolbar.png
+          open -a "$app" 'quickref://search?scope=python&q=enumerate'
+          sleep 2
+          screencapture -x -l "$window_id" artifacts/quickref-macos-quicklink.png
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: QuickRef-macOS-screenshots
+          path: artifacts/quickref-macos-*.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: QuickRef-macOS-universal

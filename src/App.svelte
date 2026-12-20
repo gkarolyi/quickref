@@ -293,9 +293,9 @@
 <svelte:window onkeydown={shortcuts} />
 
 <div class="shell">
-  <header class="toolbar" aria-label="QuickRef toolbar">
-    <div class="toolbar-group">
-      <img src={appIcon} alt="" width="28" height="28" class="app-logo" />
+  <header class="toolbar" class:unified-titlebar={mac} data-tauri-drag-region={mac ? '' : undefined} aria-label="QuickRef toolbar">
+    <div class="toolbar-group tools-left" data-tauri-drag-region={mac ? '' : undefined}>
+      {#if !mac}<img src={appIcon} alt="" width="28" height="28" class="app-logo" />{/if}
       <button type="button" class="tool" aria-label="Back" title="Back (Alt+←)" disabled={position <= 0} onclick={() => moveHistory(-1)}><Icon name="back" /></button>
       <button type="button" class="tool" aria-label="Forward" title="Forward (Alt+→)" disabled={position >= history.length - 1} onclick={() => moveHistory(1)}><Icon name="forward" /></button>
       <button type="button" class="tool home" aria-label="Home" title="Open the first symbol" disabled={!library.length} onclick={() => open(library[0])}><Icon name="home" /></button>
@@ -335,7 +335,7 @@
       {/if}
     </div>
 
-    <div class="toolbar-group tools-right">
+    <div class="toolbar-group tools-right" data-tauri-drag-region={mac ? '' : undefined}>
       <button type="button" class="settings-button" aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+,' : 'Control+,'}
         title={mac ? 'Settings (⌘+,)' : 'Settings (Ctrl+,)'} onclick={openSettings}>Settings</button>
       <button type="button" class="tool" aria-label="Toggle symbol outline" aria-pressed={showOutline} title="Toggle symbol outline" onclick={() => { showOutline = !showOutline; }}><Icon name="outline" /></button>

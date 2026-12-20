@@ -6,6 +6,8 @@ Open **Settings** with **⌘+,** on macOS or **Ctrl+,** on Windows/Linux. Browse
 
 Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the reading size without resizing the toolbar or symbol outline.
 
+On macOS, the native close, minimize, and zoom buttons share the toolbar with search and navigation. Drag the empty toolbar area to move the window. Windows and Linux keep their system title bars.
+
 [Discover or import documentation, or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
 
 ### Raycast Quicklinks (macOS)
