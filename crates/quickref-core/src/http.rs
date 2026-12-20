@@ -4,9 +4,11 @@
 //! read timeout, so a hostile or broken mirror cannot stall the application.
 use crate::{Error, Result};
 use std::{
-    fs::File,
-    io::{Read, Write},
+    fs::{File, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
     path::Path,
+    sync::mpsc,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -67,11 +69,156 @@ pub fn download(
     progress: impl FnMut(u64, Option<u64>),
 ) -> Result<()> {
     let response = agent().get(url).call().map_err(|e| map(e, url))?;
+    save(response, url, destination, limit, progress)
+}
+
+fn save(
+    response: ureq::Response,
+    url: &str,
+    destination: &Path,
+    limit: u64,
+    progress: impl FnMut(u64, Option<u64>),
+) -> Result<()> {
+    if response.status() != 200 {
+        return Err(Error::Network(format!(
+            "{url}: expected a complete archive"
+        )));
+    }
     let mut file = crate::at(destination, File::create(destination))?;
     transfer(response, url, limit, progress, |chunk| {
         crate::at(destination, file.write_all(chunk))
     })?;
     crate::at(destination, file.flush())
+}
+
+/// Use up to four connections for large archives when the origin supports
+/// byte ranges and provides a strong validator. Any mismatch falls back to
+/// one ordinary download instead of mixing bytes from different revisions.
+pub fn download_archive(
+    url: &str,
+    destination: &Path,
+    progress: impl FnMut(u64, Option<u64>),
+) -> Result<()> {
+    download_with_ranges(url, destination, MAX_ARCHIVE, 32 * 1024 * 1024, progress)
+}
+
+fn download_with_ranges(
+    url: &str,
+    destination: &Path,
+    limit: u64,
+    threshold: u64,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<()> {
+    let client = agent();
+    let probe = client
+        .get(url)
+        .set("Range", "bytes=0-0")
+        .set("Accept-Encoding", "identity")
+        .call();
+    if let Ok(probe) = probe {
+        if probe.status() == 200 {
+            return save(probe, url, destination, limit, progress);
+        }
+        let total = probe
+            .header("Content-Range")
+            .and_then(|value| value.strip_prefix("bytes 0-0/"))
+            .and_then(|value| value.parse::<u64>().ok());
+        let validator = probe
+            .header("ETag")
+            .filter(|value| value.len() >= 2 && value.starts_with('"') && value.ends_with('"'));
+        if let (206, Some(total), Some(validator)) = (probe.status(), total, validator) {
+            if total > limit {
+                return Err(Error::Network(format!("{url}: response is too large")));
+            }
+            if total >= threshold.max(4) {
+                let final_url = probe.get_url().to_owned();
+                let validator = validator.to_owned();
+                drop(probe);
+                match fetch_ranges(&final_url, destination, total, &validator, &mut progress) {
+                    Ok(()) => return Ok(()),
+                    Err(Error::Network(_)) => progress(0, None),
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+    }
+    download(url, destination, limit, progress)
+}
+
+fn fetch_ranges(
+    url: &str,
+    destination: &Path,
+    total: u64,
+    validator: &str,
+    progress: &mut impl FnMut(u64, Option<u64>),
+) -> Result<()> {
+    const PARTS: usize = 4;
+    let file = crate::at(destination, File::create(destination))?;
+    crate::at(destination, file.set_len(total))?;
+    drop(file);
+    progress(0, Some(total));
+    thread::scope(|scope| {
+        let (send, receive) = mpsc::channel();
+        let workers = (0..PARTS)
+            .map(|part| {
+                let send = send.clone();
+                scope.spawn(move || {
+                    let start = total * part as u64 / PARTS as u64;
+                    let end = total * (part + 1) as u64 / PARTS as u64 - 1;
+                    let length = end - start + 1;
+                    let response = agent()
+                        .get(url)
+                        .set("Accept-Encoding", "identity")
+                        .set("Range", &format!("bytes={start}-{end}"))
+                        .set("If-Match", validator)
+                        .call()
+                        .map_err(|error| map(error, url))?;
+                    if response.status() != 206
+                        || response.get_url() != url
+                        || response.header("Content-Range")
+                            != Some(&format!("bytes {start}-{end}/{total}"))
+                        || response.header("ETag") != Some(validator)
+                        || response
+                            .header("Content-Length")
+                            .and_then(|value| value.parse().ok())
+                            != Some(length)
+                        || response.header("Transfer-Encoding").is_some()
+                        || response
+                            .header("Content-Encoding")
+                            .is_some_and(|value| value != "identity")
+                    {
+                        return Err(Error::Network(format!(
+                            "{url}: archive changed or returned an invalid byte range"
+                        )));
+                    }
+                    let mut file = crate::at(
+                        destination,
+                        OpenOptions::new().write(true).open(destination),
+                    )?;
+                    crate::at(destination, file.seek(SeekFrom::Start(start)))?;
+                    transfer(
+                        response,
+                        url,
+                        length,
+                        |received, _| {
+                            let _ = send.send((part, received));
+                        },
+                        |chunk| crate::at(destination, file.write_all(chunk)),
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        drop(send);
+        let mut received = [0; PARTS];
+        for (part, bytes) in receive {
+            received[part] = bytes;
+            progress(received.iter().sum(), Some(total));
+        }
+        for worker in workers {
+            worker.join().expect("archive download worker panicked")?;
+        }
+        Ok(())
+    })
 }
 
 fn transfer(
@@ -130,6 +277,81 @@ mod tests {
         sync::mpsc,
         thread,
     };
+
+    #[test]
+    fn reassembles_ranges_and_retries_if_the_revision_changes() {
+        let data = b"0123456789abcdefghijklmnopqrstuvwxyz!";
+        for change in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/archive.tgz", listener.local_addr().unwrap());
+            let server = thread::spawn(move || {
+                for _ in 0..if change { 6 } else { 5 } {
+                    let (mut connection, _) = listener.accept().unwrap();
+                    let mut reader = BufReader::new(&mut connection);
+                    let (mut range, mut validator) = (None, None);
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                            break;
+                        }
+                        if let Some((name, value)) = line.trim_end().split_once(": ") {
+                            if name.eq_ignore_ascii_case("Range") {
+                                range = Some(value.to_owned());
+                            }
+                            if name.eq_ignore_ascii_case("If-Match") {
+                                validator = Some(value.to_owned());
+                            }
+                        }
+                    }
+                    if let Some(range) = range {
+                        let (start, end) = range
+                            .strip_prefix("bytes=")
+                            .unwrap()
+                            .split_once('-')
+                            .unwrap();
+                        let (start, end): (usize, usize) =
+                            (start.parse().unwrap(), end.parse().unwrap());
+                        if (start, end) != (0, 0) {
+                            assert_eq!(validator.as_deref(), Some("\"original\""));
+                        }
+                        let etag = if change && start > 0 {
+                            "changed"
+                        } else {
+                            "original"
+                        };
+                        write!(connection, "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Range: bytes {start}-{end}/{}\r\nETag: \"{etag}\"\r\nContent-Length: {}\r\n\r\n", data.len(), end-start+1).unwrap();
+                        let _ = connection.write_all(&data[start..=end]);
+                    } else {
+                        assert!(change);
+                        write!(
+                            connection,
+                            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+                            data.len()
+                        )
+                        .unwrap();
+                        connection.write_all(data).unwrap();
+                    }
+                }
+            });
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("archive");
+            let mut history = Vec::new();
+            download_with_ranges(&url, &path, 100, 4, |bytes, total| {
+                history.push((bytes, total))
+            })
+            .unwrap();
+            server.join().unwrap();
+            assert_eq!(std::fs::read(path).unwrap(), data);
+            assert_eq!(
+                history.last(),
+                Some(&(data.len() as u64, Some(data.len() as u64)))
+            );
+            assert_eq!(history.contains(&(0, None)), change);
+            if !change {
+                assert!(history.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+            }
+        }
+    }
 
     #[test]
     fn reports_byte_counts_with_and_without_content_length() {

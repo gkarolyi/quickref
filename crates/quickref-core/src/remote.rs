@@ -482,7 +482,7 @@ impl Library {
                 total,
             };
             progress(report(0, None));
-            match http::download(url, &archive_path, http::MAX_ARCHIVE, |received, total| {
+            match http::download_archive(url, &archive_path, |received, total| {
                 progress(report(received, total))
             }) {
                 Ok(()) => {
