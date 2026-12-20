@@ -14,4 +14,4 @@ This is a local macOS extension, not a Raycast Store listing. It searches your i
 
 The extension calls the installed QuickRef binary with fixed arguments and reads JSON from its read-only SQLite index. It does not launch the app during search, open a local server, or make network requests. Raycast hands QuickRef an indexed symbol ID when you select a result.
 
-Run `mise exec -- bun --bun run check` from this directory to type-check the extension. QuickRef's Linux desktop smoke exercises the same CLI queries against fixture docsets and verifies exact-symbol handoff to the real reader for both warm and cold launches; configuring the extension and invoking it in Raycast requires macOS.
+Run `mise exec -- bun --bun run check` from this directory to type-check the extension, or `mise exec -- bun --bun run ray build` to build it with Raycast's CLI. QuickRef's Linux desktop smoke exercises the same CLI queries against fixture docsets and verifies exact-symbol handoff to the real reader for both warm and cold launches; configuring the extension and invoking it in Raycast requires macOS.
