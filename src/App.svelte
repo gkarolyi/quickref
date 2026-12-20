@@ -284,7 +284,7 @@
 
   <div class="workspace" class:wide={!showOutline || !page}>
     {#if showOutline && page}<SymbolOutline entries={symbols} current={page.id} onopen={open} />{/if}
-    <Reader entries={symbols} current={page} imported={contentForPage} {readingSize} message={page?.imported ? (readError || 'Loading documentation…') : libraryMessage} />
+    <Reader entries={symbols} current={page} imported={contentForPage} {readingSize} message={libraryMessage} error={readError} />
   </div>
 </div>
 

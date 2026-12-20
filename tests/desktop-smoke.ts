@@ -71,7 +71,8 @@ const chord = (modifier: string, value: string) => webdriver(`${session}/actions
 ] }] });
 const check = (condition: unknown, message: string) => { if (!condition) throw new Error(message); };
 const searchInput = 'input[role=combobox]';
-const heading = () => readPage<string>(`return document.querySelector('.imported-heading h1')?.textContent`);
+const visibleHeading = () => readPage<string>(`return document.querySelector('.imported-heading h1')?.textContent`);
+const heading = () => readPage<string>(`return !document.querySelector('.imported-content[aria-busy=true]') && document.querySelector('.imported-heading h1')?.textContent`);
 const options = () => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option] .symbol-name'), el => el.textContent)`);
 const sourcesDialog = '#sources';
 const browsedSymbols = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.browse-symbols .symbol-name'), el => el.textContent)`);
@@ -269,7 +270,21 @@ async function offlineSmoke() {
     (source) => source === 'Survey Field Guide 2.4', 'the Dash result in the reader');
   await assertPaintedFragment(dashScreenshot);
   await assertFragment('//apple_ref/func/rotate');
+  await readPage(`
+    const schedule = window.requestAnimationFrame;
+    window.requestAnimationFrame = function(callback) {
+      if (!document.querySelector('iframe.staging')) return schedule.call(window, callback);
+      window.requestAnimationFrame = schedule;
+      window.finishNavigation = () => schedule.call(window, callback);
+      return 0;
+    };
+  `);
   await click('#outline section[aria-label=Guides] .symbol-row');
+  await eventually(() => readPage<boolean>(`return typeof window.finishNavigation === 'function';`), Boolean, 'staged reader frame');
+  check(await visibleHeading() === 'rotate', 'Previous document header disappeared during navigation');
+  check(await readPage<boolean>(`return Boolean(document.querySelector('iframe.staging[inert]') && document.querySelector('iframe:not(.staging)'));`), 'The replacement displaced the visible frame before paint');
+  await capture(join(dirname(screenshot), 'quickref-reader-transition.png'), true);
+  await readPage(`window.finishNavigation();`);
   await eventually(heading, (name) => name === 'bearing', 'the Dash ID anchor on the same page');
   await assertPaintedFragment();
   await assertFragment('bearing');

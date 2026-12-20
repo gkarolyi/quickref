@@ -65,16 +65,21 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.65; strok
 .symbol-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
 .reader { min-height: 0; overflow: auto; background: var(--reader); outline: none; }
 .reader.imported { display: flex; flex-direction: column; overflow: hidden; }
-.imported-content { flex: 1; min-height: 0; overflow: hidden; }
+.imported-content { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 /* Scale the opaque frame without reloading it or changing the size of the reader pane. */
 .reader iframe {
   display: block;
+  position: absolute;
+  inset: 0 auto auto 0;
+  background: var(--reader);
+  color-scheme: dark;
   border: 0;
   width: calc(100% / var(--reading-scale));
   height: calc(100% / var(--reading-scale));
   transform: scale(var(--reading-scale));
   transform-origin: top left;
 }
+.reader iframe.staging { opacity: 0; pointer-events: none; }
 .imported-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 14px; padding: 12px clamp(16px, 5vw, 64px); border-bottom: 1px solid var(--line); background: var(--surface); }
 .imported-heading h1 { margin: 0; font: 600 17px var(--mono); color: var(--accent); overflow-wrap: anywhere; }
 .imported-heading p { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
