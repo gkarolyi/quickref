@@ -15,6 +15,9 @@
       "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src data:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420"
     }
   },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["quickref"] } }
+  },
   "bundle": {
     "active": true,
     "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]

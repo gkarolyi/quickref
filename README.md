@@ -8,6 +8,17 @@ Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the
 
 [Discover or import documentation, or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
 
+### Raycast Quicklinks (macOS)
+
+Install and open the updated `QuickRef.app` once so macOS knows which app handles `quickref://`. In Raycast, run **Create Quicklink** and use one of these links:
+
+| Name | Link |
+| --- | --- |
+| Search QuickRef | `quickref://search?q={argument}` |
+| Search Go in QuickRef | `quickref://search?scope=go&q={argument}` |
+
+Replace `go` with the **Source ID** shown in **Settings → Installed**. A Quicklink opens QuickRef with the matching symbols; press **Enter** to open the selected result. To try the same handoff without Raycast, run `open 'quickref://search?scope=go&q=http.Get'`.
+
 Planned work and follow-up investigations are tracked in [TODO.md](TODO.md).
 
 ## Install

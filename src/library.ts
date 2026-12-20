@@ -17,6 +17,10 @@ export const sourceKey = (source: Source) => JSON.stringify([source.id, source.v
 
 const browserTest = import.meta.env.DEV && import.meta.env.MODE === 'browser-test';
 
+export type LaunchRequest = { action: 'search'; query: string; scope: string };
+export const watchLaunches = (receive: (request: LaunchRequest) => void): Promise<void> =>
+  browserTest ? Promise.resolve() : invoke('watch_launches', { listener: new Channel(receive) });
+
 export async function search(query: string, selected = ''): Promise<Entry[]> {
   if (browserTest) {
     const { default: entries } = await import('../fixtures/library.json');

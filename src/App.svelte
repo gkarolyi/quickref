@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import appIcon from '../assets/app-icon.svg';
   import Icon from './Icon.svelte';
   import Settings from './Settings.svelte';
   import Reader from './Reader.svelte';
   import SymbolOutline from './SymbolOutline.svelte';
-  import { importSource, readDocument, search, sourceKey, sources, type Entry, type ImportedDocument, type Source } from './library';
+  import { importSource, readDocument, search, sourceKey, sources, watchLaunches, type Entry, type ImportedDocument, type LaunchRequest, type Source } from './library';
 
   const mac = navigator.userAgent.includes('Macintosh');
   let library = $state<Entry[]>([]);
@@ -24,6 +24,7 @@
   let field: HTMLInputElement;
   let installed = $state<Source[] | null>();
   let settingsDialog = $state<HTMLDialogElement>();
+  let externalLaunch = $state<LaunchRequest>();
   let downloading = $state(false);
   let importPath = $state('');
   let importing = $state(false);
@@ -36,7 +37,7 @@
     if (!installed?.length) return [...new Set(library.map((entry) => entry.source))].map((name) => ({ id: name.toLowerCase(), name }));
     return [...new Map(installed.map(({ id, name }) => [id, { id, name }])).values()];
   });
-  const scopedSource = $derived(sourceOptions.find(({ id }) => id === scope));
+  const scopedSource = $derived(scope ? sourceOptions.find(({ id }) => id === scope) ?? { id: scope, name: scope } : undefined);
   const matchingSources = $derived.by(() => {
     const term = query.trim().toLowerCase();
     if (scope || !term) return [];
@@ -70,6 +71,7 @@
     window.addEventListener('quickref-forward', forward);
     window.addEventListener('quickref-reader-larger', larger);
     window.addEventListener('quickref-reader-smaller', smaller);
+    void watchLaunches((request) => { if (mounted) externalLaunch = request; }).catch(console.error);
     Promise.all([search(''), sources()]).then(([entries, installedSources]) => {
       if (!mounted) return;
       library = entries;
@@ -95,6 +97,18 @@
       window.removeEventListener('quickref-reader-larger', larger);
       window.removeEventListener('quickref-reader-smaller', smaller);
     };
+  });
+
+  $effect(() => {
+    const request = externalLaunch;
+    if (!request || installed === undefined || importing || downloading) return;
+    externalLaunch = undefined;
+    untrack(() => {
+      settingsDialog?.close();
+      scope = request.scope;
+      query = request.query;
+      focusSearch();
+    });
   });
 
   $effect(() => {
@@ -180,7 +194,7 @@
   async function reveal(entry: Entry) {
     showSearch = false;
     await tick();
-    document.getElementById('reader')?.focus({ preventScroll: true });
+    if (!showSearch && !settingsDialog?.open) document.getElementById('reader')?.focus({ preventScroll: true });
     document.getElementById(`doc-${entry.id}`)?.scrollIntoView({ block: 'start' });
     document.querySelector('#outline [aria-current="location"]')?.scrollIntoView({ block: 'nearest' });
   }

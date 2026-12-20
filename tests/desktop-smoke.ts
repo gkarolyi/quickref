@@ -30,10 +30,11 @@ const nativePort = nativeListener.port;
 listener.stop();
 nativeListener.stop();
 const origin = `http://127.0.0.1:${port}`;
+const desktopEnvironment = { ...process.env, XDG_DATA_HOME: dataHome, XDG_CACHE_HOME: join(temporary, 'cache') };
 const driver = Bun.spawn(['tauri-driver', '--port', String(port), '--native-port', String(nativePort)], {
   stdout: 'inherit', stderr: 'inherit',
   env: {
-    ...process.env, XDG_DATA_HOME: dataHome, XDG_CACHE_HOME: join(temporary, 'cache'),
+    ...desktopEnvironment,
     // WebKit's accelerated snapshot can omit tiles from very long documentation pages.
     ...(live ? { WEBKIT_DISABLE_COMPOSITING_MODE: '1' } : {}),
   },
@@ -50,9 +51,9 @@ async function webdriver<T>(path: string, method = 'GET', body?: unknown): Promi
 }
 
 let session: string | undefined;
-async function start() {
+async function start(args: string[] = []) {
   const { sessionId } = await webdriver<Session>('/session', 'POST', {
-    capabilities: { alwaysMatch: { 'tauri:options': { application: app } } },
+    capabilities: { alwaysMatch: { 'tauri:options': { application: app, args } } },
   });
   session = `/session/${sessionId}`;
 }
@@ -375,7 +376,35 @@ async function offlineSmoke() {
   await eventually(heading, (name) => name === 'trueNorth', 'legacy Dash symbol in the reader');
   await assertFragment('//apple_ref/func/trueNorth');
   await capture(join(dirname(screenshot), 'quickref-legacy-dash.png'), true);
+  await assertQuicklinks();
   console.log(`Desktop import/restart/browsing/reader smoke passed. Screenshot: ${screenshot}`);
+}
+
+async function assertQuicklinks() {
+  const launch = async (url: string) => {
+    const child = Bun.spawn([app, url], { env: desktopEnvironment, stderr: 'inherit' });
+    try {
+      check(await Promise.race([child.exited, Bun.sleep(5000).then(() => 'timeout')]) === 0, 'The warm link did not hand off to the running window');
+    } finally {
+      if (child.exitCode === null) child.kill();
+    }
+  };
+  const value = () => readPage<string | null>(`return document.activeElement?.matches('${searchInput}') ? document.activeElement.value : null`);
+  await click('.settings-button');
+  await launch('quickref://search?q=rotate');
+  await eventually(value, (text) => text === 'rotate', 'warm Quicklink replacing Settings with a global search');
+  await eventually(options, (names) => names.filter((name) => name === 'rotate').length === 2, 'warm Quicklink searches multiple docsets');
+  await capture(join(dirname(screenshot), 'quickref-quicklink-all.png'));
+  await launch('quickref://import?q=ignored');
+  check(await value() === 'rotate', 'An unsupported URL changed the search');
+  await stop();
+  await start(['quickref://search?scope=orbit&q=Orbit%3A%3AFrame']);
+  await eventually(value, (text) => text === 'Orbit::Frame', 'cold Quicklink preserved the decoded query and search focus');
+  await eventually(options, (names) => JSON.stringify(names) === '["Orbit::Frame"]', 'cold Quicklink returned the scoped result');
+  check(await readPage<string>(`return document.querySelector('.scope-chip span')?.textContent`) === 'Orbit Toolkit', 'The Quicklink did not select Orbit');
+  await capture(join(dirname(screenshot), 'quickref-quicklink-scoped.png'));
+  await key(searchInput, '\uE007');
+  await eventually(heading, (name) => name === 'Orbit::Frame', 'opening the Quicklink search result');
 }
 
 async function assertReaderShortcuts() {

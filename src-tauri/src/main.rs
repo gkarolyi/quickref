@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod launch;
+
 use quickref_core::remote::InstallProgress;
 use quickref_core::{BrowsePage, Docset, DocsetVersion, Document, Entry, Hit, Library, Source};
 use serde::Serialize;
@@ -285,12 +287,15 @@ fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::Builder::new().build())
+        .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
             app.manage(AppLibrary {
                 root: app.path().app_data_dir()?,
                 sample: quickref_core::sample_library()?,
             });
             install_shortcuts(app)?;
+            launch::install(app)?;
             Ok(())
         })
         .on_menu_event(|app, event| run_shortcut(app, event.id().as_ref()))
@@ -303,6 +308,7 @@ fn main() {
             docset_versions,
             download_docset,
             document,
+            launch::watch_launches,
         ])
         .run(tauri::generate_context!())
         .expect("QuickRef could not start");

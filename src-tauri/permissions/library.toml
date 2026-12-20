@@ -2,3 +2,8 @@
 identifier = "allow-library"
 description = "Allow the trusted QuickRef UI to discover, install, and browse documentation."
 commands.allow = ["search", "sources", "browse_source", "import_source", "document", "docset_catalog", "docset_versions", "download_docset"]
+
+[[permission]]
+identifier = "allow-watch-launches"
+description = "Let the main UI receive supported external navigation requests."
+commands.allow = ["watch_launches"]
