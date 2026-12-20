@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import appIcon from '../assets/app-icon.svg';
   import Icon from './Icon.svelte';
   import Sources from './Sources.svelte';
   import Reader from './Reader.svelte';
@@ -240,6 +241,7 @@
 <div class="shell">
   <header class="toolbar" aria-label="QuickRef toolbar">
     <div class="toolbar-group">
+      <img src={appIcon} alt="" width="28" height="28" class="app-logo" />
       <button type="button" class="tool" aria-label="Back" title="Back (Alt+←)" disabled={position <= 0} onclick={() => moveHistory(-1)}><Icon name="back" /></button>
       <button type="button" class="tool" aria-label="Forward" title="Forward (Alt+→)" disabled={position >= history.length - 1} onclick={() => moveHistory(1)}><Icon name="forward" /></button>
       <button type="button" class="tool home" aria-label="Home" title="Open the first symbol" disabled={!library.length} onclick={() => open(library[0])}><Icon name="home" /></button>

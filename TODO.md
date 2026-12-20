@@ -7,3 +7,4 @@
 - [x] **Unify Installed Sources and Discover Docsets.** One Sources window lets users browse installed versions, switch to the catalog without losing their filter, and import local documentation. Verified both views on Linux/WebKitGTK.
 - [x] **Support legacy Dash docset indexes.** Imports the four-table ZDash schema and separate anchors using the same validation as modern Dash indexes. An offline fixture verifies import, search, and exact reader navigation on Linux/WebKitGTK.
 - [x] **Speed up large Dash downloads.** Use four validated byte ranges on compatible servers and fall back to a single stream otherwise. One packaged Boost 1.88.0 run spent about 26 seconds downloading, versus 197 seconds in the earlier run.
+- [x] **Design a QuickRef app logo.** The open-book and magnifier artwork is used in the toolbar, favicon, and native icons. Verified in the packaged desktop app on Linux/WebKitGTK.

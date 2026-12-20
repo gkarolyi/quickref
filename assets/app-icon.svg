@@ -1,5 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="15" fill="#b3ee87"/>
-  <circle cx="29" cy="29" r="13" fill="none" stroke="#132016" stroke-width="5"/>
-  <path d="m39 39 9 9" stroke="#132016" stroke-width="5" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="tile" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#233d35"/>
+      <stop offset="1" stop-color="#101e22"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#e3ffbc"/>
+      <stop offset="1" stop-color="#8ce7ae"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#tile)" stroke="#537366"/>
+  <path d="M14 17c7-1 13 1 18 5 5-4 11-6 18-5v25c-7-1-13 1-18 5-5-4-11-6-18-5Z" fill="url(#paper)"/>
+  <path d="M32 23v22M20 25c2 0 4 1 6 2m-6 4c2 0 4 1 6 2" fill="none" stroke="#315449" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M43 37l8 9" fill="none" stroke="#142628" stroke-width="9" stroke-linecap="round"/>
+  <path d="M43 37l8 9" fill="none" stroke="#ffcf80" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="40" cy="33" r="6" fill="#1e3931" stroke="#ffcf80" stroke-width="3"/>
 </svg>

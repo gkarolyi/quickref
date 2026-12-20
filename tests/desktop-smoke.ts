@@ -182,6 +182,8 @@ async function offlineSmoke() {
   await start();
   await eventually(() => readPage<string>(`return document.querySelector('.doc-section[data-current="true"]')?.id`),
     (id) => id === 'doc-python-enumerate', 'empty-profile sample library');
+  await eventually(() => readPage<number>(`return document.querySelector('.app-logo')?.naturalWidth ?? 0;`), (width) => width > 0, 'QuickRef SVG logo in the toolbar');
+  await capture(join(dirname(screenshot), 'quickref-logo.png'));
   const sampleHeadingHeight = () => readPage<number>(`return document.querySelector('.doc-section[data-current="true"] h2').getBoundingClientRect().height;`);
   check(await readPage<boolean>(`return document.activeElement.id === 'reader';`), 'Sample reader was not focused');
   const sampleSize = await sampleHeadingHeight();
