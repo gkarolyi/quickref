@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod launch;
+mod raycast;
 
 use quickref_core::remote::InstallProgress;
 use quickref_core::{BrowsePage, Docset, DocsetVersion, Document, Entry, Hit, Library, Source};
@@ -285,7 +286,28 @@ fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn launch_symbol(id: String, state: State<'_, AppLibrary>) -> CommandResult<Option<Hit>> {
+    let Some(id) = launch::symbol_id(&id) else {
+        return Ok(None);
+    };
+    let Some(library) = Library::open_read_only(&state.root).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    library.symbol(id).map_err(|e| e.to_string())
+}
+
 fn main() {
+    let context = tauri::generate_context!();
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--raycast") {
+        let args: Vec<_> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
+        if let Err(error) = raycast::run(&context.config().identifier, &args) {
+            eprintln!("QuickRef: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::Builder::new().build())
         .plugin(tauri_plugin_deep_link::init())
@@ -309,7 +331,8 @@ fn main() {
             download_docset,
             document,
             launch::watch_launches,
+            launch_symbol,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("QuickRef could not start");
 }

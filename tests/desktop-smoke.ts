@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { eventually } from './support';
 import { pressReadingSizeShortcut, pressX11Keys } from './x11-keyboard';
+import { findSymbols, loadSources, symbolLink } from '../raycast/src/quickref';
 
 type Session = { sessionId: string };
 type Element = { 'element-6066-11e4-a52e-4f735466cecf': string };
@@ -30,7 +31,8 @@ const nativePort = nativeListener.port;
 listener.stop();
 nativeListener.stop();
 const origin = `http://127.0.0.1:${port}`;
-const desktopEnvironment = { ...process.env, XDG_DATA_HOME: dataHome, XDG_CACHE_HOME: join(temporary, 'cache') };
+process.env.XDG_DATA_HOME = dataHome;
+const desktopEnvironment = { ...process.env, XDG_CACHE_HOME: join(temporary, 'cache') };
 const driver = Bun.spawn(['tauri-driver', '--port', String(port), '--native-port', String(nativePort)], {
   stdout: 'inherit', stderr: 'inherit',
   env: {
@@ -405,6 +407,20 @@ async function assertQuicklinks() {
   await capture(join(dirname(screenshot), 'quickref-quicklink-scoped.png'));
   await key(searchInput, '\uE007');
   await eventually(heading, (name) => name === 'Orbit::Frame', 'opening the Quicklink search result');
+
+  const scopes = await loadSources(app);
+  check(scopes.map((source) => source.id).sort().join(',') === 'compass,orbit,survey', 'The Raycast source selector did not group versions');
+  const all = await findSymbols(app, 'rotate', '');
+  const scoped = await findSymbols(app, 'rotate', 'survey');
+  check(all.filter((hit) => hit.name === 'rotate').length === 2 && scoped.length === 1 && scoped[0].version === '2.4', 'The Raycast CLI did not preserve ranking and scope');
+  await launch(symbolLink(scoped[0].id));
+  await eventually(heading, (name) => name === 'rotate', 'opening an exact Raycast result on the running desktop');
+  await assertFragment('//apple_ref/func/rotate');
+  await assertPaintedFragment(join(dirname(screenshot), 'quickref-raycast-handoff.png'));
+  await stop();
+  await start([symbolLink(scoped[0].id)]);
+  await eventually(heading, (name) => name === 'rotate', 'opening an exact Raycast result on cold launch');
+  await assertFragment('//apple_ref/func/rotate');
 }
 
 async function assertReaderShortcuts() {

@@ -17,7 +17,8 @@ export const sourceKey = (source: Source) => JSON.stringify([source.id, source.v
 
 const browserTest = import.meta.env.DEV && import.meta.env.MODE === 'browser-test';
 
-export type LaunchRequest = { action: 'search'; query: string; scope: string };
+export type LaunchRequest = { action: 'search'; query: string; scope: string } | { action: 'open'; id: string };
+export const launchSymbol = (id: string): Promise<InstalledEntry | null> => invoke('launch_symbol', { id });
 export const watchLaunches = (receive: (request: LaunchRequest) => void): Promise<void> =>
   browserTest ? Promise.resolve() : invoke('watch_launches', { listener: new Channel(receive) });
 

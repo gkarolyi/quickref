@@ -5,7 +5,7 @@
   import Settings from './Settings.svelte';
   import Reader from './Reader.svelte';
   import SymbolOutline from './SymbolOutline.svelte';
-  import { importSource, readDocument, search, sourceKey, sources, watchLaunches, type Entry, type ImportedDocument, type LaunchRequest, type Source } from './library';
+  import { importSource, launchSymbol, readDocument, search, sourceKey, sources, watchLaunches, type Entry, type ImportedDocument, type LaunchRequest, type Source } from './library';
 
   const mac = navigator.userAgent.includes('Macintosh');
   let library = $state<Entry[]>([]);
@@ -25,6 +25,7 @@
   let installed = $state<Source[] | null>();
   let settingsDialog = $state<HTMLDialogElement>();
   let externalLaunch = $state<LaunchRequest>();
+  let launchSequence = 0;
   let downloading = $state(false);
   let importPath = $state('');
   let importing = $state(false);
@@ -104,10 +105,22 @@
     if (!request || installed === undefined || importing || downloading) return;
     externalLaunch = undefined;
     untrack(() => {
+      const sequence = ++launchSequence;
       settingsDialog?.close();
-      scope = request.scope;
-      query = request.query;
-      focusSearch();
+      if (request.action === 'open') {
+        void launchSymbol(request.id).then((entry) => {
+          if (sequence !== launchSequence || externalLaunch) return;
+          if (entry) {
+            scope = '';
+            query = '';
+            open(entry);
+          } else openSymbolSearch();
+        }).catch(console.error);
+      } else {
+        scope = request.scope;
+        query = request.query;
+        focusSearch();
+      }
     });
   });
 

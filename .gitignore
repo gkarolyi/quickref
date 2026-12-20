@@ -3,3 +3,5 @@
 /target/
 /artifacts/
 /src-tauri/gen/
+/raycast/node_modules/
+/raycast/dist/

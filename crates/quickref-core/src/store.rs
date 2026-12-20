@@ -1,6 +1,6 @@
 use crate::{Result, archive, at, format, invalid, render};
 use cap_std::{ambient_authority, fs::Dir};
-use rusqlite::{Connection, OptionalExtension, Row, functions::FunctionFlags, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, functions::FunctionFlags, params};
 use serde::Serialize;
 use std::{
     fs,
@@ -97,6 +97,23 @@ impl Library {
             CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);
             CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);",
         )?;
+        Self::with_connection(root, db)
+    }
+
+    /// Open an existing index without creating directories or modifying the schema.
+    pub fn open_read_only(root: &Path) -> Result<Option<Self>> {
+        let path = root.join("library.sqlite3");
+        match fs::metadata(&path) {
+            Ok(_) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return at(path, Err(error)),
+        }
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        Self::with_connection(root, db).map(Some)
+    }
+
+    fn with_connection(root: &Path, db: Connection) -> Result<Self> {
         db.create_scalar_function(
             "symbol_rank",
             2,
@@ -105,7 +122,7 @@ impl Library {
         )?;
         Ok(Self {
             root: root.to_path_buf(),
-            content,
+            content: root.join("content"),
             db,
         })
     }
@@ -261,6 +278,13 @@ impl Library {
         let has_more = entries.len() > PAGE_SIZE as usize;
         entries.truncate(PAGE_SIZE as usize);
         Ok(BrowsePage { entries, has_more })
+    }
+
+    pub fn symbol(&self, id: i64) -> Result<Option<Hit>> {
+        Ok(self.db.query_row(
+            "SELECT i.id,s.name,s.version,i.name,i.kind FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
+            [id], hit,
+        ).optional()?)
     }
 
     pub fn document(&self, id: &str) -> Result<Document> {

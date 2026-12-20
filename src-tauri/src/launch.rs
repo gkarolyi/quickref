@@ -7,6 +7,7 @@ use tauri_plugin_deep_link::DeepLinkExt;
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum LaunchRequest {
     Search { query: String, scope: String },
+    Open { id: String },
 }
 
 impl LaunchRequest {
@@ -41,9 +42,26 @@ impl LaunchRequest {
                     scope: scope.unwrap_or_default(),
                 })
             }
+            "open" => {
+                let mut params = url.query_pairs();
+                let (key, value) = params.next()?;
+                (key == "id" && params.next().is_none() && symbol_id(&value).is_some()).then(|| {
+                    Self::Open {
+                        id: value.into_owned(),
+                    }
+                })
+            }
             _ => None,
         }
     }
+}
+
+pub fn symbol_id(value: &str) -> Option<i64> {
+    let digits = value.strip_prefix("installed-")?;
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
 fn valid_scope(value: &str) -> bool {
@@ -125,6 +143,17 @@ mod tests {
     }
 
     #[test]
+    fn accepts_an_exact_installed_result() {
+        let url = Url::parse("quickref://open?id=installed-42").unwrap();
+        assert_eq!(
+            LaunchRequest::parse(&url),
+            Some(LaunchRequest::Open {
+                id: "installed-42".into()
+            })
+        );
+    }
+
+    #[test]
     fn accepts_only_supported_actions_and_parameters() {
         for link in [
             "https://search?q=x",
@@ -136,6 +165,9 @@ mod tests {
             "quickref://search?q=x&q=y",
             "quickref://search?scope=a%2Fb",
             "quickref://search?q=a%00b",
+            "quickref://open?id=installed-0",
+            "quickref://open?id=%2Ftmp%2Ffile",
+            "quickref://open?id=installed-1&q=other",
         ] {
             assert_eq!(
                 LaunchRequest::parse(&Url::parse(link).unwrap()),

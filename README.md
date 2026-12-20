@@ -19,6 +19,10 @@ Install and open the updated `QuickRef.app` once so macOS knows which app handle
 
 Replace `go` with the **Source ID** shown in **Settings → Installed**. A Quicklink opens QuickRef with the matching symbols; press **Enter** to open the selected result. To try the same handoff without Raycast, run `open 'quickref://search?scope=go&q=http.Get'`.
 
+### Raycast extension (macOS)
+
+The optional [local extension](raycast/README.md) shows QuickRef results **inside Raycast**. Search all installed docsets or pick a docset in the filter, then press **Enter** to open the exact symbol and version in QuickRef. No server or network access is needed for search.
+
 Planned work and follow-up investigations are tracked in [TODO.md](TODO.md).
 
 ## Install

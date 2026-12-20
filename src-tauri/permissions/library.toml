@@ -6,4 +6,4 @@ commands.allow = ["search", "sources", "browse_source", "import_source", "docume
 [[permission]]
 identifier = "allow-watch-launches"
 description = "Let the main UI receive supported external navigation requests."
-commands.allow = ["watch_launches"]
+commands.allow = ["watch_launches", "launch_symbol"]
