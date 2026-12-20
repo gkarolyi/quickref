@@ -61,6 +61,12 @@ jobs:
           open 'quickref://search?scope=python&q=enumerate'
           sleep 2
           screencapture -x -l "$window_id" artifacts/quickref-macos-quicklink.png
+          if osascript -e 'tell application "System Events" to keystroke "," using command down'; then
+            sleep 1
+            screencapture -x -l "$window_id" artifacts/quickref-macos-settings.png
+          else
+            echo '::warning::Runner does not allow keyboard injection for the Command-comma screenshot.'
+          fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: ${{ !cancelled() }}
         with:
