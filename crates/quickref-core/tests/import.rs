@@ -173,7 +173,7 @@ fn rejects_malformed_targets_versions_and_missing_files_without_indexing() {
 }
 
 #[test]
-fn rejects_legacy_and_fake_search_index_tables() {
+fn rejects_unknown_indexes_and_views_without_legacy_tables() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Legacy.docset/Contents/Resources");
     fs::create_dir_all(path.join("Documents")).unwrap();
@@ -194,6 +194,109 @@ fn rejects_legacy_and_fake_search_index_tables() {
                 .to_string()
                 .contains("standard searchIndex")
         );
+    }
+}
+
+fn legacy_fixture(root: &Path) -> (PathBuf, rusqlite::Connection) {
+    let bundle = root.join("Compass.docset");
+    let resources = bundle.join("Contents/Resources");
+    fs::create_dir_all(resources.join("Documents")).unwrap();
+    for file in [
+        "Contents/Info.plist",
+        "Contents/Resources/Documents/compass guide.html",
+    ] {
+        fs::copy(fixture("legacy-dash").join(file), bundle.join(file)).unwrap();
+    }
+    let db = rusqlite::Connection::open(resources.join("docSet.dsidx")).unwrap();
+    db.execute_batch(include_str!(
+        "../../../fixtures/legacy-dash/Contents/Resources/index.sql"
+    ))
+    .unwrap();
+    (bundle, db)
+}
+
+#[test]
+fn installs_legacy_dash_symbols_and_resolves_separate_anchors() {
+    let temp = tempfile::tempdir().unwrap();
+    let (bundle, db) = legacy_fixture(temp.path());
+    assert_eq!(validate_pack(&bundle).unwrap().id, "compass");
+    // A leftover view from another reader is ignored, not executed.
+    db.execute_batch("CREATE VIEW searchIndex AS SELECT name FROM missing_table")
+        .unwrap();
+    drop(db);
+    let root = temp.path().join("app");
+    assert_eq!(
+        Library::open(&root)
+            .unwrap()
+            .import(&bundle)
+            .unwrap()
+            .version,
+        "1.0"
+    );
+    fs::remove_dir_all(bundle).unwrap();
+    let library = Library::open(&root).unwrap();
+    for (name, expected, marker) in [
+        (
+            "trueNorth",
+            "%2F%2Fapple%5Fref%2Ffunc%2FtrueNorth",
+            "name=\"//apple_ref/func/trueNorth\"",
+        ),
+        (
+            "magneticOffset",
+            "magnetic%28offset%29",
+            "id=\"magnetic(offset)\"",
+        ),
+        (
+            "adjustMagneticOffset",
+            "magnetic%28offset%29",
+            "id=\"magnetic(offset)\"",
+        ),
+        ("calibrateCompass", "calibration", "id=\"calibration\""),
+    ] {
+        let results = library.search(&format!("compass:{name}"), None).unwrap();
+        assert_eq!(results[0].name, name);
+        let document = library.document(&results[0].id).unwrap();
+        let (html, fragment) = page(&document);
+        assert_eq!(fragment, expected);
+        assert!(html.contains(marker));
+        assert_eq!(document.outline.len(), 5);
+    }
+    let guide = library
+        .search("Compass Reference", Some("compass"))
+        .unwrap();
+    assert_eq!(guide[0].kind, "Guide");
+    assert!(!library.document(&guide[0].id).unwrap().url.contains('#'));
+}
+
+#[test]
+fn rejects_unsafe_or_broken_legacy_dash_indexes_without_installing() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut library = Library::open(&temp.path().join("app")).unwrap();
+    for (sql, expected) in [
+        (
+            "UPDATE ZFILEPATH SET ZPATH = '%2e%2e/outside.html' WHERE Z_PK = 1",
+            "unsafe relative page path",
+        ),
+        (
+            "UPDATE ZTOKENMETAINFORMATION SET ZANCHOR = '%00' WHERE Z_PK = 1",
+            "invalid fragment",
+        ),
+        (
+            "UPDATE ZTOKEN SET ZMETAINFORMATION = 99 WHERE Z_PK = 1",
+            "Null",
+        ),
+        (
+            "ALTER TABLE ZFILEPATH RENAME TO backup; CREATE VIEW ZFILEPATH AS SELECT * FROM backup",
+            "four legacy ZDash tables",
+        ),
+    ] {
+        let variant = tempfile::tempdir().unwrap();
+        let (bundle, db) = legacy_fixture(variant.path());
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        let error = library.import(&bundle).unwrap_err().to_string();
+        assert!(error.contains(expected), "{sql}: {error}");
+        assert!(library.sources().unwrap().is_empty());
     }
 }
 

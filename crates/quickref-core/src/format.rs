@@ -229,7 +229,7 @@ fn index(symbols: Vec<Symbol>, pages: &Dir) -> Result<Vec<IndexedSymbol>> {
 /// `<dash_entry_name=Read>docs/http.html#//dash_ref_Read/Method/Read/0`, and
 /// addresses anchors with its own `//dash_ref_` scheme. The location is kept
 /// and the anchor is reduced to the identifier that the page really uses.
-fn dash_target(raw: &str) -> String {
+fn dash_target(raw: &str, anchor: Option<&str>) -> String {
     let mut rest = raw;
     while let Some(stripped) = rest.strip_prefix('<') {
         match stripped.find('>') {
@@ -241,7 +241,7 @@ fn dash_target(raw: &str) -> String {
         Some((page, fragment)) => (page, Some(fragment)),
         None => (rest, None),
     };
-    let Some(fragment) = fragment else {
+    let Some(fragment) = anchor.filter(|s| !s.is_empty()).or(fragment) else {
         return page.to_string();
     };
     let Some(anchor) = fragment.strip_prefix("//dash_ref_") else {
@@ -302,25 +302,51 @@ fn dash(root: &Dir) -> Result<(Manifest, Vec<Symbol>)> {
     let db = Connection::open_with_flags(&snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
     db.set_limit(Limit::SQLITE_LIMIT_LENGTH, 128 * 1024)?;
-    let standard: i64 = db.query_row("SELECT count(*) FROM pragma_table_list WHERE schema='main' AND lower(name)='searchindex' AND type='table'", [], |r| r.get(0))?;
-    if standard != 1 {
-        return Err(invalid(
-            "docSet.dsidx must contain the standard searchIndex table; legacy docsets are not supported",
-        ));
-    }
-    let mut stmt = db.prepare_with_flags(
-        "SELECT name, type, path FROM main.searchIndex LIMIT 250001",
-        PrepFlags::SQLITE_PREPARE_NO_VTAB,
-    )?;
-    let rows = stmt.query_map([], |row| {
+    let query = dash_index_query(&db)?;
+    let mut stmt = db.prepare_with_flags(query, PrepFlags::SQLITE_PREPARE_NO_VTAB)?;
+    let rows = stmt.query_map([MAX_SYMBOLS as i64 + 1], |row| {
         let raw: String = row.get(2)?;
+        let anchor: Option<String> = row.get(3)?;
         Ok(Symbol {
             name: row.get(0)?,
             kind: row.get(1)?,
-            target: dash_target(&raw),
+            target: dash_target(&raw, anchor.as_deref()),
         })
     })?;
     Ok((manifest, rows.collect::<rusqlite::Result<_>>()?))
+}
+
+fn dash_index_query(db: &Connection) -> Result<&'static str> {
+    let table_count =
+        |names| -> rusqlite::Result<i64> { db.query_row(names, [], |row| row.get(0)) };
+    if table_count(
+        "SELECT count(*) FROM pragma_table_list
+         WHERE schema = 'main' AND type = 'table' AND lower(name) = 'searchindex'",
+    )? == 1
+    {
+        return Ok("SELECT name, type, path, NULL FROM main.searchIndex LIMIT ?1");
+    }
+    if table_count(
+        "SELECT count(*) FROM pragma_table_list
+         WHERE schema = 'main' AND type = 'table'
+           AND lower(name) IN ('ztoken', 'ztokenmetainformation', 'zfilepath', 'ztokentype')",
+    )? != 4
+    {
+        return Err(invalid(
+            "docSet.dsidx must contain a standard searchIndex table or the four legacy ZDash tables",
+        ));
+    }
+    // Read the legacy Core Data relationships directly, even if another app
+    // has added a searchIndex view. LEFT JOINs surface broken references as
+    // NULL paths/types so a malformed index is rejected rather than truncated.
+    Ok(
+        "SELECT token.ztokenname, kind.ztypename, file.zpath, metadata.zanchor
+         FROM main.ztoken AS token
+         LEFT JOIN main.ztokentype AS kind ON kind.z_pk = token.ztokentype
+         LEFT JOIN main.ztokenmetainformation AS metadata ON metadata.z_pk = token.zmetainformation
+         LEFT JOIN main.zfilepath AS file ON file.z_pk = metadata.zfile
+         LIMIT ?1",
+    )
 }
 
 pub(crate) fn load(path: &Path, dash_version: Option<&str>) -> Result<(Pack, Dir)> {

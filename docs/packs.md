@@ -53,7 +53,9 @@ mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- build fi
 mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- validate ./example.quickref
 ```
 
-Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). The Dash importer supports the standard `Contents/Info.plist`, `Contents/Resources/docSet.dsidx` with a `searchIndex` table, and `Contents/Resources/Documents` layout. If no version is supplied by the plist, QuickRef shows `unknown`. Legacy indexes, automatic updates, and removal in the app are not supported.
+Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). Dash bundles need `Contents/Info.plist`, `Contents/Resources/docSet.dsidx`, and `Contents/Resources/Documents`. If no version is supplied by the plist, QuickRef shows `unknown`. Automatic updates and removal in the app are not supported.
+
+QuickRef supports a standard `searchIndex` table and the [legacy ZDash layout used by Zeal](https://github.com/zealdocs/zeal/blob/878dbdc9/src/libs/registry/docset.cpp#L489-L511): `ZTOKEN`, `ZTOKENTYPE`, `ZTOKENMETAINFORMATION`, and `ZFILEPATH`. A nonempty `ZANCHOR` takes precedence over a fragment embedded in `ZPATH`. Both formats use the same local page and fragment validation. Other index schemas are not supported. The [legacy test fixture](../fixtures/legacy-dash) builds its SQLite index from SQL without downloading a docset.
 
 ### Passive reader
 

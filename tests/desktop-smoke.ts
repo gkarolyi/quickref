@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -330,6 +331,21 @@ async function offlineSmoke() {
   await click(`${sourcesDialog} .dialog-actions button:last-child`);
   await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]');`), Boolean, 'Sources closed before reader shortcuts');
   await assertReaderShortcuts();
+
+  const legacy = join(temporary, 'Compass.docset');
+  await cp(fixture('legacy-dash'), legacy, { recursive: true });
+  const resources = join(legacy, 'Contents/Resources');
+  const db = new Database(join(resources, 'docSet.dsidx'), { create: true });
+  try { db.exec(await Bun.file(join(resources, 'index.sql')).text()); }
+  finally { db.close(); }
+  await importPath(legacy);
+  await eventually(() => readPage<boolean>(`return !document.querySelector('dialog[open]');`), Boolean, 'legacy Dash import');
+  await rm(legacy, { recursive: true });
+  await search('compass:trueNorth', ['trueNorth']);
+  await key(searchInput, '\uE007');
+  await eventually(heading, (name) => name === 'trueNorth', 'legacy Dash symbol in the reader');
+  await assertFragment('//apple_ref/func/trueNorth');
+  await capture(join(dirname(screenshot), 'quickref-legacy-dash.png'), true);
   console.log(`Desktop import/restart/browsing/reader smoke passed. Screenshot: ${screenshot}`);
 }
 
