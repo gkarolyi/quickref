@@ -46,6 +46,11 @@ test('keyboard access to Settings, search, outline, and history', async () => {
       () => view.evaluate<boolean>(`!document.querySelector('#settings[open]') && document.activeElement.matches('.settings-button')`),
       Boolean, 'Escape to close Settings and restore focus to its button',
     );
+    await view.press(',', { modifiers: [mac ? 'Meta' : 'Control'] });
+    await eventually(() => view.evaluate<boolean>(`!!document.querySelector('#settings[open]')`), Boolean, 'comma shortcut opens Settings');
+    await view.press(',', { modifiers: [mac ? 'Meta' : 'Control'] });
+    expect(await view.evaluate(`document.querySelectorAll('#settings[open]').length`)).toBe(1);
+    await view.press('Escape');
     await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
     await view.type('enumerate');
     await eventually(

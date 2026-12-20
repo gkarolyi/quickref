@@ -178,6 +178,7 @@ async fn document(id: String, state: State<'_, AppLibrary>) -> CommandResult<Doc
 fn run_shortcut(app: &tauri::AppHandle, id: &str) {
     let script = match id {
         "find-symbol" => "window.dispatchEvent(new Event('quickref-find'))",
+        "open-settings" => "window.dispatchEvent(new Event('quickref-settings'))",
         "reader-back" => "window.dispatchEvent(new Event('quickref-back'))",
         "reader-forward" => "window.dispatchEvent(new Event('quickref-forward'))",
         "reader-larger" => "window.dispatchEvent(new Event('quickref-reader-larger'))",
@@ -206,6 +207,7 @@ fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
             & (M::CONTROL_MASK | M::SHIFT_MASK | M::MOD1_MASK | M::SUPER_MASK | M::META_MASK);
         let shortcut = match (mods, event.keyval()) {
             (M::CONTROL_MASK, key::l) => "find-symbol",
+            (M::CONTROL_MASK, key::comma) => "open-settings",
             (M::MOD1_MASK, key::Left) => "reader-back",
             (M::MOD1_MASK, key::Right) => "reader-forward",
             (mods, key::plus | key::KP_Add)
@@ -250,6 +252,9 @@ fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
     } else {
         Menu::new(app)?
     };
+    let settings = MenuItemBuilder::with_id("open-settings", "Settings…")
+        .accelerator("CmdOrCtrl+Comma")
+        .build(app)?;
     let find = MenuItemBuilder::with_id("find-symbol", "Search Symbols")
         .accelerator("CmdOrCtrl+L")
         .build(app)?;
@@ -267,7 +272,7 @@ fn install_shortcuts(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
     menu.append(
         &SubmenuBuilder::new(app, "Documentation")
-            .items(&[&find, &back, &forward, &larger, &smaller])
+            .items(&[&settings, &find, &back, &forward, &larger, &smaller])
             .build()?,
     )?;
     app.set_menu(menu)?;

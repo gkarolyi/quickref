@@ -3,7 +3,7 @@ import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { eventually } from './support';
-import { pressReadingSizeShortcut } from './x11-keyboard';
+import { pressReadingSizeShortcut, pressX11Keys } from './x11-keyboard';
 
 type Session = { sessionId: string };
 type Element = { 'element-6066-11e4-a52e-4f735466cecf': string };
@@ -349,7 +349,10 @@ async function offlineSmoke() {
   await key(searchInput, '\uE00C');
   await chord('\uE00A', '\uE012');
   await eventually(heading, (name) => name === 'rotateAxis', 'original fixture in reader for screenshot');
-  await click('.settings-button');
+  await readPage(`document.querySelector('#reader iframe').focus({ preventScroll: true });`);
+  check(await readPage<boolean>(`return document.activeElement === document.querySelector('#reader iframe');`), 'The reader iframe was not focused before Ctrl+,');
+  pressX11Keys(['Control_L', 'comma']);
+  await eventually(() => readPage<boolean>(`return !!document.querySelector('#settings[open]');`), Boolean, 'Ctrl+, opened Settings from the reader iframe');
   await selectVersion('1.2.0');
   await eventually(browsedSymbols, (names) => names.length === 4, 'visible installed source for screenshot');
 

@@ -2,7 +2,7 @@
 
 QuickRef is a free, open-source, offline documentation browser for macOS, Windows, and Linux. Inspired by [Dash](https://kapeli.com/dash), [DevDocs](https://devdocs.io/), and [Zeal](https://zealdocs.org/), it aims to make API lookups fast and custom documentation easy to add.
 
-Open **Settings** to browse symbols by installed version, use **Discover** to download documentation from DevDocs or Dash/Zeal, or use **Import** to add a local Dash `.docset` or QuickRef pack. To search only one source, type its name (for example `go`), press **Tab** on the suggestion, then type your query. `source:query` also works. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
+Open **Settings** with **⌘+,** on macOS or **Ctrl+,** on Windows/Linux. Browse symbols by installed version, use **Discover** to download documentation from DevDocs or Dash/Zeal, or use **Import** to add a local Dash `.docset` or QuickRef pack. To search only one source, type its name (for example `go`), press **Tab** on the suggestion, then type your query. `source:query` also works. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
 
 Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the reading size without resizing the toolbar or symbol outline.
 

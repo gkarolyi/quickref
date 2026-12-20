@@ -65,6 +65,7 @@
     const larger = () => resizeReader(10);
     const smaller = () => resizeReader(-10);
     window.addEventListener('quickref-find', find);
+    window.addEventListener('quickref-settings', openSettings);
     window.addEventListener('quickref-back', back);
     window.addEventListener('quickref-forward', forward);
     window.addEventListener('quickref-reader-larger', larger);
@@ -88,6 +89,7 @@
     return () => {
       mounted = false;
       window.removeEventListener('quickref-find', find);
+      window.removeEventListener('quickref-settings', openSettings);
       window.removeEventListener('quickref-back', back);
       window.removeEventListener('quickref-forward', forward);
       window.removeEventListener('quickref-reader-larger', larger);
@@ -199,6 +201,10 @@
     }
   }
 
+  function openSettings() {
+    if (settingsDialog && !settingsDialog.open) settingsDialog.showModal();
+  }
+
   function openSymbolSearch() {
     if (settingsDialog?.open) settingsDialog.close();
     focusSearch(true);
@@ -207,7 +213,10 @@
   function shortcuts(event: KeyboardEvent) {
     if (importing || downloading) return;
     const key = event.key.toLowerCase();
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
+    if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && !event.shiftKey && key === ',') {
+      event.preventDefault();
+      openSettings();
+    } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
       event.preventDefault();
       openSymbolSearch();
     } else if (!settingsDialog?.open && event.altKey && !event.metaKey && !event.ctrlKey && (key === 'arrowleft' || key === 'arrowright')) {
@@ -300,7 +309,8 @@
     </div>
 
     <div class="toolbar-group tools-right">
-      <button type="button" class="settings-button" aria-haspopup="dialog" onclick={() => settingsDialog?.showModal()}>Settings</button>
+      <button type="button" class="settings-button" aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+,' : 'Control+,'}
+        title={mac ? 'Settings (⌘+,)' : 'Settings (Ctrl+,)'} onclick={openSettings}>Settings</button>
       <button type="button" class="tool" aria-label="Toggle symbol outline" aria-pressed={showOutline} title="Toggle symbol outline" onclick={() => { showOutline = !showOutline; }}><Icon name="outline" /></button>
     </div>
   </header>
