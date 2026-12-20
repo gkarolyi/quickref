@@ -9,6 +9,7 @@ Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the
 [Discover or import documentation, or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
 
 Planned work and follow-up investigations are tracked in [TODO.md](TODO.md).
+See the [macOS release guide](docs/macos-release.md) for universal DMG builds, signing, and GitHub releases.
 
 ## Stack and development
 
