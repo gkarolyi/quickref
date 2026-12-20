@@ -18,6 +18,11 @@ run = ["cargo fmt --all --check", "cargo test --locked", "bun --bun run typechec
 description = "Build the desktop release without generating installers"
 run = "bun --bun run tauri build --no-bundle -- --locked"
 
+[tasks.install]
+description = "Build and install QuickRef for the current user"
+depends = ["setup"]
+run = "bash scripts/install.sh"
+
 [tasks.smoke]
 description = "Test UI changes in real Tauri/WebKitGTK without recompiling for frontend-only edits"
 run = [

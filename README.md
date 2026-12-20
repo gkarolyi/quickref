@@ -2,14 +2,32 @@
 
 QuickRef is a free, open-source, offline documentation browser for macOS, Windows, and Linux. Inspired by [Dash](https://kapeli.com/dash), [DevDocs](https://devdocs.io/), and [Zeal](https://zealdocs.org/), it aims to make API lookups fast and custom documentation easy to add.
 
-Open **Sources** to browse symbols by installed version, use **Discover** to download documentation from DevDocs or Dash/Zeal, or use **Import…** to add a local Dash `.docset` or QuickRef pack. Search across installed sources, scope with `source:query`, and jump to the exact section offline. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
+Open **Sources** to browse symbols by installed version, use **Discover** to download documentation from DevDocs or Dash/Zeal, or use **Import…** to add a local Dash `.docset` or QuickRef pack. To search only one source, type its name (for example `go`), press **Tab** on the suggestion, then type your query. `source:query` also works. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
 
 Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the reading size without resizing the toolbar or symbol outline.
 
 [Discover or import documentation, or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
 
 Planned work and follow-up investigations are tracked in [TODO.md](TODO.md).
-See the [macOS release guide](docs/macos-release.md) for universal DMG builds, signing, and GitHub releases.
+
+## Install
+
+- **macOS:** Install the Xcode command-line tools (`xcode-select --install`) and mise (`brew install mise`).
+- **Ubuntu/Debian:** [Install mise](https://mise.jdx.dev/installing-mise.html), then run `sudo apt install git build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev`.
+
+Then build and install QuickRef for your user (the first build takes a few minutes):
+
+```sh
+git clone https://github.com/gkarolyi/quickref.git
+cd quickref
+mise trust
+mise install
+mise run install
+```
+
+On **macOS**, launch QuickRef from `~/Applications` or run `open "$HOME/Applications/QuickRef.app"`. No Apple Developer account is needed. On **Linux**, run `~/.local/bin/quickref` (or `quickref` if that directory is on your `PATH`). To update, run `git pull --ff-only` and `mise run install` again. To uninstall, remove the installed app or binary; your documentation library is stored separately.
+
+See [QuickRef on macOS](docs/macos-release.md) for the optional GitHub build artifact.
 
 ## Stack and development
 
