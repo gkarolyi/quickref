@@ -74,7 +74,7 @@ const searchInput = 'input[role=combobox]';
 const visibleHeading = () => readPage<string>(`return document.querySelector('.imported-heading h1')?.textContent`);
 const heading = () => readPage<string>(`return !document.querySelector('.imported-content[aria-busy=true]') && document.querySelector('.imported-heading h1')?.textContent`);
 const options = () => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option] .symbol-name'), el => el.textContent)`);
-const sourcesDialog = '#sources';
+const settingsDialog = '#settings';
 const browsedSymbols = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.browse-symbols .symbol-name'), el => el.textContent)`);
 const selectVersion = (version: string) => click(`.installed-table button[data-source-key='${JSON.stringify(['orbit', version])}']`);
 
@@ -88,7 +88,8 @@ async function search(term: string, expected: string[]) {
 }
 
 async function importPath(path: string) {
-  await click('.import-button');
+  await click('.settings-button');
+  await click('#settings-import');
   await key('#import-path', path);
   await key('#import-path', '\uE007');
 }
@@ -192,10 +193,10 @@ async function offlineSmoke() {
   await eventually(sampleHeadingHeight, (height) => height > sampleSize, 'Ctrl+plus enlarged the sample reader');
   pressReadingSizeShortcut('-');
   await eventually(sampleHeadingHeight, (height) => height === sampleSize, 'Ctrl+minus restored the sample reader');
-  await click('.sources-button');
-  check(await readPage<boolean>(`return document.querySelector('${sourcesDialog}[open]')?.textContent.includes('No sources installed')`), 'The sample was not distinguished from installed sources');
-  await key(`${sourcesDialog} button`, '\uE00C');
-  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.matches('.sources-button')`), Boolean, 'Escape returned focus to Sources');
+  await click('.settings-button');
+  check(await readPage<boolean>(`return document.querySelector('${settingsDialog}[open]')?.textContent.includes('No sources installed')`), 'The sample was not distinguished from installed sources');
+  await key(`${settingsDialog} button`, '\uE00C');
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${settingsDialog}[open]') && document.activeElement.matches('.settings-button')`), Boolean, 'Escape returned focus to Settings');
   await openDiscovery();
   await key('#docset-filter', 'orbit');
   await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit Toolkit"]', 'a filtered, grouped offline catalog');
@@ -208,24 +209,26 @@ async function offlineSmoke() {
   await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit Toolkit"]', 'switching back to the cached DevDocs catalog');
   await click('.catalog-list button');
   await eventually(() => readPage<string>(`return document.querySelector('#docset-version').value;`), (version) => version === 'orbit', 'DevDocs version details');
-  await click('#sources-installed');
-  check(await readPage<boolean>(`return document.querySelector('#sources-installed').getAttribute('aria-pressed') === 'true' && document.querySelector('#discover-docsets').parentElement.hidden;`), 'Installed did not replace Discover in the Sources window');
-  await click('#sources-discover');
+  await click('#settings-installed');
+  check(await readPage<boolean>(`return document.querySelector('#settings-installed').getAttribute('aria-pressed') === 'true' && document.querySelector('#discover-docsets').parentElement.hidden;`), 'Installed did not replace Discover in Settings');
+  await click('#settings-discover');
   check(await readPage<boolean>(`return document.querySelectorAll('dialog[open]').length === 1 && document.querySelector('#docset-filter').value === 'orbit';`), 'Switching views reopened a dialog or lost the catalog filter');
-  await capture(join(dirname(screenshot), 'quickref-sources-discover.png'));
+  await capture(join(dirname(screenshot), 'quickref-settings-discover.png'));
   await key('#docset-filter', '\uE00C');
-  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.matches('.sources-button');`), Boolean, 'Escape closed Sources from discovery');
-  await click('.sources-button');
-  await click(`${sourcesDialog} .dialog-actions button:first-child`);
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${settingsDialog}[open]') && document.activeElement.matches('.settings-button');`), Boolean, 'Escape closed Settings from discovery');
+  await click('.settings-button');
+  await click('#settings-import');
+  await eventually(() => readPage<boolean>(`return document.activeElement.id === 'import-path' && document.querySelectorAll('dialog[open]').length === 1 && !document.querySelector('.toolbar .import-button');`), Boolean, 'Import focused inside Settings only');
+  await capture(join(dirname(screenshot), 'quickref-settings-import.png'));
   await key('#import-path', join(temporary, 'missing.quickref'));
   await key('#import-path', '\uE007');
   await eventually(() => readPage<string>(`return document.querySelector('dialog [role=alert]')?.textContent`),
     (message) => message?.includes('missing.quickref'), 'readable import error');
-  await click('dialog[open]:not(#sources) button[type=button]');
-  check(await readPage<boolean>(`return document.querySelectorAll('dialog[open]').length === 1 && document.activeElement.matches('#sources .dialog-actions button:first-child');`), 'Cancel import did not return focus to Sources');
-  await click(`${sourcesDialog} .dialog-actions button:last-child`);
-  // The failed path remains editable when reopening the dialog.
-  await click('.import-button');
+  await click('#settings-installed');
+  await click(`${settingsDialog} .dialog-actions button:last-child`);
+  // The failed path remains editable when reopening Settings → Import.
+  await click('.settings-button');
+  await click('#settings-import');
   await webdriver(`${elementPath(await element('#import-path'))}/clear`, 'POST', {});
   await key('#import-path', orbit);
   await key('#import-path', '\uE007');
@@ -234,7 +237,7 @@ async function offlineSmoke() {
   await eventually(heading, (name) => name === 'rotate' || name === 'bearing', 'Dash docset import');
   await importPath(expandedOrbit);
   await eventually(() => readPage<boolean>(`return !document.querySelector('dialog[open]')`), Boolean, 'second version installed');
-  await click('.sources-button');
+  await click('.settings-button');
   const installedLabels = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.installed-table tbody tr'), row => Array.from(row.cells).slice(0, 3).map(cell => cell.textContent).join(' | '))`);
   const expectedLabels = ['Orbit Toolkit | 1.2.0 | orbit', 'Orbit Toolkit | 1.3.0 | orbit', 'Survey Field Guide | 2.4 | survey'];
   const hasAllVersions = (labels: string[]) => JSON.stringify(labels) === JSON.stringify(expectedLabels);
@@ -316,7 +319,7 @@ async function offlineSmoke() {
   await click('button[aria-label=Forward]');
   await eventually(heading, (name) => name === 'rotateAxis', 'Forward across fragments');
   await assertFragment('rotate-axis', true);
-  await click('.sources-button');
+  await click('.settings-button');
   await eventually(installedLabels, hasAllVersions, 'separate versions after restart');
   await selectVersion('1.2.0');
   await eventually(browsedSymbols, (names) => JSON.stringify(names) === JSON.stringify(['Orbit::Frame', 'reorganizeTiltAngleToEast', 'rotate', 'rotateAxis']), 'only the original version’s symbols in alphabetical order');
@@ -330,7 +333,7 @@ async function offlineSmoke() {
   await eventually(browsedSymbols, (names) => names.length === 1 && names[0] === 'browseSymbol51', 'Next page returned to the same symbol');
   await key('.browse-symbols button', '\uE007');
   await eventually(heading, (name) => name === 'browseSymbol51', 'opening a browsed symbol with Enter');
-  check(await readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.id === 'reader' && document.querySelector('.imported-heading .doc-source').textContent === 'Orbit Toolkit 1.3.0'`), 'Opening a symbol did not return focus to the exact version in the reader');
+  check(await readPage<boolean>(`return !document.querySelector('${settingsDialog}[open]') && document.activeElement.id === 'reader' && document.querySelector('.imported-heading .doc-source').textContent === 'Orbit Toolkit 1.3.0'`), 'Opening a symbol did not return focus to the exact version in the reader');
   await assertFragment('rotate(angle)', true);
   await chord('\uE00A', '\uE012');
   await eventually(heading, (name) => name === 'rotateAxis', 'Back from a browsed symbol');
@@ -340,19 +343,19 @@ async function offlineSmoke() {
   await assertFragment('rotate(angle)', true);
   check(requests === 0, `Imported HTML reached the network (${requests} requests)`);
 
-  await click('.sources-button');
+  await click('.settings-button');
   await chord('\uE009', 'l');
-  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]') && document.activeElement.matches('input[role=combobox]')`), Boolean, 'Ctrl+L returned to symbol search from Sources');
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${settingsDialog}[open]') && document.activeElement.matches('input[role=combobox]')`), Boolean, 'Ctrl+L returned to symbol search from Settings');
   await key(searchInput, '\uE00C');
   await chord('\uE00A', '\uE012');
   await eventually(heading, (name) => name === 'rotateAxis', 'original fixture in reader for screenshot');
-  await click('.sources-button');
+  await click('.settings-button');
   await selectVersion('1.2.0');
   await eventually(browsedSymbols, (names) => names.length === 4, 'visible installed source for screenshot');
 
   await capture(screenshot, true);
-  await click(`${sourcesDialog} .dialog-actions button:last-child`);
-  await eventually(() => readPage<boolean>(`return !document.querySelector('${sourcesDialog}[open]');`), Boolean, 'Sources closed before reader shortcuts');
+  await click(`${settingsDialog} .dialog-actions button:last-child`);
+  await eventually(() => readPage<boolean>(`return !document.querySelector('${settingsDialog}[open]');`), Boolean, 'Settings closed before reader shortcuts');
   await assertReaderShortcuts();
 
   const legacy = join(temporary, 'Compass.docset');
@@ -408,8 +411,8 @@ async function assertReaderShortcuts() {
 
 const catalogNames = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.catalog-list .symbol-name'), el => el.textContent);`);
 async function openDiscovery() {
-  await click('.sources-button');
-  await click('#sources-discover');
+  await click('.settings-button');
+  await click('#settings-discover');
   await eventually(() => readPage<boolean>(`return document.activeElement.id === 'docset-filter';`), Boolean, 'focus in the discovery filter');
 }
 
@@ -431,7 +434,7 @@ async function capture(path: string, frame = false) {
 
 async function liveDashInstall(name: string) {
   await start();
-  await eventually(() => readPage<boolean>(`return !!document.querySelector('.sources-button');`), Boolean, 'QuickRef toolbar');
+  await eventually(() => readPage<boolean>(`return !!document.querySelector('.settings-button');`), Boolean, 'QuickRef toolbar');
   await openDiscovery();
   await click('#docset-provider option[value=dash]');
   await key('#docset-filter', name);
@@ -476,7 +479,7 @@ async function liveDashInstall(name: string) {
 
 async function liveDocsets() {
   await start();
-  await eventually(() => readPage<boolean>(`return !!document.querySelector('.sources-button');`), Boolean, 'QuickRef toolbar');
+  await eventually(() => readPage<boolean>(`return !!document.querySelector('.settings-button');`), Boolean, 'QuickRef toolbar');
   const output = (name: string) => resolve('artifacts', `quickref-${name}.png`);
   const targets = [
     { name: 'Ruby on Rails', query: 'ruby', symbol: 'ActiveRecord::Persistence#save', fragment: 'method-i-save', screenshot: 'rails' },
@@ -502,8 +505,8 @@ async function liveDocsets() {
     }, (message) => message?.startsWith(`Installed: ${target.name}`), `installed ${target.name}`, 240_000);
     if (target.screenshot === 'rails') await capture(output('downloaded'));
     await click('#discover-docsets .detail .primary');
-    await eventually(browsedSymbols, (names) => names.length > 0, `indexed ${target.name} symbols in Sources`);
-    await key(`${sourcesDialog} .dialog-actions button:last-child`, '\uE00C');
+    await eventually(browsedSymbols, (names) => names.length > 0, `indexed ${target.name} symbols in Settings`);
+    await key(`${settingsDialog} .dialog-actions button:last-child`, '\uE00C');
     await openLiveSymbol(target);
     await capture(output(target.screenshot), true);
   }

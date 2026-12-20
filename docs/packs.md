@@ -1,10 +1,10 @@
 # Import and build offline documentation
 
-Choose **Sources → Discover** to search DevDocs or Dash/Zeal. Select a docset and version, then choose **Download & install**. Try **Ruby on Rails** or **Go** in DevDocs. Discovery and downloading require a connection; the installed documentation does not.
+Choose **Settings → Discover** to search DevDocs or Dash/Zeal. Select a docset and version, then choose **Download & install**. Try **Ruby on Rails** or **Go** in DevDocs. Discovery and downloading require a connection; the installed documentation does not.
 
-For local documentation, choose **Import…** and enter the path to a QuickRef pack, Dash `.docset` directory, or `.zip`, `.tgz`, or `.tar.gz` archive. The archive must contain a single top-level `.docset` directory or the QuickRef pack files at its root. QuickRef copies the content to its app data directory and indexes it into SQLite, so the original can be moved or removed. A source ID and version can be installed only once.
+For local documentation, choose **Settings → Import** and enter the path to a QuickRef pack, Dash `.docset` directory, or `.zip`, `.tgz`, or `.tar.gz` archive. The archive must contain a single top-level `.docset` directory or the QuickRef pack files at its root. QuickRef copies the content to its app data directory and indexes it into SQLite, so the original can be moved or removed. A source ID and version can be installed only once.
 
-Choose **Sources → Installed** to browse the indexed symbols for an exact version without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close Sources without changing your page.
+Choose **Settings → Installed** and select **Browse** on a version to see its indexed symbols without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close Settings without changing your page.
 
 Type an installed source name or ID and press **Tab** on its suggestion to scope the textbox. For example, type `go`, press **Tab**, then type `struct` to search Go only. Click the scope chip or press **Backspace** on an empty query to clear it. `orbit:rotate` still works as a one-query scope.
 

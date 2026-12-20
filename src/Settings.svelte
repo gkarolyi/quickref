@@ -1,24 +1,26 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import DiscoverDocsets from './DiscoverDocsets.svelte';
   import InstalledSources from './InstalledSources.svelte';
   import { sourceKey, type InstalledEntry, type Source } from './library';
 
-  let { dialog = $bindable(), downloading = $bindable(false), sources, onopen, onimport, oninstalled }: {
+  let { dialog = $bindable(), downloading = $bindable(false), importing, importForm, sources, onopen, oninstalled }: {
     dialog?: HTMLDialogElement;
     downloading?: boolean;
     sources: Source[] | null | undefined;
     onopen: (entry: InstalledEntry) => void;
-    onimport: () => void;
+    importing: boolean;
+    importForm: Snippet<[close: () => void]>;
     oninstalled: (source: Source) => void;
   } = $props();
 
-  let view = $state<'installed' | 'discover'>('installed');
+  let view = $state<'installed' | 'discover' | 'import'>('installed');
+  const busy = $derived(downloading || importing);
   let loaded = $state(false);
   let selectedKey = $state('');
 
   function close() {
-    if (!downloading) dialog?.close();
+    if (!busy) dialog?.close();
   }
 
   async function show(next: typeof view, source?: Source) {
@@ -27,22 +29,25 @@
     view = next;
     await tick();
     if (dialog?.open && view === next) {
-      const target = next === 'discover' ? '#docset-filter' : source ? '.installed-table button[aria-pressed=true]' : '#sources-installed';
+      const target = next === 'discover' ? '#docset-filter' : next === 'import' ? '#import-path'
+        : source ? '.installed-table button[aria-pressed=true]' : '#settings-installed';
       dialog.querySelector<HTMLElement>(target)?.focus();
     }
   }
 </script>
 
-<dialog id="sources" bind:this={dialog} aria-labelledby="sources-title"
+<dialog id="settings" bind:this={dialog} aria-labelledby="settings-title"
   onclose={() => { if (!dialog?.open) { view = 'installed'; loaded = false; } }}
-  oncancel={(event) => { if (downloading) event.preventDefault(); }}>
-  <h2 id="sources-title">Sources</h2>
+  oncancel={(event) => { if (busy) event.preventDefault(); }}>
+  <h2 id="settings-title">Settings</h2>
   <p>Browse installed documentation or add more to your offline library.</p>
-  <div class="views" role="group" aria-label="Sources views">
-    <button id="sources-installed" type="button" aria-pressed={view === 'installed'}
-      disabled={downloading} onclick={() => void show('installed')}>Installed</button>
-    <button id="sources-discover" type="button" aria-pressed={view === 'discover'}
-      disabled={downloading} onclick={() => void show('discover')}>Discover</button>
+  <div class="views" role="group" aria-label="Settings views">
+    <button id="settings-installed" type="button" aria-pressed={view === 'installed'}
+      disabled={busy} onclick={() => void show('installed')}>Installed</button>
+    <button id="settings-discover" type="button" aria-pressed={view === 'discover'}
+      disabled={busy} onclick={() => void show('discover')}>Discover</button>
+    <button id="settings-import" type="button" aria-pressed={view === 'import'}
+      disabled={busy} onclick={() => void show('import')}>Import</button>
   </div>
 
   <div hidden={view !== 'installed'}>
@@ -53,11 +58,13 @@
       <DiscoverDocsets bind:downloading onclose={close} {oninstalled} onbrowse={(source) => void show('installed', source)} />
     </div>
   {/if}
-
-  <div class="dialog-actions">
-    <button type="button" disabled={downloading} onclick={onimport}>Import…</button>
-    <button type="button" disabled={downloading} onclick={close}>Close</button>
-  </div>
+  {#if view === 'import'}
+    {@render importForm(close)}
+  {:else}
+    <div class="dialog-actions">
+      <button type="button" disabled={busy} onclick={close}>Close</button>
+    </div>
+  {/if}
 </dialog>
 
 <style>

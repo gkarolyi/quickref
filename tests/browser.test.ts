@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createServer } from 'vite';
 import { eventually } from './support';
 
-test('keyboard access to Sources, search, outline, and history', async () => {
+test('keyboard access to Settings, search, outline, and history', async () => {
   const server = await createServer({
     mode: 'browser-test',
     server: { port: 0, ws: false },
@@ -31,20 +31,20 @@ test('keyboard access to Sources, search, outline, and history', async () => {
     if (mac) {
       // macOS can skip buttons in the Tab order depending on keyboard settings.
       // Start from a focused button so Enter and Escape are tested either way.
-      await view.evaluate(`document.querySelector('.sources-button').focus()`);
+      await view.evaluate(`document.querySelector('.settings-button').focus()`);
     } else {
       await view.press('Tab');
     }
-    expect(await view.evaluate<boolean>(`document.activeElement.matches('.sources-button')`)).toBe(true);
+    expect(await view.evaluate<boolean>(`document.activeElement.matches('.settings-button')`)).toBe(true);
     await view.press('Enter');
     await eventually(
-      () => view.evaluate<boolean>(`document.querySelector('#sources[open] #installed-sources')?.textContent.includes('No sources installed') ?? false`),
-      Boolean, 'the empty Installed view in Sources',
+      () => view.evaluate<boolean>(`document.querySelector('#settings[open] #installed-sources')?.textContent.includes('No sources installed') ?? false`),
+      Boolean, 'the empty Installed view in Settings',
     );
     await view.press('Escape');
     await eventually(
-      () => view.evaluate<boolean>(`!document.querySelector('#sources[open]') && document.activeElement.matches('.sources-button')`),
-      Boolean, 'Escape to close Sources and restore focus to its button',
+      () => view.evaluate<boolean>(`!document.querySelector('#settings[open]') && document.activeElement.matches('.settings-button')`),
+      Boolean, 'Escape to close Settings and restore focus to its button',
     );
     await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
     await view.type('enumerate');
@@ -110,8 +110,8 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
         },
       };
     })()`);
-    await view.click('.sources-button');
-    await view.click('#sources-discover');
+    await view.click('.settings-button');
+    await view.click('#settings-discover');
     await view.evaluate(`(() => {
       const provider = document.getElementById('docset-provider');
       provider.value = 'dash';
@@ -128,7 +128,7 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
     );
     await assertStage('preparing', 'Preparing download…');
     await view.press('Escape');
-    expect(await view.evaluate(`!!document.querySelector('#sources[open] #sources-installed:disabled') && !!document.querySelector('#sources .dialog-actions button:last-child:disabled')`)).toBe(true);
+    expect(await view.evaluate(`!!document.querySelector('#settings[open] #settings-installed:disabled') && !!document.querySelector('#settings .dialog-actions button:last-child:disabled')`)).toBe(true);
     await view.evaluate(`installStep({ stage: 'downloading', part: 'archive', received: 1024, total: null })`);
     await assertStage('downloading', 'Downloading archive…');
     expect(await view.evaluate(`document.querySelector('.install-progress progress').hasAttribute('value')`)).toBe(false);
@@ -151,7 +151,7 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
     await view.evaluate(`finishInstall({id: 'survey', name: 'Survey Field Guide', version: '2.4', attribution: ''})`);
     await waitFor(`!!document.querySelector('#discover-docsets .success')`, 'successful retry');
     await view.click('#discover-docsets .primary');
-    await waitFor(`document.activeElement.matches('table[aria-label="Installed docsets"] button[aria-pressed=true]') && document.activeElement.getAttribute('aria-label') === 'Browse Survey Field Guide 2.4 (survey)'`, 'browse the exact installed version in Sources');
+    await waitFor(`document.activeElement.matches('table[aria-label="Installed docsets"] button[aria-pressed=true]') && document.activeElement.getAttribute('aria-label') === 'Browse Survey Field Guide 2.4 (survey)'`, 'browse the exact installed version in Settings');
     expect(await view.evaluate(`document.querySelectorAll('dialog[open]').length`)).toBe(1);
   } finally {
     await server.close();

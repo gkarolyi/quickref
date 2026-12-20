@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import appIcon from '../assets/app-icon.svg';
   import Icon from './Icon.svelte';
-  import Sources from './Sources.svelte';
+  import Settings from './Settings.svelte';
   import Reader from './Reader.svelte';
   import SymbolOutline from './SymbolOutline.svelte';
   import { importSource, readDocument, search, sourceKey, sources, type Entry, type ImportedDocument, type Source } from './library';
@@ -23,10 +23,8 @@
   let searchMessage = $state('');
   let field: HTMLInputElement;
   let installed = $state<Source[] | null>();
-  let sourcesDialog = $state<HTMLDialogElement>();
+  let settingsDialog = $state<HTMLDialogElement>();
   let downloading = $state(false);
-  let importDialog: HTMLDialogElement;
-  let pathField: HTMLInputElement;
   let importPath = $state('');
   let importing = $state(false);
   let importError = $state('');
@@ -56,11 +54,11 @@
 
   onMount(() => {
     let mounted = true;
-    const find = () => { if (!importDialog.open && !downloading) openSymbolSearch(); };
-    const back = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(-1); };
-    const forward = () => { if (!importDialog.open && !sourcesDialog?.open) moveHistory(1); };
+    const find = () => { if (!importing && !downloading) openSymbolSearch(); };
+    const back = () => { if (!settingsDialog?.open) moveHistory(-1); };
+    const forward = () => { if (!settingsDialog?.open) moveHistory(1); };
     const resizeReader = (delta: number) => {
-      if (page && !importDialog.open && !sourcesDialog?.open) {
+      if (page && !settingsDialog?.open) {
         readingSize = Math.min(160, Math.max(80, readingSize + delta));
       }
     };
@@ -134,11 +132,6 @@
     return () => { current = false; };
   });
 
-  function showImport() {
-    importError = '';
-    importDialog.showModal();
-    pathField.focus();
-  }
 
   async function install(event: SubmitEvent) {
     event.preventDefault();
@@ -154,8 +147,7 @@
       scope = '';
       query = '';
       importPath = '';
-      importDialog.close();
-      sourcesDialog?.close();
+      settingsDialog?.close();
       if (addedEntries[0]) open(addedEntries.find((entry) => entry.version === added.version) ?? addedEntries[0]);
     } catch (error) {
       importError = String(error);
@@ -208,17 +200,17 @@
   }
 
   function openSymbolSearch() {
-    if (sourcesDialog?.open) sourcesDialog.close();
+    if (settingsDialog?.open) settingsDialog.close();
     focusSearch(true);
   }
 
   function shortcuts(event: KeyboardEvent) {
-    if (importDialog?.open || downloading) return;
+    if (importing || downloading) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 'l' || key === 'k')) {
       event.preventDefault();
       openSymbolSearch();
-    } else if (!sourcesDialog?.open && event.altKey && !event.metaKey && !event.ctrlKey && (key === 'arrowleft' || key === 'arrowright')) {
+    } else if (!settingsDialog?.open && event.altKey && !event.metaKey && !event.ctrlKey && (key === 'arrowleft' || key === 'arrowright')) {
       event.preventDefault();
       moveHistory(key === 'arrowleft' ? -1 : 1);
     }
@@ -308,8 +300,7 @@
     </div>
 
     <div class="toolbar-group tools-right">
-      <button type="button" class="sources-button" aria-haspopup="dialog" onclick={() => sourcesDialog?.showModal()}>Sources</button>
-      <button type="button" class="import-button" onclick={showImport}>Import…</button>
+      <button type="button" class="settings-button" aria-haspopup="dialog" onclick={() => settingsDialog?.showModal()}>Settings</button>
       <button type="button" class="tool" aria-label="Toggle symbol outline" aria-pressed={showOutline} title="Toggle symbol outline" onclick={() => { showOutline = !showOutline; }}><Icon name="outline" /></button>
     </div>
   </header>
@@ -320,18 +311,18 @@
   </div>
 </div>
 
-<Sources bind:dialog={sourcesDialog} bind:downloading sources={installed} onopen={open} onimport={showImport} oninstalled={recordDownload} />
+<Settings bind:dialog={settingsDialog} bind:downloading {importing} {importForm} sources={installed} onopen={open} oninstalled={recordDownload} />
 
-<dialog bind:this={importDialog} aria-labelledby="import-title" oncancel={(event) => { if (importing) event.preventDefault(); }}>
+{#snippet importForm(close: () => void)}
   <form onsubmit={install}>
-    <h2 id="import-title">Import documentation</h2>
+    <h3 id="import-title">Import documentation</h3>
     <p>Enter a Dash .docset or QuickRef pack directory, or a .zip, .tgz, or .tar.gz archive.</p>
     <label for="import-path">Documentation path</label>
-    <input id="import-path" bind:this={pathField} bind:value={importPath} readonly={importing} required />
+    <input id="import-path" bind:value={importPath} readonly={importing} required />
     {#if importError}<p class="import-error" role="alert">{importError}</p>{/if}
     <div class="dialog-actions">
-      <button type="button" disabled={importing} onclick={() => importDialog.close()}>Cancel</button>
+      <button type="button" disabled={importing} onclick={close}>Close</button>
       <button type="submit" disabled={importing || !importPath.trim()}>{importing ? 'Importing…' : 'Import'}</button>
     </div>
   </form>
-</dialog>
+{/snippet}

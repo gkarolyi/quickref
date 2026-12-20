@@ -2,7 +2,7 @@
 
 QuickRef is a free, open-source, offline documentation browser for macOS, Windows, and Linux. Inspired by [Dash](https://kapeli.com/dash), [DevDocs](https://devdocs.io/), and [Zeal](https://zealdocs.org/), it aims to make API lookups fast and custom documentation easy to add.
 
-Open **Sources** to browse symbols by installed version, use **Discover** to download documentation from DevDocs or Dash/Zeal, or use **Import…** to add a local Dash `.docset` or QuickRef pack. To search only one source, type its name (for example `go`), press **Tab** on the suggestion, then type your query. `source:query` also works. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
+Open **Settings** to browse symbols by installed version, use **Discover** to download documentation from DevDocs or Dash/Zeal, or use **Import** to add a local Dash `.docset` or QuickRef pack. To search only one source, type its name (for example `go`), press **Tab** on the suggestion, then type your query. `source:query` also works. QuickRef packs contain a versioned manifest, static pages and assets, and a symbol index—not executable plugins.
 
 Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the reading size without resizing the toolbar or symbol outline.
 
@@ -56,7 +56,7 @@ mise run build  # Release binary; no installer
 
 Use `mise run smoke` for normal UI iteration. It serves the current frontend with Vite and reuses Cargo's dev build when only Svelte, TypeScript, or CSS changes. Stop `mise run dev` first if it is using Vite's port (1420). Use `mise run smoke:packaged` to verify changes to asset embedding or production-only desktop behavior.
 
-Both smoke tasks exercise real IPC and save screenshots of the Installed and Discover views to `artifacts/quickref.png` and `artifacts/quickref-sources-discover.png`. Set `QUICKREF_SCREENSHOT` to override the Installed screenshot path; the other screenshots go in the same directory. `mise run dev` is for an interactive desktop. The headless tasks need neither a desktop session nor Node.
+Both smoke tasks exercise real IPC and save screenshots of Settings: Installed (`artifacts/quickref.png`), Discover (`artifacts/quickref-settings-discover.png`), and Import (`artifacts/quickref-settings-import.png`). Set `QUICKREF_SCREENSHOT` to override the Installed screenshot path; the other screenshots go in the same directory. `mise run dev` is for an interactive desktop. The headless tasks need neither a desktop session nor Node.
 
 For an opt-in live check, run `QUICKREF_LIVE_DOCSETS=1 mise run smoke`. It downloads Rails and Go from DevDocs into a temporary profile, reopens their documentation after a restart, and writes `artifacts/quickref-{discovery,downloaded,rails,go}.png`. The default check and desktop smoke runs do not contact documentation providers.
 

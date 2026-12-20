@@ -31,8 +31,8 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.65; strok
 .tool:not(:disabled):hover { background: #494b4e; }
 .tool[aria-pressed='true'] { color: var(--accent); }
 .tool.home { margin-left: 5px; }
-.import-button, .sources-button, .dialog-actions button { padding: 5px 10px; border: 1px solid #55585c; border-radius: 5px; background: var(--surface); }
-.import-button:hover, .sources-button:hover, .dialog-actions button:not(:disabled):hover { background: var(--selection); }
+.settings-button, .dialog-actions button { padding: 5px 10px; border: 1px solid #55585c; border-radius: 5px; background: var(--surface); }
+.settings-button:hover, .dialog-actions button:not(:disabled):hover { background: var(--selection); }
 .dialog-actions button:disabled { opacity: .45; }
 .search-area { position: relative; min-width: 0; }
 .search-field { display: flex; align-items: center; gap: 5px; min-height: 31px; padding: 0 6px; border: 1px solid #55585c; border-radius: 5px; background: #414345; }
