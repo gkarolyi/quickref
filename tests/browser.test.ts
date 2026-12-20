@@ -151,7 +151,7 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
     await view.evaluate(`finishInstall({id: 'survey', name: 'Survey Field Guide', version: '2.4', attribution: ''})`);
     await waitFor(`!!document.querySelector('#discover-docsets .success')`, 'successful retry');
     await view.click('#discover-docsets .primary');
-    await waitFor(`document.activeElement.id === 'installed-version' && document.activeElement.selectedOptions[0]?.textContent.includes('Survey Field Guide — 2.4')`, 'browse the exact installed version in Sources');
+    await waitFor(`document.activeElement.matches('table[aria-label="Installed docsets"] button[aria-pressed=true]') && document.activeElement.getAttribute('aria-label') === 'Browse Survey Field Guide 2.4 (survey)'`, 'browse the exact installed version in Sources');
     expect(await view.evaluate(`document.querySelectorAll('dialog[open]').length`)).toBe(1);
   } finally {
     await server.close();

@@ -76,7 +76,7 @@ const heading = () => readPage<string>(`return !document.querySelector('.importe
 const options = () => readPage<string[]>(`return Array.from(document.querySelectorAll('[role=option] .symbol-name'), el => el.textContent)`);
 const sourcesDialog = '#sources';
 const browsedSymbols = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.browse-symbols .symbol-name'), el => el.textContent)`);
-const selectVersion = (version: string) => click(`#installed-version option[value='${JSON.stringify(['orbit', version])}']`);
+const selectVersion = (version: string) => click(`.installed-table button[data-source-key='${JSON.stringify(['orbit', version])}']`);
 
 async function search(term: string, expected: string[]) {
   const focused = () => readPage<string>(`return document.activeElement.tagName + ':' + document.activeElement.id;`);
@@ -235,8 +235,8 @@ async function offlineSmoke() {
   await importPath(expandedOrbit);
   await eventually(() => readPage<boolean>(`return !document.querySelector('dialog[open]')`), Boolean, 'second version installed');
   await click('.sources-button');
-  const installedLabels = () => readPage<string[]>(`return Array.from(document.querySelectorAll('#installed-version option:not([value=""])'), option => option.textContent)`);
-  const expectedLabels = ['Orbit Toolkit — 1.2.0 (orbit)', 'Orbit Toolkit — 1.3.0 (orbit)', 'Survey Field Guide — 2.4 (survey)'];
+  const installedLabels = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.installed-table tbody tr'), row => Array.from(row.cells).slice(0, 3).map(cell => cell.textContent).join(' | '))`);
+  const expectedLabels = ['Orbit Toolkit | 1.2.0 | orbit', 'Orbit Toolkit | 1.3.0 | orbit', 'Survey Field Guide | 2.4 | survey'];
   const hasAllVersions = (labels: string[]) => JSON.stringify(labels) === JSON.stringify(expectedLabels);
   await eventually(installedLabels, hasAllVersions, 'separate versions immediately after import');
   await stop();

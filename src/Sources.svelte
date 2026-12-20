@@ -27,7 +27,7 @@
     view = next;
     await tick();
     if (dialog?.open && view === next) {
-      const target = next === 'discover' ? '#docset-filter' : source ? '#installed-version' : '#sources-installed';
+      const target = next === 'discover' ? '#docset-filter' : source ? '.installed-table button[aria-pressed=true]' : '#sources-installed';
       dialog.querySelector<HTMLElement>(target)?.focus();
     }
   }

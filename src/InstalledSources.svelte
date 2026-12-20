@@ -33,6 +33,11 @@
     pagination = { key: selectedKey, page: page + step };
     symbolHeading?.focus();
   }
+
+  function select(key: string) {
+    selectedKey = key;
+    pagination = { key, page: 0 };
+  }
 </script>
 
 <section id="installed-sources" aria-label="Installed sources">
@@ -43,13 +48,23 @@
   {:else if sources.length === 0}
     <p>No sources installed. Use Discover to download a docset, or Import… to add local documentation.</p>
   {:else}
-    <label for="installed-version">Source and version</label>
-    <select id="installed-version" bind:value={selectedKey} onchange={() => { pagination = { key: selectedKey, page: 0 }; }}>
-      <option value="">Choose an installed source…</option>
-      {#each sources as source (sourceKey(source))}
-        <option value={sourceKey(source)}>{source.name} — {source.version} ({source.id})</option>
-      {/each}
-    </select>
+    <div class="installed-table">
+      <table aria-label="Installed docsets">
+        <thead><tr><th scope="col">Docset</th><th scope="col">Version</th><th scope="col">Source ID</th><th scope="col">Symbols</th></tr></thead>
+        <tbody>
+          {#each sources as source (sourceKey(source))}
+            {@const key = sourceKey(source)}
+            <tr class:selected={key === selectedKey}>
+              <th scope="row">{source.name}</th>
+              <td>{source.version}</td>
+              <td>{source.id}</td>
+              <td><button type="button" data-source-key={key} aria-pressed={key === selectedKey}
+                aria-label={`Browse ${source.name} ${source.version} (${source.id})`} onclick={() => select(key)}>Browse</button></td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 
   {#if selected}
@@ -83,8 +98,15 @@
 
 <style>
   p { margin: 8px 0; }
-  label { display: block; margin-top: 14px; }
-  select { width: 100%; margin: 5px 0 0; padding: 6px; border: 1px solid #55585c; border-radius: 4px; background: var(--reader); }
+  .installed-table { max-height: 32vh; overflow: auto; border: 1px solid var(--line); border-radius: 5px; }
+  table { width: 100%; border-collapse: collapse; text-align: left; background: var(--reader); }
+  thead { position: sticky; top: 0; background: var(--surface); }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  tbody tr:last-child > * { border-bottom: 0; }
+  td { color: var(--muted); }
+  tr.selected { background: var(--selection); }
+  td button { padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+  td button[aria-pressed='true'], td button:hover { border-color: var(--accent); background: var(--selection); }
   h3 { margin: 12px 0 6px; font-size: 14px; }
   .browse-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; color: var(--muted); }
   .browse-pages button { padding: 3px 8px; border: 1px solid #55585c; border-radius: 4px; background: var(--surface); }
