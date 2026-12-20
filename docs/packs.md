@@ -6,7 +6,9 @@ For local documentation, choose **Import…** and enter the path to a QuickRef p
 
 Choose **Sources → Installed** to browse the indexed symbols for an exact version without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close Sources without changing your page.
 
-Use the source selector or type `orbit:rotate` to scope by source ID (the display name also works). Results show the source and version. Press **Cmd/Ctrl+L**, use **↑/↓**, and press **Enter** to open the result's exact section. **Esc** leaves search, and the Back and Forward buttons (or **Alt+←/→**) navigate the reader history. The outline groups indexed symbols on the current page by kind.
+Type an installed source name or ID and press **Tab** on its suggestion to scope the textbox. For example, type `go`, press **Tab**, then type `struct` to search Go only. Click the scope chip or press **Backspace** on an empty query to clear it. `orbit:rotate` still works as a one-query scope.
+
+Press **Cmd/Ctrl+L** to focus search, use **↑/↓** to select a result, and press **Enter** to open its exact section. **Esc** leaves search, and the Back and Forward buttons (or **Alt+←/→**) navigate the reader history. The outline groups indexed symbols on the current page by kind.
 
 ## QuickRef pack v1
 

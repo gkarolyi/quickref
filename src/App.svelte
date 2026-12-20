@@ -35,14 +35,21 @@
 
   const page = $derived(history[position]);
   const sourceOptions = $derived.by(() => {
-    if (!installed?.length) return [...new Set(library.map((entry) => entry.source))].map((name) => ({ id: name.toLowerCase(), label: name }));
-    const labels = new Map<string, string>();
-    for (const { id, name, version } of installed) {
-      const existing = labels.get(id);
-      labels.set(id, existing ? `${existing}, ${version}` : `${name} ${version}`);
-    }
-    return [...labels].map(([id, label]) => ({ id, label }));
+    if (!installed?.length) return [...new Set(library.map((entry) => entry.source))].map((name) => ({ id: name.toLowerCase(), name }));
+    return [...new Map(installed.map(({ id, name }) => [id, { id, name }])).values()];
   });
+  const scopedSource = $derived(sourceOptions.find(({ id }) => id === scope));
+  const matchingSources = $derived.by(() => {
+    const term = query.trim().toLowerCase();
+    if (scope || !term) return [];
+    const exact = ({ id, name }: typeof sourceOptions[number]) => id === term || name.toLowerCase() === term;
+    return sourceOptions.filter(({ id, name }) => id.startsWith(term) || name.toLowerCase().startsWith(term))
+      .sort((a, b) => Number(exact(b)) - Number(exact(a))).slice(0, 6);
+  });
+  const choices = $derived([
+    ...matchingSources.map((source) => ({ type: 'source' as const, id: `scope-${source.id}`, source })),
+    ...results.map((entry) => ({ type: 'symbol' as const, id: `result-${entry.id}`, entry })),
+  ]);
   const contentForPage = $derived(reading?.id === page?.id ? reading?.document : undefined);
   const symbols = $derived(page?.imported ? contentForPage?.outline ?? []
     : library.filter((entry) => entry.source === page?.source && entry.version === page.version));
@@ -217,21 +224,40 @@
     }
   }
 
+  function applyScope(id: string) {
+    scope = id;
+    query = '';
+    focusSearch();
+  }
+
+  function choose(choice: typeof choices[number]) {
+    if (choice.type === 'source') applyScope(choice.source.id);
+    else open(choice.entry);
+  }
+
   function navigate(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
+    if (event.isComposing) return;
+    const choice = showSearch ? choices[active] : undefined;
+    if (event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && choice?.type === 'source') {
+      event.preventDefault();
+      applyScope(choice.source.id);
+    } else if (event.key === 'Backspace' && scopedSource && query === '') {
+      event.preventDefault();
+      applyScope('');
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       showSearch = false;
       document.getElementById('reader')?.focus({ preventScroll: true });
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (!showSearch) focusSearch();
-      if (!results.length) return;
+      if (!choices.length) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      active = Math.max(0, Math.min(results.length - 1, active + step));
-      document.getElementById(`result-${results[active].id}`)?.scrollIntoView({ block: 'nearest' });
-    } else if (event.key === 'Enter' && showSearch && !pending && results[active]) {
+      active = Math.max(0, Math.min(choices.length - 1, active + step));
+      document.getElementById(choices[active].id)?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' && choice && (choice.type === 'source' || !pending)) {
       event.preventDefault();
-      open(results[active]);
+      choose(choice);
     }
   }
 </script>
@@ -250,11 +276,13 @@
     <div class="search-area">
       <div class="search-field">
         <Icon name="search" />
-        <select aria-label="Documentation source" bind:value={scope} onchange={() => focusSearch()}>
-          <option value="">All sources</option>
-          {#each sourceOptions as source (source.id)}<option value={source.id}>{source.label}</option>{/each}
-        </select>
-        <input type="text" spellcheck="false" autocorrect="off" autocapitalize="off" role="combobox" aria-label="Search symbols" aria-keyshortcuts="Control+L Meta+L Control+K Meta+K" aria-controls={showSearch ? 'results' : undefined} aria-autocomplete="list" aria-expanded={showSearch} aria-activedescendant={showSearch && results[active] ? `result-${results[active].id}` : undefined} placeholder="Search documentation…" bind:this={field} bind:value={query} oninput={() => { showSearch = true; pending = true; }} onfocus={() => { showSearch = true; }} onblur={() => { showSearch = false; }} onkeydown={navigate} />
+        {#if scopedSource}
+          <button type="button" class="scope-chip" aria-label={`Clear ${scopedSource.name} scope`} title="Clear source scope"
+            onmousedown={(event) => event.preventDefault()} onclick={() => { scope = ''; focusSearch(); }}>
+            <span>{scopedSource.name}</span><Icon name="clear" />
+          </button>
+        {/if}
+        <input type="text" spellcheck="false" autocorrect="off" autocapitalize="off" role="combobox" aria-label={scopedSource ? `Search symbols in ${scopedSource.name}` : 'Search symbols'} aria-keyshortcuts="Control+L Meta+L Control+K Meta+K" aria-controls={showSearch ? 'results' : undefined} aria-autocomplete="list" aria-expanded={showSearch} aria-activedescendant={showSearch ? choices[active]?.id : undefined} placeholder={scopedSource ? `Search ${scopedSource.name}…` : 'Search symbols or sources…'} bind:this={field} bind:value={query} oninput={() => { showSearch = true; pending = true; active = 0; }} onfocus={() => { showSearch = true; }} onblur={() => { showSearch = false; }} onkeydown={navigate} />
         <kbd aria-hidden="true">{mac ? '⌘L' : 'Ctrl L'}</kbd>
         {#if query}
           <button type="button" class="tool clear" aria-label="Clear search" title="Clear search" onmousedown={(event) => event.preventDefault()} onclick={() => { query = ''; focusSearch(); }}><Icon name="clear" /></button>
@@ -263,14 +291,18 @@
 
       {#if showSearch}
         <div class="search-popover">
-          <div id="results" role="listbox" aria-label="Search results" aria-busy={pending}>
-            {#each results as entry, index (entry.id)}
-              <button type="button" id={`result-${entry.id}`} class="search-result" role="option" tabindex="-1" aria-selected={index === active} onmousedown={(event) => event.preventDefault()} onclick={() => open(entry)}>
-                <span class="symbol-name">{entry.name}</span><small>{entry.source} {entry.version} · {entry.kind}</small>
+          <div id="results" role="listbox" aria-label="Search results" aria-busy={pending && !matchingSources.length}>
+            {#each choices as choice, index (choice.id)}
+              <button type="button" id={choice.id} class="search-result" role="option" tabindex="-1" aria-selected={index === active} onmousedown={(event) => event.preventDefault()} onclick={() => choose(choice)}>
+                {#if choice.type === 'source'}
+                  <span class="source-suggestion">Search {choice.source.name} only</span><small>Tab to scope</small>
+                {:else}
+                  <span class="symbol-name">{choice.entry.name}</span><small>{choice.entry.source} {choice.entry.version} · {choice.entry.kind}</small>
+                {/if}
               </button>
             {/each}
           </div>
-          {#if !results.length}<p role="status">{pending ? 'Searching…' : searchMessage}</p>{/if}
+          {#if !choices.length}<p role="status">{pending ? 'Searching…' : searchMessage}</p>{/if}
         </div>
       {/if}
     </div>

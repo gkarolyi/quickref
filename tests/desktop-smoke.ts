@@ -232,10 +232,8 @@ async function offlineSmoke() {
   await eventually(heading, (name) => name === 'rotate', 'QuickRef pack import');
   await importPath(survey);
   await eventually(heading, (name) => name === 'rotate' || name === 'bearing', 'Dash docset import');
-  await eventually(() => readPage<string[]>(`return Array.from(document.querySelector('select').options, el => el.textContent);`),
-    (labels) => labels.includes('Orbit Toolkit 1.2.0') && labels.includes('Survey Field Guide 2.4'), 'both installed sources and versions');
   await importPath(expandedOrbit);
-  await eventually(() => readPage<boolean>(`return !document.querySelector('dialog[open]') && document.querySelector('select').textContent.includes('1.3.0')`), Boolean, 'second version installed');
+  await eventually(() => readPage<boolean>(`return !document.querySelector('dialog[open]')`), Boolean, 'second version installed');
   await click('.sources-button');
   const installedLabels = () => readPage<string[]>(`return Array.from(document.querySelectorAll('#installed-version option:not([value=""])'), option => option.textContent)`);
   const expectedLabels = ['Orbit Toolkit — 1.2.0 (orbit)', 'Orbit Toolkit — 1.3.0 (orbit)', 'Survey Field Guide — 2.4 (survey)'];
@@ -297,12 +295,20 @@ async function offlineSmoke() {
   await key(searchInput, '\uE007');
   await eventually(heading, (name) => name === 'rotate', 'the exact QuickRef result');
   await assertFragment('rotate(angle)', true);
-  await search('orbit:rotate', ['rotate', 'rotateAxis', 'reorganizeTiltAngleToEast']);
+  await search('orbit', ['Orbit::Frame']);
+  await key(searchInput, '\uE004');
+  check(await readPage<boolean>(`const input = document.activeElement; return input.matches('${searchInput}') && input.value === '' && document.querySelector('.scope-chip').textContent.includes('Orbit Toolkit');`), 'Tab did not scope search and keep focus in the textbox');
+  await key(searchInput, 'rotate');
+  await eventually(options, (names) => JSON.stringify(names) === '["rotate","rotateAxis","reorganizeTiltAngleToEast"]', 'only Orbit symbols with a source scope');
+  await capture(join(dirname(screenshot), 'quickref-scoped-search.png'));
   await key(searchInput, '\uE015');
   await key(searchInput, '\uE007');
   await eventually(heading, (name) => name === 'rotateAxis', 'arrow-key selection and Enter');
   await assertFragment('rotate-axis', true);
   check(await readPage<boolean>(`return document.activeElement.id === 'reader' && document.querySelector('#outline [aria-current]').textContent.includes('rotateAxis');`), 'Reader focus or outline selection was lost');
+  await click('.scope-chip');
+  await eventually(options, (names) => names.filter((name) => name === 'rotate').length === 2, 'clearing the scope restores global search');
+  await key(searchInput, '\uE00C');
 
   await chord('\uE00A', '\uE012');
   await eventually(heading, (name) => name === 'rotate', 'Back across fragments');

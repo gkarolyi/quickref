@@ -72,6 +72,14 @@ test('keyboard access to Sources, search, outline, and history', async () => {
     await waitForSymbol('rust-map');
     await view.click('button[aria-label="Toggle symbol outline"]');
     expect(await view.evaluate<boolean>(`document.querySelector('#outline') === null`)).toBe(true);
+
+    expect(await view.evaluate(`document.querySelector('.search-field select') === null`)).toBe(true);
+    await view.press('l', { modifiers: [mac ? 'Meta' : 'Control'] });
+    await view.type('py');
+    await view.click('#scope-python');
+    await eventually(() => view.evaluate<boolean>(`document.activeElement.getAttribute('aria-label') === 'Search symbols in Python'`), Boolean, 'clicking a source suggestion scopes and focuses search');
+    await view.press('Backspace');
+    expect(await view.evaluate(`!document.querySelector('.scope-chip') && document.activeElement.matches('input[role=combobox]')`)).toBe(true);
   } finally {
     await server.close();
   }

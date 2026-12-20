@@ -38,7 +38,11 @@ svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.65; strok
 .search-field { display: flex; align-items: center; gap: 5px; min-height: 31px; padding: 0 6px; border: 1px solid #55585c; border-radius: 5px; background: #414345; }
 .search-field:focus-within { border-color: #769dbb; }
 .search-field > svg { color: #c0c2c7; flex: none; }
-.search-field select { max-width: 115px; padding: 2px 3px; border: 1px solid #556572; border-radius: 4px; background: #384a59; font-size: 11px; }
+.scope-chip { display: flex; align-items: center; gap: 3px; max-width: 40%; padding: 2px 5px; border: 1px solid #647585; border-radius: 4px; background: #384a59; font-size: 11px; }
+.scope-chip:hover { background: #41546a; }
+.scope-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-chip svg { flex: none; width: 12px; height: 12px; }
+.source-suggestion { color: var(--accent); }
 .search-field input { flex: 1; min-width: 0; padding: 5px 3px; border: 0; outline: none; background: transparent; }
 .search-field input::placeholder { color: #c1c4c9; }
 .search-field kbd { padding: 1px 4px; border: 1px solid #647585; border-radius: 4px; color: #b0d2eb; font: 11px var(--mono); white-space: nowrap; }
