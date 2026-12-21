@@ -1,0 +1,129 @@
+//! Resolve anchors before handing passive fragments to the native rich-text renderer.
+use super::Result;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use scraper::{ElementRef, Html, Selector};
+
+#[derive(Debug)]
+pub struct Block {
+    pub tag: String,
+    pub text: String,
+    pub html: String,
+}
+
+pub fn decode(url: &str) -> Result<(Vec<Block>, usize)> {
+    let (data, fragment) = url.split_once('#').unwrap_or((url, ""));
+    let anchor = percent_encoding::percent_decode_str(fragment).decode_utf8()?;
+    let bytes = STANDARD.decode(
+        data.strip_prefix("data:text/html;base64,")
+            .ok_or("Expected embedded HTML")?,
+    )?;
+    parse(std::str::from_utf8(&bytes)?, &anchor)
+}
+
+fn parse(html: &str, anchor: &str) -> Result<(Vec<Block>, usize)> {
+    let tree = Html::parse_document(html);
+    let body = tree
+        .select(&Selector::parse("body").unwrap())
+        .next()
+        .ok_or("Missing document body")?;
+    let mut blocks = Vec::new();
+    let mut target = anchor.is_empty().then_some(0);
+    collect(body, anchor, &mut blocks, &mut target);
+    let index = target
+        .filter(|i| *i < blocks.len())
+        .ok_or_else(|| format!("No visible destination for {anchor}"))?;
+    Ok((blocks, index))
+}
+
+fn collect(
+    node: ElementRef<'_>,
+    anchor: &str,
+    blocks: &mut Vec<Block>,
+    target: &mut Option<usize>,
+) {
+    let tag = node.value().name();
+    let matches =
+        |el: ElementRef<'_>| el.attr("id") == Some(anchor) || el.attr("name") == Some(anchor);
+    if target.is_none() && matches(node) {
+        *target = Some(blocks.len());
+    }
+    if matches!(
+        tag,
+        "body"
+            | "article"
+            | "main"
+            | "section"
+            | "div"
+            | "figure"
+            | "header"
+            | "footer"
+            | "aside"
+            | "nav"
+            | "dl"
+    ) {
+        for child in node.children() {
+            if let Some(el) = ElementRef::wrap(child) {
+                collect(el, anchor, blocks, target);
+            } else if let Some(text) = child
+                .value()
+                .as_text()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            {
+                blocks.push(Block {
+                    tag: "text".into(),
+                    text: text.into(),
+                    html: String::new(),
+                });
+            }
+        }
+        return;
+    }
+    if target.is_none() && node.descendent_elements().any(matches) {
+        *target = Some(blocks.len());
+    }
+    let text = node.text().collect::<String>();
+    // The core removes external image sources. Never construct a URL from alt text.
+    if tag == "img" && node.attr("src").is_none() {
+        if let Some(alt) = node.attr("alt").filter(|s| !s.is_empty()) {
+            blocks.push(Block {
+                tag: "text".into(),
+                text: alt.into(),
+                html: String::new(),
+            });
+        }
+        return;
+    }
+    if text.trim().is_empty()
+        && tag != "hr"
+        && !node
+            .descendent_elements()
+            .chain(std::iter::once(node))
+            .any(|el| el.value().name() == "img" && el.attr("src").is_some())
+    {
+        return;
+    }
+    blocks.push(Block {
+        tag: tag.into(),
+        text,
+        html: node.html(),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wrapper_and_named_anchor_keep_adjacent_content() {
+        let html = "<h1>Reference</h1><section id='one'><a name='legacy'></a><h2>API</h2><ul><li>entry</li></ul><table><tr><td>x</td></tr></table></section>";
+        for id in ["one", "legacy"] {
+            let (blocks, target) = parse(html, id).unwrap();
+            assert_eq!(target, 1);
+            assert_eq!(blocks[target].text, "API");
+            assert_eq!(blocks.len(), 4);
+            assert!(blocks[3].html.contains("<td>x</td>"));
+        }
+        assert!(parse(html, "missing").is_err());
+        assert_eq!(parse(html, "").unwrap().1, 0);
+    }
+}

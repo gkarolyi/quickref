@@ -1,6 +1,6 @@
-use base64::{Engine, engine::general_purpose::STANDARD};
+mod document;
+pub use document::Block;
 use quickref_core::{Hit, Library};
-use scraper::{Html, Selector};
 use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -8,50 +8,30 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub struct Page {
     pub hit: Hit,
     pub outline: Vec<Hit>,
-    pub blocks: Vec<(String, String)>,
+    pub blocks: Vec<Block>,
+    pub target: usize,
+    #[cfg(feature = "desktop")]
+    pub scroll: gpui::ScrollHandle,
     pub attribution: String,
 }
 
 // Only consume the core's passive document, never the original files or external URLs.
 fn page(db: &Library, hit: Hit) -> Result<Page> {
     let doc = db.document(&hit.id)?;
-    let (data, fragment) = doc.url.split_once('#').ok_or("Expected a deep link")?;
-    let anchor = percent_encoding::percent_decode_str(fragment).decode_utf8()?;
-    let html = STANDARD.decode(
-        data.strip_prefix("data:text/html;base64,")
-            .ok_or("Expected embedded HTML")?,
-    )?;
-    let tree = Html::parse_document(std::str::from_utf8(&html)?);
-    let mut blocks = Vec::new();
-    let tags = Selector::parse("h1,h2,h3,p,pre,figcaption,img").unwrap();
-    for node in tree.select(&tags) {
-        let tag = node.value().name();
-        if blocks.is_empty() {
-            let matches = |value: Option<&str>| value == Some(anchor.as_ref());
-            if !matches(node.attr("id"))
-                && !node
-                    .child_elements()
-                    .any(|child| matches(child.attr("name")))
-            {
-                continue;
-            }
-        } else if matches!(tag, "h1" | "h2") {
-            break;
-        }
-        let text = if tag == "img" {
-            format!("[Image: {}]", node.attr("alt").unwrap_or_default())
-        } else {
-            node.text().collect::<String>()
-        };
-        blocks.push((tag.to_owned(), text));
-    }
-    if blocks.is_empty() {
-        return Err(format!("Unsupported anchor: {anchor}").into());
-    }
+    let (blocks, target) = document::decode(&doc.url)?;
+    #[cfg(feature = "desktop")]
+    let scroll = {
+        let handle = gpui::ScrollHandle::new();
+        handle.scroll_to_top_of_item(target);
+        handle
+    };
     Ok(Page {
         hit,
         outline: doc.outline,
         blocks,
+        target,
+        #[cfg(feature = "desktop")]
+        scroll,
         attribution: doc.attribution,
     })
 }
@@ -157,7 +137,7 @@ mod tests {
         assert_eq!(results.len(), 6);
         for hit in results {
             let target = page(&s.db, hit)?;
-            assert_eq!(target.blocks[0].1, target.hit.name);
+            assert_eq!(target.blocks[target.target].text, target.hit.name);
         }
         Ok(())
     }
@@ -166,7 +146,14 @@ mod tests {
     fn scoped_cancel_commit_back() -> Result<()> {
         let mut s = Session::fixtures()?;
         let original = s.current.hit.id.clone();
-        assert_eq!(s.current.blocks[0].1, "rotate");
+        assert_eq!(s.current.blocks[s.current.target].text, "rotate");
+        assert!(
+            s.current
+                .blocks
+                .iter()
+                .any(|b| b.html.contains("data:image/png;base64,"))
+        );
+        assert!(s.current.blocks.iter().any(|b| b.text == "rotateAxis"));
         s.search(true, "rotate".into())?;
         assert_eq!(
             s.picker
@@ -183,13 +170,8 @@ mod tests {
         assert!(s.back.is_empty());
         s.search(true, "rotateAxis".into())?;
         s.commit()?;
-        assert_eq!(s.current.blocks[0].1, "rotateAxis");
-        assert!(
-            s.current
-                .blocks
-                .iter()
-                .any(|(_, text)| text.contains("UnitVec3"))
-        );
+        assert_eq!(s.current.blocks[s.current.target].text, "rotateAxis");
+        assert!(s.current.blocks.iter().any(|b| b.text.contains("UnitVec3")));
         s.back();
         assert_eq!(s.current.hit.id, original);
         Ok(())
@@ -205,7 +187,17 @@ mod tests {
             .position(|h| h.name == "rotate" && h.source != s.current.hit.source)
             .unwrap();
         s.commit()?;
-        assert!(s.current.blocks[1].1.contains("true north"));
+        assert!(
+            s.current.blocks[s.current.target + 1]
+                .text
+                .contains("true north")
+        );
+        assert!(
+            !s.current
+                .blocks
+                .iter()
+                .any(|b| b.html.contains("127.0.0.1") || b.tag == "img")
+        );
         s.search(true, "rotateAxis".into())?;
         s.commit()?;
         assert!(s.picker.unwrap().results.is_empty());

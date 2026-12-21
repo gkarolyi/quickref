@@ -4,6 +4,7 @@ use gpui::{
 };
 use quickref_gpui::{Result, Session};
 
+mod article;
 mod chrome;
 mod theme;
 use theme::*;
@@ -64,53 +65,9 @@ impl Reader {
 impl Render for Reader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = &self.session.current;
-        let source = format!("{} {}", page.hit.source, page.hit.version);
         let toolbar = self.toolbar(cx);
         let outline = self.outline(cx);
-        let article = div()
-            .flex_1()
-            .min_w_0()
-            .id(gpui::SharedString::from(page.hit.id.clone()))
-            .overflow_y_scroll()
-            .p_8()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(MUTED))
-                    .child(format!("{source}   /   {}", page.hit.kind)),
-            )
-            .children(page.blocks.iter().map(|(tag, text)| {
-                let block = div().w_full().mt_4().child(text.clone());
-                match tag.as_str() {
-                    "h1" | "h2" => block
-                        .font_family(MONO)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_2xl()
-                        .border_l_2()
-                        .border_color(rgb(BLUE))
-                        .pl_3(),
-                    "h3" => block.text_lg().font_weight(gpui::FontWeight::SEMIBOLD),
-                    "pre" => block
-                        .p_4()
-                        .bg(rgb(PANEL))
-                        .rounded_md()
-                        .font_family(MONO)
-                        .text_sm()
-                        .text_color(rgb(CYAN)),
-                    "figcaption" | "img" => block.text_sm().text_color(rgb(MUTED)),
-                    _ => block,
-                }
-            }))
-            .child(
-                div()
-                    .mt_6()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(rgb(RULE))
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(page.attribution.clone()),
-            );
+        let article = article::article(page);
         div()
             .relative()
             .size_full()
@@ -142,6 +99,9 @@ impl Render for Reader {
 }
 
 fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Entity<Reader> {
+    if !cx.has_global::<gpui_base::Theme>() {
+        gpui_base::init(cx);
+    }
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
     cx.new(|_| Reader {
@@ -281,6 +241,13 @@ mod tests {
         let search = cx.debug_bounds("search").unwrap();
         assert!(back.left() >= px(84.) && back.right() < search.left());
         assert!((back.center().y - search.center().y).abs() < px(1.));
+        click(&mut cx, "copy-5");
+        view.read_with(&cx, |r, cx| {
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().unwrap(),
+                r.session.current.blocks[5].text
+            );
+        });
         click(&mut cx, "source");
         cx.simulate_keystrokes("b e a r i n g");
         view.read_with(&cx, |r, _| {
@@ -336,17 +303,26 @@ mod tests {
         cx.simulate_keystrokes("ctrl-k a x i s enter");
         reader.read_with(&cx, |r, _| {
             assert!(r.session.picker.is_none());
-            assert_eq!(r.session.current.blocks[0].1, "rotateAxis");
+            assert_eq!(
+                r.session.current.blocks[r.session.current.target].text,
+                "rotateAxis"
+            );
         });
         cx.simulate_keystrokes("backspace ctrl-l b e a r i n g");
         reader.read_with(&cx, |r, _| {
-            assert_eq!(r.session.current.blocks[0].1, "rotate");
+            assert_eq!(
+                r.session.current.blocks[r.session.current.target].text,
+                "rotate"
+            );
             assert!(!r.session.picker.as_ref().unwrap().scoped);
         });
         cx.simulate_keystrokes("enter");
         reader.read_with(&cx, |r, _| {
             assert!(r.error.is_none());
-            assert_eq!(r.session.current.blocks[0].1, "bearing");
+            assert_eq!(
+                r.session.current.blocks[r.session.current.target].text,
+                "bearing"
+            );
         });
     }
 }

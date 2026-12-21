@@ -8,6 +8,9 @@ pub const TEXT: u32 = 0xc0caf5;
 pub const MUTED: u32 = 0xa0accd;
 pub const BLUE: u32 = 0x7aa2f7;
 pub const CYAN: u32 = 0x7dcfff;
+pub const VIOLET: u32 = 0xbb9af7;
+pub const GREEN: u32 = 0x9ece6a;
+pub const ORANGE: u32 = 0xff9e64;
 pub const ERROR: u32 = 0xf7768e;
 pub const MONO: &str = if cfg!(target_os = "macos") {
     "Menlo"
