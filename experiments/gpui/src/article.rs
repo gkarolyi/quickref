@@ -36,7 +36,12 @@ fn highlights(code: &str) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
         .collect()
 }
 
-pub fn article(page: &Page, find: Option<&super::find::Find>) -> impl IntoElement {
+pub fn article(
+    page: &Page,
+    find: Option<&super::find::Find>,
+    view: WeakEntity<super::Reader>,
+) -> impl IntoElement {
+    let references = page.references.clone();
     let blocks = page.blocks.clone();
     let target = page.target;
     let attribution = page.attribution.clone();
@@ -91,6 +96,78 @@ pub fn article(page: &Page, find: Option<&super::find::Find>) -> impl IntoElemen
                         .child(attribution.clone())
                         .into_any_element();
                 };
+                if let Some(links) = references.get(&i)
+                    && find.as_ref().is_none_or(|f| f.pattern.is_none())
+                {
+                    let view = view.clone();
+                    let (ranges, hits): (Vec<_>, Vec<_>) = links.iter().cloned().unzip();
+                    let mut spans = if b.tag == "pre" {
+                        highlights(&b.text)
+                    } else {
+                        vec![]
+                    };
+                    spans.retain(|(r, _)| {
+                        let next = ranges.partition_point(|m| m.end <= r.start);
+                        ranges.get(next).is_none_or(|m| m.start >= r.end)
+                    });
+                    spans.extend(ranges.iter().cloned().map(|r| {
+                        (
+                            r,
+                            HighlightStyle {
+                                color: Some(rgb(BLUE).into()),
+                                underline: Some(UnderlineStyle {
+                                    thickness: px(1.),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
+                            },
+                        )
+                    }));
+                    spans.sort_by_key(|(r, _)| r.start);
+                    let text = StyledText::new(b.text.clone()).with_highlights(spans);
+                    let link = InteractiveText::new(("reference", i), text).on_click(
+                        ranges,
+                        move |ix, _, cx| {
+                            let _ = view.update(cx, |reader, cx| {
+                                reader.error = reader
+                                    .session
+                                    .open(hits[ix].clone())
+                                    .err()
+                                    .map(|e| e.to_string());
+                                cx.notify();
+                            });
+                        },
+                    );
+                    return div()
+                        .w_full()
+                        .pb_4()
+                        .child(
+                            div()
+                                .id(("linked", i))
+                                .debug_selector(|| format!("linked-{i}"))
+                                .when(i == target, |d| {
+                                    d.border_l_2().border_color(rgb(BLUE)).pl_3()
+                                })
+                                .when(b.tag == "pre", |d| {
+                                    let code = b.text.clone();
+                                    d.font_family(MONO).p_3().bg(rgb(PANEL)).child(
+                                        div()
+                                            .id(("copy", i))
+                                            .cursor_pointer()
+                                            .text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child("Copy")
+                                            .on_click(move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    code.clone(),
+                                                ))
+                                            }),
+                                    )
+                                })
+                                .child(link),
+                        )
+                        .into_any_element();
+                }
                 div()
                     .w_full()
                     .pb_4()

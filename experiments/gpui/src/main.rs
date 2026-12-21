@@ -129,7 +129,7 @@ impl Render for Reader {
                 .flex_1()
                 .min_h_0()
                 .when(self.show_outline, |d| d.child(self.outline(cx)))
-                .child(article::article(page, self.find.as_ref()))
+                .child(article::article(page, self.find.as_ref(), cx.weak_entity()))
         } else {
             self.collection_content(cx)
         };

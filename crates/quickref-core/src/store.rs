@@ -306,6 +306,48 @@ impl Library {
         Ok(self.db.query_row("SELECT s.slug,s.name,s.version,s.attribution FROM sources s JOIN symbols i ON i.source_key=s.key WHERE i.id=?1", [id], |r| Ok(Source { id:r.get(0)?,name:r.get(1)?,version:r.get(2)?,attribution:r.get(3)? }))?)
     }
 
+    /// Resolve a qualified reference only in the installation containing `from`.
+    /// Some indexes record `io.Writer`, others `Writer` on the `io` page.
+    pub fn reference(&self, from: &str, name: &str) -> Result<Option<Hit>> {
+        let split = name.rsplit_once('.').or_else(|| name.rsplit_once("::"));
+        let Some((prefix, member)) = split else {
+            return Ok(None);
+        };
+        let mut stmt = self.db.prepare_cached(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,i.page FROM symbols origin
+             JOIN symbols i ON i.source_key=origin.source_key JOIN sources s ON s.key=i.source_key
+             WHERE origin.id=?1 AND i.folded IN (?2,?3) AND i.name IN (?4,?5)
+             ORDER BY i.name=?4 DESC, i.id",
+        )?;
+        let mut rows = stmt.query(params![
+            from.strip_prefix("installed-")
+                .and_then(|id| id.parse::<i64>().ok())
+                .ok_or_else(|| invalid("Invalid installed symbol id"))?,
+            name.to_lowercase(),
+            member.to_lowercase(),
+            name,
+            member
+        ])?;
+        let mut found = None;
+        while let Some(row) = rows.next()? {
+            let candidate = hit(row)?;
+            if candidate.name != name {
+                if found.as_ref().is_some_and(|h: &Hit| h.name == name) {
+                    break;
+                }
+                let path: String = row.get(5)?;
+                if Path::new(&path).file_stem().and_then(|s| s.to_str()) != Some(prefix) {
+                    continue;
+                }
+            }
+            if found.is_some() {
+                return Ok(None);
+            }
+            found = Some(candidate);
+        }
+        Ok(found.filter(|h| h.id != from))
+    }
+
     fn ranked(&self, term: &str, scoped: Option<&str>, version: Option<&str>) -> Result<Vec<Hit>> {
         let mut stmt = self.db.prepare(
             "SELECT i.id,s.name,s.version,i.name,i.kind,symbol_rank(i.folded,?1) AS rank

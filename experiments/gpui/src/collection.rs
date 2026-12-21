@@ -480,14 +480,15 @@ mod tests {
         fs::write(root.join("manifest.json"),r#"{"format_version":1,"id":"atlas","name":"Atlas","version":"2","attribution":"Local example"}"#).unwrap();
         fs::write(
             root.join("symbols.json"),
-            r#"[{"name":"Atlas","kind":"Class","target":"index.html"}]"#,
+            r#"[{"name":"Atlas","kind":"Class","target":"index.html"},{"name":"Writer","kind":"Interface","target":"io.html#Writer"}]"#,
         )
         .unwrap();
         fs::write(
             root.join("pages/index.html"),
-            "<h1>Atlas</h1><p>Offline document</p>",
+            "<h1>Atlas</h1><pre>func Write(w io.Writer)</pre>",
         )
         .unwrap();
+        fs::write(root.join("pages/io.html"), "<h1 id='Writer'>Writer</h1>").unwrap();
         let window = cx
             .update(|cx| {
                 cx.open_window(Default::default(), |w, cx| {
@@ -506,6 +507,27 @@ mod tests {
         view.read_with(&cx, |this, _| {
             assert_eq!(this.session.sources.len(), 3, "{:?}", this.error)
         });
+        view.update(&mut cx, |this, cx| {
+            this.switch(Screen::Reader);
+            this.session.search(false, "Atlas".into()).unwrap();
+            this.session.commit().unwrap();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let b = cx.debug_bounds("linked-1").unwrap();
+        cx.simulate_click(
+            gpui::point(b.left() + gpui::px(155.), b.bottom() - gpui::px(22.)),
+            Default::default(),
+        );
+        cx.run_until_parked();
+        view.update(&mut cx, |this, cx| {
+            assert_eq!(this.session.current.hit.name, "Writer");
+            this.session.back();
+            assert_eq!(this.session.current.hit.name, "Atlas");
+            this.switch(Screen::Installed);
+            cx.notify();
+        });
+        cx.run_until_parked();
         for selector in ["remove-0", "confirm-remove"] {
             let pos = cx.debug_bounds(selector).expect(selector).center();
             cx.simulate_click(pos, Default::default());

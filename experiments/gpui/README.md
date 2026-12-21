@@ -2,13 +2,15 @@
 
 This independent workspace uses `quickref-core` with a separate persistent desktop library in `~/.quickref-gpui` (override with `QUICKREF_GPUI_HOME`). Do not point it at the production app's profile. The Orbit and Survey samples are bundled. Tests use disposable, offline profiles.
 
-First run offers popular DevDocs sets, local import and **Try sample docs**. Nothing is selected by default. Download & install resolves the selected names from DevDocs and installs them sequentially. Library → Discover loads the DevDocs or Dash/Zeal catalog only on request. The startup path and headless tests do not fetch catalogs. Library → Discover → Popular reopens the chooser.
+First run offers popular DevDocs sets, local import and **Try sample docs**. Downloads start only on confirmation, with up to two installs at a time. **Continue to reader** opens scoped search on the first completed set while the rest install. Keep QuickRef running until the queue finishes. Settings → Discover loads both catalogs on entry, with All, DevDocs and Dash/Zeal filters. Refresh requests fresh catalogs. Startup and headless fixtures do not fetch catalogs. Discover → Popular reopens the chooser.
 
-Use ⌘/Ctrl+, for Library, click an installation’s Search button to scope before ranking, or click its source ID to copy it. Import uses the native file/folder chooser. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate history.
+Use ⌘/Ctrl+, for Settings. Installed offers version-specific search and copyable source IDs. Import uses the native file/folder chooser. Appearance persists the colour scheme in the experiment profile. ⌘/Ctrl+Shift+P opens the command palette. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate history.
+
+In global search, type an installed language name such as `go`, check the suggested version and press Tab to scope the next query. Qualified names such as `io.Writer` in signatures and paragraphs link to unambiguous local symbols in the same installation. These are index-based references, not arbitrary HTML links. Find highlighting takes precedence over links.
 
 In Discover, choose **Versions** on a Dash result to request published releases and install a particular one. In Installed, **×** asks for confirmation before removing that version's offline copy. Bundled examples stay installed. Offline tests exercise local import and removal, not live provider downloads.
 
-Use ⌘/Ctrl+F or **Find on page** to search the open document and filter its outline. Enter and Shift+Enter wrap in either direction; Escape dismisses Find. Search is literal and case-insensitive, within individual blocks, with a 10,000-match limit. Navigation reveals the containing block, not an exact line inside a long example. Matching paragraphs use plain styled text while Find is active; complex blocks such as tables are highlighted as a unit.
+Use ⌘/Ctrl+F or **Find on page** to search the open document and filter its outline. Enter and Shift+Enter wrap in either direction; Escape dismisses Find. Search is literal and case-insensitive within blocks, with a 10,000-match limit. Long matching text blocks use measured styled text to reveal the selected line, temporarily simplifying rich formatting. Image-bearing blocks and short tables may still highlight as a unit.
 
 From the repository root use `mise run gpui:setup` once, `mise run gpui` for the desktop, `mise run gpui:test` for formatting and offline tests, or `mise run gpui:render` for the full suite and PNG captures (including the narrow `unified.png` layout). The two test tasks share a build cache. On Linux the render task defaults to Lavapipe if installed; set `VK_DRIVER_FILES` to override the ICD. To reclaim space, run `mise exec -- cargo clean --manifest-path experiments/gpui/Cargo.toml`.
 

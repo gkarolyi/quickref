@@ -5,8 +5,39 @@ use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+pub type References = std::collections::HashMap<usize, Vec<(std::ops::Range<usize>, Hit)>>;
+
+fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> {
+    static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\b[\p{L}_]\w*(?:(?:\.|::)[\p{L}_]\w*)+\b").unwrap()
+    });
+    let mut resolved = std::collections::HashMap::new();
+    let mut links = References::new();
+    for (i, b) in blocks.iter().enumerate().filter(|(_, b)| {
+        matches!(b.tag.as_str(), "pre" | "code" | "p" | "dt") && !b.html.contains("<img")
+    }) {
+        for token in NAME.find_iter(&b.text) {
+            let name = token.as_str();
+            if name.len() > 256 || (resolved.len() >= 4096 && !resolved.contains_key(name)) {
+                continue;
+            }
+            if let std::collections::hash_map::Entry::Vacant(entry) = resolved.entry(name) {
+                entry.insert(db.reference(from, name)?);
+            }
+            if let Some(hit) = &resolved[name] {
+                links
+                    .entry(i)
+                    .or_default()
+                    .push((token.range(), hit.clone()));
+            }
+        }
+    }
+    Ok(links)
+}
+
 pub struct Page {
     pub hit: Hit,
+    pub references: std::rc::Rc<References>,
     pub source: Source,
     pub outline: Vec<Hit>,
     pub blocks: std::rc::Rc<[Block]>,
@@ -31,6 +62,7 @@ fn page(db: &Library, hit: Hit) -> Result<Page> {
         handle
     };
     Ok(Page {
+        references: references(db, &hit.id, &blocks)?.into(),
         source: db.symbol_source(&hit.id)?,
         hit,
         outline: doc.outline,
