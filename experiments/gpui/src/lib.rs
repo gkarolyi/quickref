@@ -1,12 +1,13 @@
 mod document;
 pub use document::Block;
-use quickref_core::{Hit, Library};
-use std::path::Path;
+use quickref_core::{Hit, Library, Source};
+use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub struct Page {
     pub hit: Hit,
+    pub source: Source,
     pub outline: Vec<Hit>,
     pub blocks: Vec<Block>,
     pub target: usize,
@@ -26,6 +27,7 @@ fn page(db: &Library, hit: Hit) -> Result<Page> {
         handle
     };
     Ok(Page {
+        source: db.symbol_source(&hit.id)?,
         hit,
         outline: doc.outline,
         blocks,
@@ -38,54 +40,99 @@ fn page(db: &Library, hit: Hit) -> Result<Page> {
 
 pub struct Picker {
     pub scoped: bool,
+    pub source: Option<Source>,
     pub query: String,
     pub results: Vec<Hit>,
     pub selected: usize,
+    #[cfg(feature = "desktop")]
+    pub scroll: gpui::ScrollHandle,
 }
 
 pub struct Session {
     db: Library,
-    _profile: tempfile::TempDir,
+    _profile: Option<tempfile::TempDir>,
+    pub root: PathBuf,
+    pub sources: Vec<Source>,
     pub current: Page,
     pub picker: Option<Picker>,
     back: Vec<Page>,
+    forward: Vec<Page>,
 }
 
 impl Session {
     pub fn fixtures() -> Result<Self> {
         let profile = tempfile::tempdir()?;
-        let mut db = Library::open(profile.path())?;
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-        db.import(&root.join("orbit.quickref"))?;
-        db.import(&root.join("Survey.docset"))?;
+        let mut session = Self::load(profile.path().to_owned())?;
+        session._profile = Some(profile);
+        Ok(session)
+    }
+
+    pub fn desktop() -> Result<Self> {
+        let root = match std::env::var_os("QUICKREF_GPUI_HOME") {
+            Some(path) => PathBuf::from(path),
+            None => std::env::home_dir()
+                .ok_or("No home directory")?
+                .join(".quickref-gpui"),
+        };
+        Self::load(root)
+    }
+
+    fn load(root: PathBuf) -> Result<Self> {
+        let mut db = Library::open(&root)?;
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let installed = db.sources()?;
+        for (slug, version, file) in [
+            ("orbit", "1.2.0", "orbit.quickref"),
+            ("survey", "2.4", "Survey.docset"),
+        ] {
+            if !installed
+                .iter()
+                .any(|s| s.id == slug && s.version == version)
+            {
+                db.import(&fixtures.join(file))?;
+            }
+        }
         let first = db
-            .search("rotate", Some("orbit"))?
+            .search_version("rotate", "orbit", "1.2.0")?
             .into_iter()
             .next()
             .ok_or("Missing rotate")?;
         let current = page(&db, first)?;
+        let sources = db.sources()?;
         Ok(Self {
             db,
-            _profile: profile,
+            _profile: None,
+            sources,
+            root,
+            forward: vec![],
             current,
             picker: None,
             back: vec![],
         })
     }
 
+    pub fn refresh(&mut self) -> Result<()> {
+        self.sources = self.db.sources()?;
+        Ok(())
+    }
+
     pub fn search(&mut self, scoped: bool, query: String) -> Result<()> {
-        let here = &self.current.hit;
-        let scope = scoped.then(|| here.source.to_lowercase());
-        let mut results = self.db.search(&query, scope.as_deref())?;
-        // The two fixture sources have distinct names and fewer than the core's 40-hit cap.
-        if scoped {
-            results.retain(|h| h.source == here.source && h.version == here.version);
-        }
+        self.search_in(scoped.then(|| self.current.source.clone()), query)
+    }
+
+    pub fn search_in(&mut self, source: Option<Source>, query: String) -> Result<()> {
+        let results = match &source {
+            Some(s) => self.db.search_version(&query, &s.id, &s.version)?,
+            None => self.db.search(&query, None)?,
+        };
         self.picker = Some(Picker {
-            scoped,
+            scoped: source.is_some(),
+            source,
             query,
             results,
             selected: 0,
+            #[cfg(feature = "desktop")]
+            scroll: gpui::ScrollHandle::new(),
         });
         Ok(())
     }
@@ -110,6 +157,10 @@ impl Session {
         if hit.id != self.current.hit.id {
             let next = page(&self.db, hit)?;
             self.back.push(std::mem::replace(&mut self.current, next));
+            self.forward.clear();
+            if self.back.len() > 32 {
+                self.back.remove(0);
+            }
         }
         self.cancel();
         Ok(())
@@ -122,7 +173,18 @@ impl Session {
     pub fn back(&mut self) {
         self.cancel();
         if let Some(prev) = self.back.pop() {
-            self.current = prev;
+            self.forward
+                .push(std::mem::replace(&mut self.current, prev));
+        }
+    }
+    pub fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+
+    pub fn forward(&mut self) {
+        self.cancel();
+        if let Some(next) = self.forward.pop() {
+            self.back.push(std::mem::replace(&mut self.current, next));
         }
     }
 }
@@ -130,6 +192,28 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reopen_and_search_another_installation() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        drop(Session::load(temp.path().into())?);
+        let mut session = Session::load(temp.path().into())?;
+        assert_eq!(session.sources.len(), 2);
+        let survey = session
+            .sources
+            .iter()
+            .find(|s| s.id == "survey")
+            .unwrap()
+            .clone();
+        session.search_in(Some(survey), "rotate".into())?;
+        session.commit()?;
+        assert_eq!(session.current.source.id, "survey");
+        session.back();
+        assert_eq!(session.current.source.id, "orbit");
+        session.forward();
+        assert_eq!(session.current.source.id, "survey");
+        Ok(())
+    }
+
     #[test]
     fn every_fixture_target_opens() -> Result<()> {
         let s = Session::fixtures()?;

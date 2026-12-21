@@ -1,6 +1,8 @@
 # QuickRef GPUI spike
 
-This is an independent Cargo workspace, not a replacement for the desktop app. It imports the bundled Orbit pack and Survey Dash docset into a fresh temporary `quickref-core` library. No user database or network access is needed after dependency setup.
+This independent workspace uses `quickref-core` with a separate persistent desktop library in `~/.quickref-gpui` (override with `QUICKREF_GPUI_HOME`). Do not point it at the production app's profile. The Orbit and Survey samples are bundled. Tests use disposable, offline profiles.
+
+Use ⌘/Ctrl+, for Library, click an installation’s Search button to scope before ranking, or click its source ID to copy it. Import uses the native file/folder chooser. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate history.
 
 From the repository root use `mise run gpui:setup` once, `mise run gpui` for the desktop, `mise run gpui:test` for formatting and offline tests, or `mise run gpui:render` for the full suite and PNG captures (including the narrow `unified.png` layout). The two test tasks share a build cache. On Linux the render task defaults to Lavapipe if installed; set `VK_DRIVER_FILES` to override the ICD. To reclaim space, run `mise exec -- cargo clean --manifest-path experiments/gpui/Cargo.toml`.
 
@@ -39,7 +41,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_ic
 
 Install the build prerequisites before compiling. On other Linux distributions adjust the Lavapipe ICD filename. On macOS try the same `mise exec` command without the Linux environment settings (Metal; not verified here).
 
-The capture test writes `reader.png`, `picker.png`, `anchor.png` and `back.png` under the repository's `artifacts/gpui/`. It checks that opening the picker and following an anchor produce distinct frames, and that Back restores the first frame pixel for pixel within that run. This does not compare against a reference design.
+The capture test writes `reader.png`, `picker.png`, `anchor.png`, `back.png`, `library.png`, `returned.png` and `unified.png` under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow unified layout reserves room for native controls; it cannot verify AppKit.
 
 ## Evidence and limits
 

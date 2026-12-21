@@ -5,6 +5,8 @@ use gpui::{
 use quickref_gpui::{Result, Session};
 
 mod article;
+mod collection;
+use collection::{Collection, Screen};
 mod chrome;
 mod theme;
 use gpui_base::input::{self, InputEvent, InputState};
@@ -12,6 +14,8 @@ use theme::*;
 
 struct Reader {
     unified_titlebar: bool,
+    library: Collection,
+    show_outline: bool,
     input: gpui::Entity<InputState>,
     editing: bool,
     focus: FocusHandle,
@@ -22,6 +26,20 @@ struct Reader {
 impl Reader {
     fn key(&mut self, event: &KeyDownEvent) -> Result<()> {
         let key = &event.keystroke;
+        if (key.modifiers.control || key.modifiers.platform) && key.key == "," {
+            self.switch(if self.library.screen == Screen::Reader {
+                Screen::Installed
+            } else {
+                Screen::Reader
+            });
+            return Ok(());
+        }
+        if self.library.screen != Screen::Reader {
+            if key.key == "escape" {
+                self.switch(Screen::Reader);
+            }
+            return Ok(());
+        }
         let s = &mut self.session;
         if key.modifiers.platform || key.modifiers.control {
             match key.key.as_str() {
@@ -35,6 +53,8 @@ impl Reader {
                     );
                 }
                 "[" => s.back(),
+                "]" => s.forward(),
+                "b" => self.show_outline = !self.show_outline,
                 _ => (),
             }
         } else if let Some(p) = &mut s.picker {
@@ -69,8 +89,16 @@ impl Render for Reader {
         }
         let page = &self.session.current;
         let toolbar = self.toolbar(cx);
-        let outline = self.outline(cx);
-        let article = article::article(page);
+        let content = if self.library.screen == Screen::Reader {
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .when(self.show_outline, |d| d.child(self.outline(cx)))
+                .child(article::article(page))
+        } else {
+            self.collection_content(cx)
+        };
         div()
             .relative()
             .size_full()
@@ -84,6 +112,7 @@ impl Render for Reader {
                     cx.stop_propagation();
                     if let Some(p) = this.session.picker.as_mut() {
                         p.selected = (p.selected + 1).min(p.results.len().saturating_sub(1));
+                        p.scroll.scroll_to_item(p.selected);
                     }
                     cx.notify();
                 }))
@@ -91,6 +120,7 @@ impl Render for Reader {
                     cx.stop_propagation();
                     if let Some(p) = this.session.picker.as_mut() {
                         p.selected = p.selected.saturating_sub(1);
+                        p.scroll.scroll_to_item(p.selected);
                     }
                     cx.notify();
                 }))
@@ -105,14 +135,7 @@ impl Render for Reader {
                 cx.notify();
             }))
             .child(toolbar)
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(outline)
-                    .child(article),
-            )
+            .child(content)
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_color(rgb(ERROR)).child(e))
             })
@@ -139,7 +162,7 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
                 let result = match event {
                     InputEvent::Change => this
                         .session
-                        .search(p.scoped, input.read(cx).value().to_string()),
+                        .search_in(p.source.clone(), input.read(cx).value().to_string()),
                     InputEvent::PressEnter { .. } => this.session.commit(),
                     _ => return,
                 };
@@ -149,6 +172,8 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
         )
         .detach();
         Reader {
+            library: Collection::new(&session, window, cx),
+            show_outline: true,
             input,
             editing: false,
             unified_titlebar: cfg!(target_os = "macos"),
@@ -160,7 +185,7 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
 }
 
 fn main() -> Result<()> {
-    let session = Session::fixtures()?;
+    let session = Session::desktop()?;
     gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1140.), px(724.)), cx);
         cx.open_window(
@@ -241,7 +266,23 @@ mod tests {
             "Picker moved or repainted the lower document"
         );
         assert!(reader != picker && reader != anchor && picker != anchor);
-        assert!(reader == back, "Back should restore the original frame");
+        // Forward becomes available on Back; everything under the toolbar must match.
+        let body = (reader.height() as f32 * chrome::BAR_HEIGHT / 724.).ceil() as usize;
+        assert!(
+            reader
+                .rows()
+                .zip(back.rows())
+                .skip(body)
+                .all(|(a, b)| a.eq(b)),
+            "Back should restore the document and sidebar"
+        );
+        let installed = capture("library", "ctrl-,");
+        assert!(installed != back);
+        let restored = capture("returned", "escape");
+        assert!(
+            restored == back,
+            "Closing Library must restore the entire frame"
+        );
 
         // Exercise the macOS content inset without drawing fake native controls.
         let mut session = Session::fixtures().unwrap();
@@ -318,6 +359,16 @@ mod tests {
         view.read_with(&cx, |r, _| {
             assert_eq!(r.session.current.hit.name, "rotateAxis")
         });
+        click(&mut cx, "library");
+        click(&mut cx, "search-install-1");
+        cx.simulate_input("rotate");
+        view.read_with(&cx, |r, _| {
+            let p = r.session.picker.as_ref().unwrap();
+            assert_eq!(p.source.as_ref().unwrap().id, "survey");
+            assert_eq!(p.results.len(), 1);
+            assert_eq!(p.results[0].version, "2.4");
+        });
+        cx.simulate_keystrokes("escape");
         click(&mut cx, "search");
         view.read_with(&cx, |r, _| {
             assert!(!r.session.picker.as_ref().unwrap().scoped)

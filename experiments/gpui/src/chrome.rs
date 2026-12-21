@@ -42,7 +42,7 @@ impl Reader {
 
     // Equal gutters keep search and the overlay centered on the whole window.
     fn search_gutter(&self) -> Pixels {
-        px(self.back_left() + 68.)
+        px(self.back_left() + 104.)
     }
 
     fn scope(&mut self, scoped: bool, cx: &mut Context<Self>) {
@@ -62,7 +62,7 @@ impl Reader {
 
     pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> Div {
         let picker = self.session.picker.as_ref();
-        let hit = &self.session.current.hit;
+        let reading = self.library.screen == super::Screen::Reader;
         div()
             .flex()
             .items_center()
@@ -83,91 +83,144 @@ impl Reader {
                     }
                 })
             })
+            .when(reading, |bar| {
+                bar.child(
+                    div()
+                        .absolute()
+                        .left(px(self.back_left()))
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .children(
+                            [("outline-toggle", "◫"), ("back", "‹"), ("forward", "›")]
+                                .into_iter()
+                                .map(|(id, label)| {
+                                    let enabled = match id {
+                                        "back" => self.session.can_go_back(),
+                                        "forward" => self.session.can_go_forward(),
+                                        _ => true,
+                                    };
+                                    div()
+                                        .id(id)
+                                        .debug_selector(|| id.into())
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(px(28.))
+                                        .rounded_md()
+                                        .text_xl()
+                                        .text_color(rgb(if enabled { TEXT } else { MUTED }))
+                                        .child(label)
+                                        .when(enabled, |d| {
+                                            d.cursor_pointer()
+                                                .hover(|d| d.bg(rgb(ACTIVE)))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    match id {
+                                                        "back" => this.session.back(),
+                                                        "forward" => this.session.forward(),
+                                                        _ => this.show_outline = !this.show_outline,
+                                                    }
+                                                    cx.notify();
+                                                }))
+                                        })
+                                }),
+                        ),
+                )
+            })
             .child(
                 div()
                     .absolute()
-                    .left(px(self.back_left()))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .id("back")
-                    .debug_selector(|| "back".into())
-                    .text_sm()
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .text_color(rgb(RULE))
-                    .when(self.session.can_go_back(), |d| {
-                        d.cursor_pointer()
-                            .text_color(rgb(TEXT))
-                            .hover(|d| d.bg(rgb(ACTIVE)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.session.back();
-                                cx.notify();
-                            }))
-                    })
-                    .child("‹ Back"),
-            )
-            .child(
-                field_width()
-                    .id("search")
-                    .debug_selector(|| "search".into())
+                    .right(px(16.))
+                    .id("library")
+                    .debug_selector(|| "library".into())
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if this.session.picker.is_none() {
-                            this.scope(false, cx);
-                        }
-                    }))
-                    .flex()
-                    .items_center()
-                    .px_2()
-                    .gap_2()
-                    .h(px(34.))
                     .rounded_md()
-                    .bg(rgb(BG))
-                    .border_1()
-                    .border_color(rgb(if picker.is_some() { BLUE } else { RULE }))
-                    .child(div().text_color(rgb(MUTED)).child("⌕"))
-                    .when_some(picker, |d, p| {
-                        d.child(
+                    .px_2()
+                    .py_1()
+                    .text_sm()
+                    .text_color(rgb(BLUE))
+                    .hover(|d| d.bg(rgb(ACTIVE)))
+                    .child(if reading { "Library" } else { "← Reader" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.switch(if reading {
+                            super::Screen::Installed
+                        } else {
+                            super::Screen::Reader
+                        });
+                        cx.notify();
+                    })),
+            )
+            .when(!reading, |d| {
+                d.child(div().font_weight(FontWeight::SEMIBOLD).child("QuickRef"))
+            })
+            .when(reading, |bar| {
+                bar.child(
+                    field_width()
+                        .id("search")
+                        .debug_selector(|| "search".into())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.session.picker.is_none() {
+                                this.scope(false, cx);
+                            }
+                        }))
+                        .flex()
+                        .items_center()
+                        .px_2()
+                        .gap_2()
+                        .h(px(34.))
+                        .rounded_md()
+                        .bg(rgb(BG))
+                        .border_1()
+                        .border_color(rgb(if picker.is_some() { BLUE } else { RULE }))
+                        .child(div().text_color(rgb(MUTED)).child("⌕"))
+                        .when_some(picker, |d, p| {
+                            d.child(
+                                div()
+                                    .px_2()
+                                    .rounded_sm()
+                                    .bg(rgb(ACTIVE))
+                                    .text_color(rgb(CYAN))
+                                    .text_xs()
+                                    .max_w(relative(0.55))
+                                    .truncate()
+                                    .child(if let Some(source) = &p.source {
+                                        format!("{} {}", source.name, source.version)
+                                    } else {
+                                        "All docs".into()
+                                    }),
+                            )
+                        })
+                        .child(
                             div()
-                                .px_2()
-                                .rounded_sm()
-                                .bg(rgb(ACTIVE))
-                                .text_color(rgb(CYAN))
-                                .text_xs()
-                                .child(if p.scoped {
-                                    format!("{} {}", hit.source, hit.version)
-                                } else {
-                                    "All docs".into()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_sm()
+                                .when(picker.is_none(), |d| {
+                                    d.truncate()
+                                        .text_color(rgb(MUTED))
+                                        .child("Search all documentation")
+                                })
+                                .when(picker.is_some(), |d| {
+                                    d.child(gpui_base::input::Input::new(&self.input))
                                 }),
                         )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_sm()
-                            .when(picker.is_none(), |d| {
-                                d.truncate()
-                                    .text_color(rgb(MUTED))
-                                    .child("Search all documentation")
-                            })
-                            .when(picker.is_some(), |d| {
-                                d.child(gpui_base::input::Input::new(&self.input))
-                            }),
-                    )
-                    .when(picker.is_none(), |d| d.child(keycap(SEARCH_KEY)))
-                    .when(picker.is_some(), |d| {
-                        d.child(keycap("Esc").id("cancel").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.session.cancel();
-                                cx.notify();
-                            },
-                        )))
-                    }),
-            )
+                        .when(picker.is_none(), |d| d.child(keycap(SEARCH_KEY)))
+                        .when(picker.is_some(), |d| {
+                            d.child(keycap("Esc").id("cancel").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.session.cancel();
+                                    cx.notify();
+                                },
+                            )))
+                        }),
+                )
+            })
     }
 
     pub(super) fn outline(&self, cx: &mut Context<Self>) -> Div {
@@ -283,38 +336,48 @@ impl Reader {
                     .when(p.results.is_empty(), |d| {
                         d.child(div().p_3().text_sm().child("No matching symbols"))
                     })
-                    .children(p.results.iter().enumerate().map(|(i, h)| {
-                        let hit = h.clone();
-                        let active = i == p.selected;
+                    .child(
                         div()
-                            .id(("result", i))
-                            .debug_selector(|| format!("result-{i}"))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px_2()
-                            .h(px(32.))
-                            .rounded_sm()
-                            .border_l_2()
-                            .border_color(rgb(if active { BLUE } else { PANEL }))
-                            .when(active, |d| d.bg(rgb(ACTIVE)))
-                            .when(!active, |d| d.hover(|d| d.bg(rgb(RULE))))
-                            .child(symbol(h))
-                            .when(!p.scoped, |d| {
-                                d.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(MUTED))
-                                        .child(format!("{} {}", h.source, h.version)),
-                                )
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.error =
-                                    this.session.open(hit.clone()).err().map(|e| e.to_string());
-                                cx.notify();
-                            }))
-                    }))
+                            .id("candidates")
+                            .max_h(px(256.))
+                            .overflow_y_scroll()
+                            .track_scroll(&p.scroll)
+                            .children(p.results.iter().enumerate().map(|(i, h)| {
+                                let hit = h.clone();
+                                let active = i == p.selected;
+                                div()
+                                    .id(("result", i))
+                                    .debug_selector(|| format!("result-{i}"))
+                                    .cursor_pointer()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .px_2()
+                                    .h(px(32.))
+                                    .rounded_sm()
+                                    .border_l_2()
+                                    .border_color(rgb(if active { BLUE } else { PANEL }))
+                                    .when(active, |d| d.bg(rgb(ACTIVE)))
+                                    .when(!active, |d| d.hover(|d| d.bg(rgb(RULE))))
+                                    .child(symbol(h))
+                                    .when(!p.scoped, |d| {
+                                        d.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(MUTED))
+                                                .child(format!("{} {}", h.source, h.version)),
+                                        )
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.error = this
+                                            .session
+                                            .open(hit.clone())
+                                            .err()
+                                            .map(|e| e.to_string());
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
                     .child(
                         div()
                             .mt_1()

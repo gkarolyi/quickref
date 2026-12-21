@@ -250,11 +250,36 @@ impl Library {
         // takes precedence over a matching display name in the source selector.
         let exact = scope.filter(|value| slugs.contains(value));
         let scoped = scope.map(|_| exact.map(str::to_owned).unwrap_or_else(|| slugs.join(",")));
-        let mut stmt = self.db.prepare("SELECT i.id,s.name,s.version,i.name,i.kind,symbol_rank(i.folded,?1) AS rank
+        self.ranked(term, scoped.as_deref(), None)
+    }
+
+    /// Search one exact installation before ranking and limiting. A colon here
+    /// belongs to the symbol, not a directive to switch installations.
+    pub fn search_version(&self, query: &str, slug: &str, version: &str) -> Result<Vec<Hit>> {
+        if query.len() > 4096 || slug.contains(',') {
+            return Ok(vec![]);
+        }
+        self.ranked(&query.trim().to_lowercase(), Some(slug), Some(version))
+    }
+
+    /// Resolve by symbol ID rather than a possibly ambiguous display name.
+    pub fn symbol_source(&self, symbol: &str) -> Result<Source> {
+        let id = symbol
+            .strip_prefix("installed-")
+            .and_then(|v| v.parse::<i64>().ok())
+            .ok_or_else(|| invalid("Invalid installed symbol id"))?;
+        Ok(self.db.query_row("SELECT s.slug,s.name,s.version,s.attribution FROM sources s JOIN symbols i ON i.source_key=s.key WHERE i.id=?1", [id], |r| Ok(Source { id:r.get(0)?,name:r.get(1)?,version:r.get(2)?,attribution:r.get(3)? }))?)
+    }
+
+    fn ranked(&self, term: &str, scoped: Option<&str>, version: Option<&str>) -> Result<Vec<Hit>> {
+        let mut stmt = self.db.prepare(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,symbol_rank(i.folded,?1) AS rank
             FROM symbols i JOIN sources s ON s.key=i.source_key
-            WHERE (?2 IS NULL OR instr(',' || ?2 || ',', ',' || s.slug || ',') > 0) AND rank IS NOT NULL
-            ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT 40")?;
-        let rows = stmt.query_map(params![term, scoped], hit)?;
+            WHERE (?2 IS NULL OR instr(',' || ?2 || ',', ',' || s.slug || ',') > 0)
+              AND (?3 IS NULL OR s.version=?3) AND rank IS NOT NULL
+            ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT 40",
+        )?;
+        let rows = stmt.query_map(params![term, scoped, version], hit)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
