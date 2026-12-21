@@ -5,18 +5,20 @@ use quickref_gpui::Page;
 use regex::Regex;
 use std::ops::Range;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Find {
     pub page: String,
     pub pattern: Option<Regex>,
-    hits: Vec<(usize, Range<usize>)>,
+    hits: std::rc::Rc<[(usize, Range<usize>)]>,
+    pub pending: std::rc::Rc<std::cell::Cell<Option<(usize, usize)>>>,
     pub selected: usize,
 }
 
 impl Find {
     fn update(&mut self, query: &str, page: &Page) {
         self.selected = 0;
-        self.hits.clear();
+        self.hits = Default::default();
+        self.pending.set(None);
         self.pattern = None;
         if query.is_empty() || query.len() > 4096 {
             return;
@@ -38,8 +40,12 @@ impl Find {
         self.reveal(page);
     }
     fn reveal(&self, page: &Page) {
-        if let Some((block, _)) = self.hits.get(self.selected) {
-            page.scroll.scroll_to_item(*block);
+        if let Some((block, range)) = self.hits.get(self.selected) {
+            self.pending.set(Some((*block, range.start)));
+            page.scroll.scroll_to(ListOffset {
+                item_ix: *block,
+                offset_in_item: px(0.),
+            });
         }
     }
     pub fn advance(&mut self, reverse: bool, page: &Page) {

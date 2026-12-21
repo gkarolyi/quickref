@@ -405,6 +405,48 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn large_page(cx: &mut TestAppContext) {
+        let mut session = Session::fixtures().unwrap();
+        let page = &mut session.current;
+        page.outline.resize(2000, page.hit.clone());
+        let text = format!(
+            "needle\n{}needle\n{}",
+            "more lines\n".repeat(100),
+            "after\n".repeat(100)
+        );
+        page.blocks = vec![quickref_gpui::Block {
+            tag: "pre".into(),
+            html: format!("<pre>{text}</pre>"),
+            text,
+        }]
+        .into();
+        page.scroll.reset(2);
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), move |w, cx| open_reader(session, w, cx))
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+        cx.run_until_parked();
+        let pos = cx.debug_bounds("outline-1").unwrap().center();
+        assert!(cx.debug_bounds("outline-1000").is_none());
+        cx.simulate_event(gpui::ScrollEvent {
+            position: pos,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-640.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("outline-22").is_some());
+        cx.simulate_keystrokes("ctrl-f n e e d l e enter");
+        cx.run_until_parked();
+        view.read_with(&cx, |r, _| {
+            assert!(r.session.current.scroll.logical_scroll_top().offset_in_item > px(1000.))
+        });
+    }
+
+    #[gpui::test]
     async fn click_navigation(cx: &mut TestAppContext) {
         let window = cx
             .update(|cx| {

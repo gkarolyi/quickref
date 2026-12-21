@@ -36,6 +36,11 @@ fn highlights(code: &str) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
 }
 
 pub fn article(page: &Page, find: Option<&super::find::Find>) -> impl IntoElement {
+    let blocks = page.blocks.clone();
+    let target = page.target;
+    let attribution = page.attribution.clone();
+    let find = find.cloned();
+    let scroll = page.scroll.clone();
     let style = TextViewStyle::default()
         .with_dark(true)
         .with_foreground(rgb(TEXT).into())
@@ -73,29 +78,34 @@ pub fn article(page: &Page, find: Option<&super::find::Find>) -> impl IntoElemen
                 )),
         )
         .child(
-            div()
-                .id(SharedString::from(page.hit.id.clone()))
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&page.scroll)
-                .children(page.blocks.iter().enumerate().map(|(i, b)| {
-                    div()
-                        .w_full()
-                        .pb_4()
-                        .child(render_block(i, b, i == page.target, &style, find))
-                }))
-                .child(
-                    div()
-                        .mt_4()
+            list(scroll.clone(), move |i, _, _| {
+                let Some(b) = blocks.get(i) else {
+                    return div()
+                        .h(px(340.))
                         .pt_3()
                         .border_t_1()
                         .border_color(rgb(RULE))
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child(page.attribution.clone()),
-                )
-                .child(div().h(px(300.))),
+                        .child(attribution.clone())
+                        .into_any_element();
+                };
+                div()
+                    .w_full()
+                    .pb_4()
+                    .child(render_block(
+                        i,
+                        b,
+                        i == target,
+                        &style,
+                        find.as_ref(),
+                        &scroll,
+                    ))
+                    .into_any_element()
+            })
+            .flex_1()
+            .min_h_0()
+            .w_full(),
         )
 }
 
@@ -105,6 +115,7 @@ fn render_block(
     active: bool,
     style: &TextViewStyle,
     find: Option<&super::find::Find>,
+    scroll: &ListState,
 ) -> Div {
     let marks = find.map(|f| f.marks(i)).unwrap_or_default();
     let marked = !marks.is_empty();
@@ -113,6 +124,50 @@ fn render_block(
     let block = div()
         .w_full()
         .when(active, |d| d.border_l_2().border_color(rgb(BLUE)).pl_3());
+    // TextView has no HTML range reveal API. Measure the same styled text we
+    // paint, including soft wraps, then adjust the list once after layout.
+    if marked && (b.text.lines().count() > 6 || b.text.len() > 400) && !b.html.contains("<img") {
+        let content = text();
+        let layout = content.layout().clone();
+        let pending = find.unwrap().pending.clone();
+        let scroll = scroll.clone();
+        let mut block = block;
+        if b.tag == "pre" {
+            let source = b.text.clone();
+            block = block.font_family(MONO).bg(rgb(PANEL)).p_3().child(
+                div()
+                    .id(("copy", i))
+                    .cursor_pointer()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child("Copy")
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(source.clone()))
+                    }),
+            );
+        }
+        return block
+            .child(content)
+            .on_children_prepainted(move |_, window, cx| {
+                if let Some((row, index)) = pending.get()
+                    && row == i
+                    && let Some(pos) = layout.position_for_index(index)
+                {
+                    pending.set(None);
+                    let offset = (pos.y - layout.bounds().origin.y - px(64.)).max(px(0.));
+                    if offset > px(0.) {
+                        let scroll = scroll.clone();
+                        window.defer(cx, move |w, _| {
+                            scroll.scroll_to(ListOffset {
+                                item_ix: i,
+                                offset_in_item: offset,
+                            });
+                            w.refresh();
+                        });
+                    }
+                }
+            });
+    }
     match b.tag.as_str() {
         "h1" | "h2" => block
             .font_family(MONO)

@@ -226,6 +226,18 @@ impl Reader {
 
     pub(super) fn outline(&self, cx: &mut Context<Self>) -> Div {
         let page = &self.session.current;
+        let rows: Vec<_> = page
+            .outline
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| {
+                self.find
+                    .as_ref()
+                    .and_then(|f| f.pattern.as_ref())
+                    .is_none_or(|p| p.is_match(&h.name))
+            })
+            .map(|(i, _)| i)
+            .collect();
         div()
             .flex()
             .flex_col()
@@ -272,41 +284,47 @@ impl Reader {
                     .text_color(rgb(MUTED))
                     .child("ON THIS PAGE"),
             )
-            .children(
-                page.outline
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, h)| {
-                        self.find
-                            .as_ref()
-                            .and_then(|f| f.pattern.as_ref())
-                            .is_none_or(|p| p.is_match(&h.name))
-                    })
-                    .map(|(i, h)| {
-                        let hit = h.clone();
-                        let active = hit.id == page.hit.id;
-                        div()
-                            .id(("outline", i))
-                            .debug_selector(|| format!("outline-{i}"))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .pl_2()
-                            .h(px(32.))
-                            .rounded_sm()
-                            .border_l_2()
-                            .border_color(rgb(if active { BLUE } else { SIDEBAR }))
-                            .when(active, |d| d.bg(rgb(ACTIVE)))
-                            .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
-                            .child(symbol(h))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.error =
-                                    this.session.open(hit.clone()).err().map(|e| e.to_string());
-                                cx.notify();
-                            }))
+            .child(
+                uniform_list(
+                    "outline-list",
+                    rows.len(),
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let page = &this.session.current;
+                        rows[range]
+                            .iter()
+                            .map(|&i| {
+                                let h = &page.outline[i];
+                                let hit = h.clone();
+                                let active = hit.id == page.hit.id;
+                                div()
+                                    .id(("outline", i))
+                                    .debug_selector(|| format!("outline-{i}"))
+                                    .cursor_pointer()
+                                    .flex()
+                                    .items_center()
+                                    .pl_2()
+                                    .h(px(32.))
+                                    .rounded_sm()
+                                    .border_l_2()
+                                    .border_color(rgb(if active { BLUE } else { SIDEBAR }))
+                                    .when(active, |d| d.bg(rgb(ACTIVE)))
+                                    .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
+                                    .child(symbol(h))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.error = this
+                                            .session
+                                            .open(hit.clone())
+                                            .err()
+                                            .map(|e| e.to_string());
+                                        cx.notify();
+                                    }))
+                            })
+                            .collect::<Vec<_>>()
                     }),
+                )
+                .flex_1()
+                .min_h_0(),
             )
-            .child(div().flex_1())
             .child(
                 div()
                     .id("find-page")

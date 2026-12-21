@@ -9,10 +9,10 @@ pub struct Page {
     pub hit: Hit,
     pub source: Source,
     pub outline: Vec<Hit>,
-    pub blocks: Vec<Block>,
+    pub blocks: std::rc::Rc<[Block]>,
     pub target: usize,
     #[cfg(feature = "desktop")]
-    pub scroll: gpui::ScrollHandle,
+    pub scroll: gpui::ListState,
     pub attribution: String,
 }
 
@@ -22,15 +22,19 @@ fn page(db: &Library, hit: Hit) -> Result<Page> {
     let (blocks, target) = document::decode(&doc.url)?;
     #[cfg(feature = "desktop")]
     let scroll = {
-        let handle = gpui::ScrollHandle::new();
-        handle.scroll_to_top_of_item(target);
+        let handle =
+            gpui::ListState::new(blocks.len() + 1, gpui::ListAlignment::Top, gpui::px(260.));
+        handle.scroll_to(gpui::ListOffset {
+            item_ix: target,
+            offset_in_item: gpui::px(0.),
+        });
         handle
     };
     Ok(Page {
         source: db.symbol_source(&hit.id)?,
         hit,
         outline: doc.outline,
-        blocks,
+        blocks: blocks.into(),
         target,
         #[cfg(feature = "desktop")]
         scroll,
