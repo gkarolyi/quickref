@@ -2,6 +2,8 @@
 
 This independent workspace uses `quickref-core` with a separate persistent desktop library in `~/.quickref-gpui` (override with `QUICKREF_GPUI_HOME`). Do not point it at the production app's profile. The Orbit and Survey samples are bundled. Tests use disposable, offline profiles.
 
+First run offers popular DevDocs sets, local import and **Try sample docs**. Nothing is selected by default. Download & install resolves the selected names from DevDocs and installs them sequentially. Library → Discover loads the DevDocs or Dash/Zeal catalog only on request. The startup path and headless tests do not fetch catalogs. Library → Discover → Popular reopens the chooser.
+
 Use ⌘/Ctrl+, for Library, click an installation’s Search button to scope before ranking, or click its source ID to copy it. Import uses the native file/folder chooser. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate history.
 
 From the repository root use `mise run gpui:setup` once, `mise run gpui` for the desktop, `mise run gpui:test` for formatting and offline tests, or `mise run gpui:render` for the full suite and PNG captures (including the narrow `unified.png` layout). The two test tasks share a build cache. On Linux the render task defaults to Lavapipe if installed; set `VK_DRIVER_FILES` to override the ICD. To reclaim space, run `mise exec -- cargo clean --manifest-path experiments/gpui/Cargo.toml`.
@@ -41,7 +43,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_ic
 
 Install the build prerequisites before compiling. On other Linux distributions adjust the Lavapipe ICD filename. On macOS try the same `mise exec` command without the Linux environment settings (Metal; not verified here).
 
-The capture test writes `reader.png`, `picker.png`, `anchor.png`, `back.png`, `library.png`, `returned.png` and `unified.png` under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow unified layout reserves room for native controls; it cannot verify AppKit.
+The capture test writes `reader.png`, `picker.png`, `anchor.png`, `back.png`, `library.png`, `returned.png`, `onboarding.png`, `onboarding-selected.png`, `discover.png`, `import.png` and `unified.png` under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow unified layout reserves room for native controls; it cannot verify AppKit.
 
 ## Evidence and limits
 

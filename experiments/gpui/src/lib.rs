@@ -52,6 +52,7 @@ pub struct Session {
     db: Library,
     _profile: Option<tempfile::TempDir>,
     pub root: PathBuf,
+    pub welcome: bool,
     pub sources: Vec<Source>,
     pub current: Page,
     pub picker: Option<Picker>,
@@ -74,7 +75,15 @@ impl Session {
                 .ok_or("No home directory")?
                 .join(".quickref-gpui"),
         };
-        Self::load(root)
+        let mut session = Self::load(root)?;
+        session.welcome = !session.root.join("onboarded").is_file();
+        Ok(session)
+    }
+
+    pub fn finish_welcome(&mut self) -> Result<()> {
+        std::fs::write(self.root.join("onboarded"), b"1")?;
+        self.welcome = false;
+        Ok(())
     }
 
     fn load(root: PathBuf) -> Result<Self> {
@@ -104,6 +113,7 @@ impl Session {
             _profile: None,
             sources,
             root,
+            welcome: false,
             forward: vec![],
             current,
             picker: None,

@@ -4,22 +4,28 @@ use gpui_base::input::{Input, InputEvent, InputState};
 use quickref_core::{Library, Source};
 use std::path::PathBuf;
 
+mod discover;
+use discover::Discovery;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Reader,
     Installed,
+    Welcome,
+    Discover,
     Import,
 }
 
 pub struct Collection {
     pub screen: Screen,
+    pub reset_focus: bool,
     filter: Entity<InputState>,
+    discovery: Discovery,
     status: String,
     busy: bool,
 }
 
 impl Collection {
-    pub fn new(_: &Session, window: &mut Window, cx: &mut Context<Reader>) -> Self {
+    pub fn new(session: &Session, window: &mut Window, cx: &mut Context<Reader>) -> Self {
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter installed documentation"));
         cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
@@ -29,8 +35,14 @@ impl Collection {
         })
         .detach();
         Self {
-            screen: Screen::Reader,
+            screen: if session.welcome {
+                Screen::Welcome
+            } else {
+                Screen::Reader
+            },
+            discovery: Discovery::new(window, cx),
             filter,
+            reset_focus: false,
             status: String::new(),
             busy: false,
         }
@@ -75,12 +87,22 @@ fn button(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<D
 impl Reader {
     pub(super) fn switch(&mut self, screen: Screen) {
         self.session.cancel();
+        if screen == Screen::Reader && self.session.welcome {
+            if let Err(e) = self.session.finish_welcome() {
+                self.error = Some(e.to_string());
+                return;
+            }
+        }
         self.library.screen = screen;
+        self.library.reset_focus = true;
         self.error = None;
     }
 
     pub(super) fn collection_content(&self, cx: &mut Context<Self>) -> Div {
         let screen = self.library.screen;
+        if screen == Screen::Welcome {
+            return self.welcome(cx);
+        }
         let sidebar = div()
             .flex()
             .flex_col()
@@ -102,6 +124,7 @@ impl Reader {
             .children(
                 [
                     ("installed", "Installed", Screen::Installed),
+                    ("discover", "Discover", Screen::Discover),
                     ("import", "Import…", Screen::Import),
                 ]
                 .into_iter()
@@ -148,6 +171,14 @@ impl Reader {
                         cx.notify();
                     })),
             );
+        if screen == Screen::Discover {
+            return div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(sidebar)
+                .child(self.discover(cx));
+        }
         let body = div().flex().flex_col().flex_1().min_w_0().p_8().gap_3()
             .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(if screen==Screen::Import {"Import documentation"} else {"Installed"}))
             .when(screen==Screen::Installed,|d| {
@@ -157,7 +188,7 @@ impl Reader {
                     .child(div().mt_2().bg(rgb(SIDEBAR)).border_1().border_color(rgb(RULE)).rounded_md().p_2().child(Input::new(&self.library.filter)))
                     .child(div().mt_4().flex().gap_3().items_center().child(label("DOCSET").flex_1()).child(label("VERSION").w(px(84.))).child(label("SOURCE ID").w(px(106.))).child(div().w(px(82.))))
                     .child(div().id("installed-rows").flex_1().min_h_0().overflow_y_scroll().when(rows.is_empty(),|d|d.child(label("No installed documentation matches.").mt_4())).children(rows.into_iter().enumerate().map(|(i,s)|self.installed_row(i,s,cx))))
-                    .child(div().flex().justify_end().child(button("add-docs","+ Import documentation").on_click(cx.listener(|this,_,_,cx| {this.switch(Screen::Import);cx.notify();}))))
+                    .child(div().flex().justify_end().child(button("add-docs","+ Add documentation").on_click(cx.listener(|this,_,_,cx| {this.switch(Screen::Discover);cx.notify();}))))
             })
             .when(screen==Screen::Import,|d|d.child(div().text_sm().text_color(rgb(MUTED)).child("Choose a local Dash .docset, QuickRef pack or supported archive. Imported copies remain available offline."))
                 .child(div().mt_4().flex().gap_3().child(button("choose-folder","Choose folder…").on_click(cx.listener(|this,_,_,cx|this.choose_path(true,cx)))).child(button("choose-file","Choose file…").on_click(cx.listener(|this,_,_,cx|this.choose_path(false,cx))))))

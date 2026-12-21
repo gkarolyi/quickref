@@ -4784,6 +4784,7 @@ name = "quickref-gpui"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
+ "futures",
  "gpui",
  "gpui-base",
  "gpui_platform",

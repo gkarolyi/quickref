@@ -75,6 +75,10 @@ impl Reader {
 impl Render for Reader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editing = self.session.picker.is_some();
+        if self.library.reset_focus {
+            self.library.reset_focus = false;
+            window.focus(&self.focus, cx);
+        }
         if self.editing != editing {
             self.editing = editing;
             if editing {
@@ -148,6 +152,12 @@ impl Render for Reader {
 fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Entity<Reader> {
     if !cx.has_global::<gpui_base::Theme>() {
         gpui_base::init(cx);
+        let theme = gpui_base::Theme::global_mut(cx);
+        theme.appearance = gpui_base::ThemeAppearance::Dark;
+        theme.tokens.colors = gpui_base::ColorTokens::dark();
+        theme.tokens.colors.foreground = rgb(TEXT).into();
+        theme.tokens.colors.muted_foreground = rgb(MUTED).into();
+        theme.tokens.colors.selection = rgb(ACTIVE).into();
     }
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
@@ -284,6 +294,30 @@ mod tests {
             "Closing Library must restore the entire frame"
         );
 
+        for (name, screen) in [
+            ("onboarding", Screen::Welcome),
+            ("onboarding-selected", Screen::Welcome),
+            ("discover", Screen::Discover),
+            ("import", Screen::Import),
+        ] {
+            window
+                .update(&mut cx, |reader, _, cx| {
+                    reader.switch(screen);
+                    if name == "onboarding-selected" {
+                        reader.preview_choices();
+                    }
+                    cx.notify();
+                })
+                .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+                .unwrap();
+            cx.capture_screenshot(window.into())
+                .unwrap()
+                .save(output.join(format!("{name}.png")))
+                .unwrap();
+        }
+
         // Exercise the macOS content inset without drawing fake native controls.
         let mut session = Session::fixtures().unwrap();
         session.search(true, "axis".into()).unwrap();
@@ -372,6 +406,20 @@ mod tests {
         click(&mut cx, "search");
         view.read_with(&cx, |r, _| {
             assert!(!r.session.picker.as_ref().unwrap().scoped)
+        });
+        view.update(&mut cx, |r, cx| {
+            r.session.welcome = true;
+            r.switch(Screen::Welcome);
+            cx.notify();
+        });
+        click(&mut cx, "popular-Python");
+        click(&mut cx, "popular-Rust");
+        view.read_with(&cx, |r, _| assert_eq!(r.selected_count(), 2));
+        click(&mut cx, "popular-Rust");
+        view.read_with(&cx, |r, _| assert_eq!(r.selected_count(), 1));
+        click(&mut cx, "samples");
+        view.read_with(&cx, |r, _| {
+            assert!(r.session.root.join("onboarded").is_file())
         });
     }
 
