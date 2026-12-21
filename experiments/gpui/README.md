@@ -5,9 +5,14 @@ This is an independent Cargo workspace, not a replacement for the desktop app. I
 From the repository root, on a machine with the [GPUI platform prerequisites](https://gpui.rs/docs/platforms/macos/) and a graphics session:
 
 ```sh
+mise trust
+mise install
 cd experiments/gpui
+mise exec -- rustc -V  # expect 1.100.1, pinned in the root mise.toml
 mise exec -- cargo run --locked
 ```
+
+If GPUI fails with E0658 for `slice_as_array` or `trim_prefix_suffix`, check the compiler used by Cargo (`mise exec -- cargo build -vv --locked`). An older compiler can report these standard-library APIs as unstable. Check for `RUSTC` or Cargo configuration overriding mise's compiler before changing dependencies; nightly is not required for these two APIs.
 
 Start on `rotate`. Press ⌘K (Ctrl+K on Linux), type `axis`, then Escape. The reader should not change. Repeat and press Enter to open `rotateAxis`, then Backspace to go back. Try ⌘L / Ctrl+L and `rotate`, then use arrows and Enter to choose Survey's namesake. Check for the paragraph about true north. Switching K/L while searching preserves the query.
 
