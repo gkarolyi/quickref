@@ -1,0 +1,28 @@
+[package]
+name = "quickref-gpui"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:gpui", "dep:gpui_platform"]
+
+[dependencies]
+quickref-core = { path = "../../crates/quickref-core" }
+tempfile = "3"
+base64 = "0.22"
+percent-encoding = "2"
+scraper = { version = "0.25", default-features = false }
+gpui = { version = "=0.3.0", optional = true }
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"], optional = true }
+
+[[bin]]
+name = "quickref-gpui"
+required-features = ["desktop"]
+
+[profile.dev]
+debug = 0
+incremental = false
