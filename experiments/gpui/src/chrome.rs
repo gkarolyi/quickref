@@ -2,6 +2,8 @@ use super::{Reader, theme::*};
 use gpui::{prelude::*, *};
 use quickref_core::Hit;
 
+pub(super) const BAR_HEIGHT: f32 = 52.;
+
 fn keycap(text: &'static str) -> Div {
     div()
         .px_1()
@@ -34,6 +36,15 @@ fn symbol(hit: &Hit) -> Div {
 }
 
 impl Reader {
+    fn back_left(&self) -> f32 {
+        if self.unified_titlebar { 88. } else { 12. }
+    }
+
+    // Equal gutters keep search and the overlay centered on the whole window.
+    fn search_gutter(&self) -> Pixels {
+        px(self.back_left() + 68.)
+    }
+
     fn scope(&mut self, scoped: bool, cx: &mut Context<Self>) {
         let query = self
             .session
@@ -57,16 +68,26 @@ impl Reader {
             .items_center()
             .justify_center()
             .relative()
-            .px(px(68.))
+            .px(self.search_gutter())
             .flex_none()
-            .h(px(52.))
+            .h(px(BAR_HEIGHT))
             .bg(rgb(PANEL))
             .border_b_1()
             .border_color(rgb(RULE))
+            .when(self.unified_titlebar, |bar| {
+                bar.on_mouse_down(MouseButton::Left, |event, window, _| {
+                    if event.click_count == 2 {
+                        window.titlebar_double_click();
+                    } else if event.click_count == 1 && !window.is_fullscreen() {
+                        window.start_window_move();
+                    }
+                })
+            })
             .child(
                 div()
                     .absolute()
-                    .left(px(12.))
+                    .left(px(self.back_left()))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .id("back")
                     .debug_selector(|| "back".into())
                     .text_sm()
@@ -89,6 +110,7 @@ impl Reader {
                 field_width()
                     .id("search")
                     .debug_selector(|| "search".into())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         if this.session.picker.is_none() {
@@ -240,8 +262,8 @@ impl Reader {
             .expect("dropdown only when open");
         div()
             .absolute()
-            .top(px(49.))
-            .px(px(68.))
+            .top(px(BAR_HEIGHT - 3.))
+            .px(self.search_gutter())
             .w_full()
             .flex()
             .justify_center()

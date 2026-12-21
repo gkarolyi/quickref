@@ -9,6 +9,7 @@ mod theme;
 use theme::*;
 
 struct Reader {
+    unified_titlebar: bool,
     focus: FocusHandle,
     session: Session,
     error: Option<String>,
@@ -143,6 +144,7 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
     cx.new(|_| Reader {
+        unified_titlebar: cfg!(target_os = "macos"),
         session,
         focus,
         error: None,
@@ -156,6 +158,18 @@ fn main() -> Result<()> {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                #[cfg(target_os = "macos")]
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("QuickRef".into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(gpui::point(
+                        px(14.),
+                        px((chrome::BAR_HEIGHT - 14.) / 2.),
+                    )),
+                }),
+                #[cfg(target_os = "macos")]
+                window_min_size: Some(size(px(680.), px(400.))),
+                app_owns_titlebar_drag: cfg!(target_os = "macos"),
                 ..Default::default()
             },
             move |window, cx| open_reader(session, window, cx),
@@ -217,6 +231,23 @@ mod tests {
         );
         assert!(reader != picker && reader != anchor && picker != anchor);
         assert!(reader == back, "Back should restore the original frame");
+
+        // Exercise the macOS content inset without drawing fake native controls.
+        window
+            .update(&mut cx, |reader, _, cx| {
+                reader.unified_titlebar = true;
+                reader.session.search(true, "axis".into()).unwrap();
+                reader.session.commit().unwrap();
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(output.join("unified.png"))
+            .unwrap();
     }
 
     #[gpui::test]
@@ -224,7 +255,9 @@ mod tests {
         let window = cx
             .update(|cx| {
                 cx.open_window(Default::default(), |w, c| {
-                    open_reader(Session::fixtures().unwrap(), w, c)
+                    let reader = open_reader(Session::fixtures().unwrap(), w, c);
+                    reader.update(c, |r, _| r.unified_titlebar = true);
+                    reader
                 })
             })
             .await
@@ -236,6 +269,11 @@ mod tests {
             let bounds = cx.debug_bounds(name).expect(name);
             cx.simulate_click(bounds.center(), Default::default());
         }
+        cx.run_until_parked();
+        let back = cx.debug_bounds("back").unwrap();
+        let search = cx.debug_bounds("search").unwrap();
+        assert!(back.left() >= px(84.) && back.right() < search.left());
+        assert!((back.center().y - search.center().y).abs() < px(1.));
         click(&mut cx, "source");
         cx.simulate_keystrokes("b e a r i n g");
         view.read_with(&cx, |r, _| {
@@ -250,7 +288,8 @@ mod tests {
         view.read_with(&cx, |r, _| {
             assert_eq!(r.session.current.hit.name, "bearing")
         });
-        cx.simulate_keystrokes("backspace");
+        click(&mut cx, "back");
+        view.read_with(&cx, |r, _| assert_eq!(r.session.current.hit.name, "rotate"));
         click(&mut cx, "outline-1");
         view.read_with(&cx, |r, _| {
             assert_eq!(r.session.current.hit.name, "rotateAxis")
