@@ -38,7 +38,19 @@ fn scope_before_limit_and_remove_one_copy() {
             .is_empty()
     );
     let id = &hits[0].id;
+    let old_id = library.search_version("item100", "api", "1").unwrap()[0]
+        .id
+        .clone();
+    library.remember_picker_scope(scope).unwrap();
+    library.remember_picker_symbol(id).unwrap();
+    library.remember_picker_symbol(&old_id).unwrap();
+    assert_eq!(library.picker_recents(None).unwrap()[0].hit.id, old_id);
+    assert_eq!(library.picker_recents(Some(scope)).unwrap()[0].hit.id, *id);
     library.remove_version("api", "1").unwrap();
+    assert_eq!(library.picker_scope().unwrap().unwrap().version, "2");
+    let recents = library.picker_recents(None).unwrap();
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0].hit.id, *id);
     assert!(library.remove_version("api", "1").is_err());
     assert!(library.search_version("", "api", "1").unwrap().is_empty());
     assert_eq!(library.symbol_source(id).unwrap().version, "2");

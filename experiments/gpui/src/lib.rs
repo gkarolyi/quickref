@@ -87,6 +87,7 @@ pub struct Picker {
     pub source: Option<Source>,
     pub query: String,
     pub results: Vec<SymbolMatch>,
+    pub recent_count: usize,
     pub selected: usize,
     #[cfg(feature = "desktop")]
     pub scroll: gpui::ScrollHandle,
@@ -100,6 +101,7 @@ pub struct Session {
     pub sources: Vec<Source>,
     pub current: Option<Page>,
     pub picker: Option<Picker>,
+    preferred_scope: Option<Source>,
     back: Vec<Page>,
     forward: Vec<Page>,
 }
@@ -152,6 +154,7 @@ impl Session {
     fn load(root: PathBuf) -> Result<Self> {
         let db = Library::open(&root)?;
         let sources = db.sources()?;
+        let preferred_scope = db.picker_scope()?;
         Ok(Self {
             db,
             _profile: None,
@@ -161,12 +164,14 @@ impl Session {
             forward: vec![],
             current: None,
             picker: None,
+            preferred_scope,
             back: vec![],
         })
     }
 
     pub fn refresh(&mut self) -> Result<()> {
         self.sources = self.db.sources()?;
+        self.preferred_scope = self.db.picker_scope()?;
         let installed = |p: &Page| {
             self.sources
                 .iter()
@@ -189,21 +194,44 @@ impl Session {
     }
 
     pub fn search(&mut self, scoped: bool, query: String) -> Result<()> {
-        let source = self
-            .current
-            .as_ref()
-            .filter(|_| scoped)
-            .map(|p| p.source.clone());
+        let source = if scoped {
+            self.current
+                .as_ref()
+                .map(|p| p.source.clone())
+                .or_else(|| self.preferred_scope.clone())
+        } else {
+            None
+        };
         self.search_in(source, query)
     }
 
     pub fn search_in(&mut self, source: Option<Source>, query: String) -> Result<()> {
-        let results = self.db.search_picker(&query, source.as_ref())?;
+        let mut results = if query.trim().is_empty() {
+            self.db.picker_recents(source.as_ref())?
+        } else {
+            vec![]
+        };
+        let recent_count = results.len();
+        for m in self.db.search_picker(&query, source.as_ref())? {
+            if !results[..recent_count].iter().any(|r| r.hit.id == m.hit.id) {
+                results.push(m);
+            }
+        }
+        if let Some(source) = &source
+            && self
+                .preferred_scope
+                .as_ref()
+                .is_none_or(|s| s.id != source.id || s.version != source.version)
+        {
+            self.db.remember_picker_scope(source)?;
+            self.preferred_scope = Some(source.clone());
+        }
         self.picker = Some(Picker {
             scoped: source.is_some(),
             source,
             query,
             results,
+            recent_count,
             selected: 0,
             #[cfg(feature = "desktop")]
             scroll: gpui::ScrollHandle::new(),
@@ -239,6 +267,9 @@ impl Session {
                         self.current.as_ref().is_none_or(|p| {
                             source.id != p.source.id || source.version != p.source.version
                         }),
+                        self.preferred_scope
+                            .as_ref()
+                            .is_none_or(|s| source.id != s.id || source.version != s.version),
                     ),
                     source,
                 ))
@@ -270,7 +301,10 @@ impl Session {
             .is_none_or(|p| !p.indexed || p.hit.id != hit.id)
         {
             let next = page(&self.db, hit, None)?;
+            self.db.remember_picker_symbol(&next.hit.id)?;
             self.set_page(next);
+        } else {
+            self.db.remember_picker_symbol(&hit.id)?;
         }
         self.cancel();
         Ok(())
@@ -283,6 +317,9 @@ impl Session {
             DocumentLink::External(url) => Ok(Some(url.into())),
             DocumentLink::Offline(target) => {
                 let next = page(&self.db, current.hit.clone(), Some(target))?;
+                if next.indexed {
+                    self.db.remember_picker_symbol(&next.hit.id)?;
+                }
                 self.set_page(next);
                 self.cancel();
                 Ok(None)
@@ -359,6 +396,47 @@ mod tests {
             let target = page(&s.db, hit, None)?;
             assert_eq!(target.blocks[target.target].text, target.hit.name);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn picker_recents_and_scope_survive_reopen_and_drop_removed_symbols() -> Result<()> {
+        let mut s = Session::fixtures()?;
+        let original = s.current.as_ref().unwrap().hit.id.clone();
+        s.search(true, "axis".into())?;
+        s.commit()?;
+        let axis = s.current.as_ref().unwrap().hit.id.clone();
+        let survey = s.sources.iter().find(|s| s.id == "survey").unwrap().clone();
+        s.search_in(Some(survey), "bear".into())?;
+        s.cancel(); // Merely selecting a candidate never records it as recent.
+
+        let mut reopened = Session::load(s.root.clone())?;
+        reopened.search(true, String::new())?;
+        let picker = reopened.picker.as_ref().unwrap();
+        assert_eq!(picker.source.as_ref().unwrap().id, "survey");
+        assert_eq!(picker.recent_count, 0);
+        reopened.search(false, String::new())?;
+        let picker = reopened.picker.as_ref().unwrap();
+        assert_eq!(picker.recent_count, 2);
+        assert_eq!(picker.results[0].hit.id, axis);
+        assert_eq!(picker.results[1].hit.id, original);
+        assert_eq!(
+            picker.results.iter().filter(|m| m.hit.id == axis).count(),
+            1
+        );
+        reopened.search(false, "rotate".into())?;
+        let picker = reopened.picker.as_ref().unwrap();
+        assert_eq!(picker.recent_count, 0);
+        assert_eq!(picker.results[0].hit.name, "rotate");
+
+        reopened.db.remove_version("survey", "2.4")?;
+        reopened.db.remove_version("orbit", "1.2.0")?;
+        reopened.refresh()?;
+        reopened.search(true, String::new())?;
+        let picker = reopened.picker.unwrap();
+        assert!(picker.source.is_none());
+        assert!(picker.results.is_empty());
+        assert_eq!(picker.recent_count, 0);
         Ok(())
     }
 

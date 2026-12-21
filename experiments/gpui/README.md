@@ -6,7 +6,11 @@ First run offers popular DevDocs sets, local import and **Skip for now**. Downlo
 
 Use ⌘/Ctrl+, for Settings. The toolbar keeps global search and document Back/Forward available in Settings; opening a search result or using document history returns to the reader. Installed offers copyable source IDs. Import uses the native file/folder chooser. Appearance persists the colour scheme in the experiment profile. ⌘/Ctrl+Shift+P opens the command palette. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate document history.
 
-In global search, type an installed language name such as `go`, check the suggested version and press Tab to scope the next query. Qualified names such as `io.Writer` in signatures and paragraphs can link to unambiguous index entries in the same installation. Explicit document links take precedence over inferred symbol links.
+In global search, type an installed language name such as `go`, check the suggested version, and press Tab to scope the next query. A known `source:query` prefix also works. ⌘/Ctrl+L (or **All docs**) widens an active lookup without clearing the query. ⌘/Ctrl+K searches the current document's version; if no document is open, it remembers the last selected version. Uninstalling that version clears the remembered scope.
+
+The picker prioritizes exact names (including qualified names), then the final component of a qualified name, prefixes, substrings, and fuzzy matches. Camel-case and separator initials such as `hmgkv` match `HashMap::get_key_value`; the picker highlights the actual matched characters. With an empty query, up to four recently opened symbols appear before the rest, filtered to the current scope. Recent symbols persist across launches and are removed when their installation is removed.
+
+Qualified names such as `io.Writer` in signatures and paragraphs can link to unambiguous index entries in the same installation. Explicit document links take precedence over inferred symbol links.
 
 In Discover, choose **Versions** on a Dash result to request published releases and install a particular one. In Installed, **×** asks for confirmation before removing that version's offline copy. Offline tests exercise local import and removal, not live provider downloads.
 

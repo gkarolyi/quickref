@@ -425,7 +425,7 @@ impl Reader {
                                 let h = &m.hit;
                                 let hit = h.clone();
                                 let active = i == p.selected;
-                                div()
+                                let row = div()
                                     .id(("result", i))
                                     .debug_selector(|| format!("result-{i}"))
                                     .cursor_pointer()
@@ -463,7 +463,27 @@ impl Reader {
                                             this.switch(super::Screen::Reader);
                                         }
                                         cx.notify();
-                                    }))
+                                    }));
+                                // Keep one scroll child per result so arrow navigation
+                                // doesn't need to count section labels.
+                                let label = match i {
+                                    0 if p.recent_count > 0 => Some("Recent"),
+                                    n if n > 0 && n == p.recent_count => Some("Symbols"),
+                                    _ => None,
+                                };
+                                div()
+                                    .when_some(label, |d, label| {
+                                        d.child(
+                                            div()
+                                                .px_2()
+                                                .pt_1()
+                                                .pb_0p5()
+                                                .text_xs()
+                                                .text_color(rgb(MUTED))
+                                                .child(label),
+                                        )
+                                    })
+                                    .child(row)
                             })),
                     )
                     .child(

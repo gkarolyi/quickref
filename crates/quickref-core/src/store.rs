@@ -85,6 +85,13 @@ fn rank(name: &str, term: &str) -> Option<u8> {
         .then_some(3)
 }
 
+fn installed_id(symbol: &str) -> Result<i64> {
+    symbol
+        .strip_prefix("installed-")
+        .and_then(|v| v.parse::<i64>().ok())
+        .ok_or_else(|| invalid("Invalid installed symbol id"))
+}
+
 impl Library {
     pub fn open(root: &Path) -> Result<Self> {
         let content = root.join("content");
@@ -104,7 +111,15 @@ impl Library {
                 page TEXT NOT NULL, fragment TEXT
             );
             CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);
-            CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);",
+            CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);
+            CREATE TABLE IF NOT EXISTS picker_scope (
+                slot INTEGER PRIMARY KEY CHECK (slot=1),
+                source_key INTEGER NOT NULL REFERENCES sources(key) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS picker_recent (
+                symbol_id INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
+                opened INTEGER NOT NULL
+            );",
         )?;
         Self::with_connection(root, db)
     }
@@ -386,12 +401,76 @@ impl Library {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn picker_scope(&self) -> Result<Option<Source>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT s.slug,s.name,s.version,s.attribution FROM sources s
+             JOIN picker_scope p ON p.source_key=s.key WHERE p.slot=1",
+                [],
+                |r| {
+                    Ok(Source {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        version: r.get(2)?,
+                        attribution: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn remember_picker_scope(&self, source: &Source) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO picker_scope(slot, source_key)
+             SELECT 1,key FROM sources WHERE slug=?1 AND version=?2",
+            params![source.id, source.version],
+        )?;
+        Ok(())
+    }
+
+    /// Show at most four recent symbols for the active scope. Foreign keys tie
+    /// these rows to the installation so removal cannot leave stale symbol IDs.
+    pub fn picker_recents(&self, scope: Option<&Source>) -> Result<Vec<SymbolMatch>> {
+        let (slug, version) = scope
+            .map(|s| (Some(&s.id), Some(&s.version)))
+            .unwrap_or_default();
+        let mut stmt = self.db.prepare_cached(
+            "SELECT i.id,s.name,s.version,i.name,i.kind FROM picker_recent r
+             JOIN symbols i ON i.id=r.symbol_id JOIN sources s ON s.key=i.source_key
+             WHERE (?1 IS NULL OR (s.slug=?1 AND s.version=?2)) ORDER BY r.opened DESC LIMIT 4",
+        )?;
+        let rows = stmt.query_map(params![slug, version], hit)?;
+        Ok(rows
+            .map(|row| {
+                Ok(SymbolMatch {
+                    hit: row?,
+                    ranges: vec![],
+                })
+            })
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn remember_picker_symbol(&mut self, symbol: &str) -> Result<()> {
+        let id = installed_id(symbol)?;
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO picker_recent(symbol_id, opened)
+             SELECT ?1,coalesce(max(opened),0)+1 FROM picker_recent",
+            [id],
+        )?;
+        tx.execute(
+            "DELETE FROM picker_recent WHERE symbol_id IN
+             (SELECT symbol_id FROM picker_recent ORDER BY opened DESC LIMIT -1 OFFSET 32)",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Resolve by symbol ID rather than a possibly ambiguous display name.
     pub fn symbol_source(&self, symbol: &str) -> Result<Source> {
-        let id = symbol
-            .strip_prefix("installed-")
-            .and_then(|v| v.parse::<i64>().ok())
-            .ok_or_else(|| invalid("Invalid installed symbol id"))?;
+        let id = installed_id(symbol)?;
         Ok(self.db.query_row("SELECT s.slug,s.name,s.version,s.attribution FROM sources s JOIN symbols i ON i.source_key=s.key WHERE i.id=?1", [id], |r| Ok(Source { id:r.get(0)?,name:r.get(1)?,version:r.get(2)?,attribution:r.get(3)? }))?)
     }
 

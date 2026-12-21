@@ -55,6 +55,9 @@ impl Reader {
         if key.modifiers.platform || key.modifiers.control {
             match key.key.as_str() {
                 "k" | "l" => {
+                    if key.key == "k" && self.session.picker.as_ref().is_some_and(|p| p.scoped) {
+                        return Ok(());
+                    }
                     return self.session.search(
                         key.key == "k" && self.library.screen == Screen::Reader,
                         self.session
@@ -417,6 +420,8 @@ mod tests {
         );
         capture("find", "ctrl-f r o t");
         capture("find-closed", "escape");
+        capture("recent", "ctrl-l");
+        capture("recent-closed", "escape");
         capture("commands", "ctrl-shift-p");
         capture("appearance", "a p p e a r enter");
 
