@@ -69,6 +69,7 @@ impl Render for Reader {
         let outline = self.outline(cx);
         let article = div()
             .flex_1()
+            .min_w_0()
             .id(gpui::SharedString::from(page.hit.id.clone()))
             .overflow_y_scroll()
             .p_8()
@@ -79,7 +80,7 @@ impl Render for Reader {
                     .child(format!("{source}   /   {}", page.hit.kind)),
             )
             .children(page.blocks.iter().map(|(tag, text)| {
-                let block = div().mt_4().child(text.clone());
+                let block = div().w_full().mt_4().child(text.clone());
                 match tag.as_str() {
                     "h1" | "h2" => block
                         .font_family(MONO)
@@ -233,21 +234,27 @@ mod tests {
         assert!(reader == back, "Back should restore the original frame");
 
         // Exercise the macOS content inset without drawing fake native controls.
-        window
-            .update(&mut cx, |reader, _, cx| {
-                reader.unified_titlebar = true;
-                reader.session.search(true, "axis".into()).unwrap();
-                reader.session.commit().unwrap();
-                cx.notify();
+        let mut session = Session::fixtures().unwrap();
+        session.search(true, "axis".into()).unwrap();
+        session.commit().unwrap();
+        let window = cx
+            .open_window(size(px(760.), px(724.)), move |window, cx| {
+                let view = open_reader(session, window, cx);
+                view.update(cx, |reader, _| reader.unified_titlebar = true);
+                view
             })
             .unwrap();
         cx.run_until_parked();
         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
             .unwrap();
-        cx.capture_screenshot(window.into())
-            .unwrap()
-            .save(output.join("unified.png"))
-            .unwrap();
+        let narrow = cx.capture_screenshot(window.into()).unwrap();
+        // No code background or paragraph should bleed into the reader's right padding.
+        let margin = narrow.width() - 8;
+        let paper = narrow.get_pixel(margin, narrow.height() - 8);
+        assert!(
+            (narrow.height() / 5..narrow.height()).all(|y| narrow.get_pixel(margin, y) == paper)
+        );
+        narrow.save(output.join("unified.png")).unwrap();
     }
 
     #[gpui::test]
