@@ -6,6 +6,10 @@ First run offers popular DevDocs sets, local import and **Try sample docs**. Not
 
 Use ⌘/Ctrl+, for Library, click an installation’s Search button to scope before ranking, or click its source ID to copy it. Import uses the native file/folder chooser. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate history.
 
+In Discover, choose **Versions** on a Dash result to request published releases and install a particular one. In Installed, **×** asks for confirmation before removing that version's offline copy. Bundled examples stay installed. Offline tests exercise local import and removal, not live provider downloads.
+
+Use ⌘/Ctrl+F or **Find on page** to search the open document and filter its outline. Enter and Shift+Enter wrap in either direction; Escape dismisses Find. Search is literal and case-insensitive, within individual blocks, with a 10,000-match limit. Navigation reveals the containing block, not an exact line inside a long example. Matching paragraphs use plain styled text while Find is active; complex blocks such as tables are highlighted as a unit.
+
 From the repository root use `mise run gpui:setup` once, `mise run gpui` for the desktop, `mise run gpui:test` for formatting and offline tests, or `mise run gpui:render` for the full suite and PNG captures (including the narrow `unified.png` layout). The two test tasks share a build cache. On Linux the render task defaults to Lavapipe if installed; set `VK_DRIVER_FILES` to override the ICD. To reclaim space, run `mise exec -- cargo clean --manifest-path experiments/gpui/Cargo.toml`.
 
 From the repository root, on a machine with the [GPUI platform prerequisites](https://gpui.rs/docs/platforms/macos/) and a graphics session:
@@ -43,7 +47,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_ic
 
 Install the build prerequisites before compiling. On other Linux distributions adjust the Lavapipe ICD filename. On macOS try the same `mise exec` command without the Linux environment settings (Metal; not verified here).
 
-The capture test writes `reader.png`, `picker.png`, `anchor.png`, `back.png`, `library.png`, `returned.png`, `onboarding.png`, `onboarding-selected.png`, `discover.png`, `import.png` and `unified.png` under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow unified layout reserves room for native controls; it cannot verify AppKit.
+The capture test writes reader, picker, anchor, history, Library, onboarding, discovery, import and Find frames under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow `unified.png` layout reserves room for native controls; it cannot verify AppKit.
 
 ## Evidence and limits
 
