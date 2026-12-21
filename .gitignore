@@ -1,6 +1,7 @@
 /node_modules/
 /dist/
 /target/
+/experiments/gpui/target/
 /artifacts/
 /src-tauri/gen/
 /raycast/node_modules/

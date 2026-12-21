@@ -201,6 +201,16 @@ impl Render for Reader {
     }
 }
 
+fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Entity<Reader> {
+    let focus = cx.focus_handle();
+    window.focus(&focus, cx);
+    cx.new(|_| Reader {
+        session,
+        focus,
+        error: None,
+    })
+}
+
 fn main() -> Result<()> {
     let session = Session::fixtures()?;
     gpui_platform::application().run(move |cx: &mut App| {
@@ -210,19 +220,60 @@ fn main() -> Result<()> {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            move |window, cx| {
-                let focus = cx.focus_handle();
-                window.focus(&focus, cx);
-                cx.new(|_| Reader {
-                    session,
-                    focus,
-                    error: None,
-                })
-            },
+            move |window, cx| open_reader(session, window, cx),
         )
         .detach_and_log_err(cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.activate(true);
     });
     Ok(())
+}
+
+#[cfg(all(test, feature = "ui-tests"))]
+mod tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext};
+
+    #[gpui::test]
+    async fn keyboard_navigation(cx: &mut TestAppContext) {
+        let session = Session::fixtures().unwrap();
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), move |window, cx| {
+                    open_reader(session, window, cx)
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let reader = window.root(&mut cx).unwrap();
+        cx.simulate_keystrokes("ctrl-k r o t a t e down");
+        reader.read_with(&cx, |r, _| {
+            let p = r.session.picker.as_ref().unwrap();
+            assert!(p.scoped);
+            assert_eq!(p.query, "rotate");
+            assert_eq!(p.results[p.selected].name, "rotateAxis");
+            assert_eq!(r.session.current.hit.name, "rotate");
+        });
+        cx.simulate_keystrokes("escape");
+        reader.read_with(&cx, |r, _| {
+            assert!(r.session.picker.is_none());
+            assert_eq!(r.session.current.hit.name, "rotate");
+        });
+        cx.simulate_keystrokes("ctrl-k a x i s enter");
+        reader.read_with(&cx, |r, _| {
+            assert!(r.session.picker.is_none());
+            assert_eq!(r.session.current.blocks[0].1, "rotateAxis");
+        });
+        cx.simulate_keystrokes("backspace ctrl-l b e a r i n g");
+        reader.read_with(&cx, |r, _| {
+            assert_eq!(r.session.current.blocks[0].1, "rotate");
+            assert!(!r.session.picker.as_ref().unwrap().scoped);
+        });
+        cx.simulate_keystrokes("enter");
+        reader.read_with(&cx, |r, _| {
+            assert!(r.error.is_none());
+            assert_eq!(r.session.current.blocks[0].1, "bearing");
+        });
+    }
 }
