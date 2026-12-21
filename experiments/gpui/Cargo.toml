@@ -19,7 +19,8 @@ base64 = "0.22"
 percent-encoding = "2"
 scraper = { version = "0.25", default-features = false }
 gpui = { version = "=0.3.0", optional = true }
-gpui_platform = { version = "=0.3.0", features = ["x11", "wayland"], optional = true }
+# Without font-kit, GPUI uses NoopTextSystem on macOS even in desktop builds.
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland"], optional = true }
 
 [[bin]]
 name = "quickref-gpui"
