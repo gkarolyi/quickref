@@ -1,6 +1,6 @@
 {
   "productName": "QuickRef",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "identifier": "org.quickref.desktop",
   "build": {
     "beforeDevCommand": "bun --bun run dev",
