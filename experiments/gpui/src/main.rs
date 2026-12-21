@@ -89,6 +89,9 @@ impl Reader {
 
 impl Render for Reader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.library.screen == Screen::Discover {
+            self.load_catalogs(false, cx);
+        }
         let editing = self.session.picker.is_some();
         if editing
             || self.library.screen != Screen::Reader

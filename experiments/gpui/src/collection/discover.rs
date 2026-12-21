@@ -22,6 +22,9 @@ pub(super) struct Discovery {
     entries: Vec<Docset>,
     versions: Option<(String, String, Vec<quickref_core::DocsetVersion>)>,
     provider: &'static str,
+    loading: BTreeSet<&'static str>,
+    errors: Vec<String>,
+    started: bool,
 }
 
 impl Discovery {
@@ -40,7 +43,10 @@ impl Discovery {
             choices: BTreeSet::new(),
             entries: vec![],
             versions: None,
-            provider: DEVDOCS,
+            provider: "all",
+            loading: Default::default(),
+            errors: vec![],
+            started: false,
         }
     }
     fn query(&self, cx: &App) -> String {
@@ -281,6 +287,7 @@ impl Reader {
         let entries = state
             .entries
             .iter()
+            .filter(|d| state.provider == "all" || d.provider == state.provider)
             .filter(|d| {
                 format!("{} {} {}", d.name, d.id, d.version)
                     .to_lowercase()
@@ -300,26 +307,31 @@ impl Reader {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Discover"),
             )
-            .child(div().text_sm().text_color(rgb(MUTED)).child(
-                "Load a provider’s catalog to choose documentation. Installed copies work offline.",
-            ))
+            .child(
+                div().text_sm().text_color(rgb(MUTED)).child(
+                    "Search both catalogs or choose a source. Installed copies work offline.",
+                ),
+            )
             .child(
                 div()
                     .flex()
                     .gap_2()
                     .children(
-                        [(DEVDOCS, "Load DevDocs"), (DASH, "Load Dash / Zeal")]
+                        [("all", "All"), (DEVDOCS, "DevDocs"), (DASH, "Dash / Zeal")]
                             .into_iter()
                             .map(|(provider, title)| {
                                 button(provider, title)
-                                    .when(
-                                        !state.entries.is_empty() && state.provider == provider,
-                                        |d| d.bg(rgb(ACTIVE)),
-                                    )
+                                    .when(state.provider == provider, |d| d.bg(rgb(ACTIVE)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.load_catalog(provider, cx)
+                                        this.library.discovery.provider = provider;
+                                        this.library.discovery.versions = None;
+                                        cx.notify();
                                     }))
                             }),
+                    )
+                    .child(
+                        button("refresh-catalogs", "Refresh")
+                            .on_click(cx.listener(|this, _, _, cx| this.load_catalogs(true, cx))),
                     )
                     .child(button("popular-sets", "Popular").on_click(cx.listener(
                         |this, _, _, cx| {
@@ -329,11 +341,24 @@ impl Reader {
                     ))),
             )
             .child(state.search_box())
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(CYAN))
-                    .child(self.library.status.clone()),
+            .child(div().text_sm().text_color(rgb(CYAN)).child(format!(
+                "{} available   {}   {}",
+                entries.len(),
+                if state.loading.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "Loading {}…",
+                        state.loading.iter().copied().collect::<Vec<_>>().join(", ")
+                    )
+                },
+                self.library.status
+            )))
+            .children(
+                state
+                    .errors
+                    .iter()
+                    .map(|e| label(e.clone()).text_color(rgb(ERROR))),
             )
             .when_some(state.versions.as_ref(), |d, (id, name, versions)| {
                 d.child(
@@ -401,6 +426,11 @@ impl Reader {
                             .border_color(rgb(RULE))
                             .child(badge(&doc.name))
                             .child(div().flex_1().truncate().text_sm().child(doc.name.clone()))
+                            .child(label(if doc.provider == DASH {
+                                "Dash / Zeal"
+                            } else {
+                                "DevDocs"
+                            }))
                             .child(label(doc.version.clone()).truncate().max_w(px(130.)))
                             .when(doc.size > 0, |d| {
                                 d.child(label(format!("{:.1} MB", doc.size as f64 / 1e6)))
@@ -459,41 +489,45 @@ impl Reader {
         .detach();
     }
 
-    fn load_catalog(&mut self, provider: &'static str, cx: &mut Context<Self>) {
-        if self.library.busy {
+    pub(crate) fn load_catalogs(&mut self, refresh: bool, cx: &mut Context<Self>) {
+        let state = &mut self.library.discovery;
+        if self.session.offline_fixture()
+            || !state.loading.is_empty()
+            || (state.started && !refresh)
+        {
             return;
         }
-        self.library.busy = true;
-        self.library.discovery.entries.clear();
-        self.library.discovery.versions = None;
-        self.library.discovery.provider = provider;
-        self.library.status = format!("Loading {provider} catalog…");
-        self.error = None;
-        cx.notify();
-        let root = self.session.root.clone();
-        let task = cx.background_spawn(async move {
-            Library::open(&root).and_then(|db| db.catalog(provider, false))
-        });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.library.busy = false;
-                this.library.status.clear();
-                match result {
-                    Ok(entries) => {
-                        this.library.status = format!("{} available", entries.len());
-                        this.library.discovery.entries = entries;
-                    }
-                    Err(e) => {
-                        this.error = Some(format!(
-                            "Could not load {provider}. Check your connection and retry. {e}"
-                        ))
-                    }
-                }
-                cx.notify();
+        state.started = true;
+        state.errors.clear();
+        for provider in [DEVDOCS, DASH] {
+            state.loading.insert(provider);
+            let root = self.session.root.clone();
+            let task = cx.background_spawn(async move {
+                Library::open(&root).and_then(|db| db.catalog(provider, refresh))
             });
-        })
-        .detach();
+            cx.spawn(async move |this, cx| {
+                let result = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    let state = &mut this.library.discovery;
+                    state.loading.remove(provider);
+                    match result {
+                        Ok(entries) => {
+                            state.entries.retain(|d| d.provider != provider);
+                            state.entries.extend(entries);
+                            state.entries.sort_by_cached_key(|d| {
+                                (d.name.to_lowercase(), d.provider.clone())
+                            });
+                        }
+                        Err(e) => state
+                            .errors
+                            .push(format!("{provider}: {e}. Use Refresh to retry.")),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        cx.notify();
     }
 
     fn install(&mut self, jobs: Vec<Request>, cx: &mut Context<Self>) {

@@ -65,6 +65,10 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn offline_fixture(&self) -> bool {
+        self._profile.is_some()
+    }
+
     pub fn fixtures() -> Result<Self> {
         let profile = tempfile::tempdir()?;
         let mut session = Self::load(profile.path().to_owned())?;
