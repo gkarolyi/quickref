@@ -517,10 +517,22 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("pages/index.html"),
-            "<h1>Atlas</h1><pre>func Write(w io.Writer)</pre>",
+            concat!(
+                "<h1>Atlas</h1><pre>func Write(w io.Writer)</pre>",
+                "<p><a href='#legacy%20anchor'>Jump inside Atlas</a></p>",
+                "<p><a href='io#Writer'>Read Writer offline</a></p>",
+                "<p><a href='https://example.org/a b?x=1&amp;y=2#part'>Open website</a></p>",
+                "<p><a href='file:///private/example'>Disallowed</a></p>",
+                "<a name='legacy anchor'></a><h2>Legacy anchor</h2>",
+            ),
         )
         .unwrap();
-        fs::write(root.join("pages/io.html"), "<h1 id='Writer'>Writer</h1>").unwrap();
+        fs::write(
+            root.join("pages/io.html"),
+            "<h1 id='Writer'>Writer</h1><p><a href='notes.html'>Open unindexed notes</a></p>",
+        )
+        .unwrap();
+        fs::write(root.join("pages/notes.html"), "<h1>Unindexed notes</h1>").unwrap();
         let window = cx
             .update(|cx| {
                 cx.open_window(Default::default(), |w, cx| {
@@ -558,6 +570,55 @@ mod tests {
             assert_eq!(this.session.current.as_ref().unwrap().hit.name, "Writer");
             this.session.back();
             assert_eq!(this.session.current.as_ref().unwrap().hit.name, "Atlas");
+            cx.notify();
+        });
+        let click_link = |cx: &mut VisualTestContext, selector| {
+            cx.run_until_parked();
+            let b = cx.debug_bounds(selector).expect(selector);
+            cx.simulate_click(
+                gpui::point(b.left() + gpui::px(10.), b.center().y),
+                Default::default(),
+            );
+            cx.run_until_parked();
+        };
+        assert!(cx.debug_bounds("html-links-5").is_none());
+        click_link(&mut cx, "html-links-2");
+        view.read_with(&cx, |this, _| {
+            let page = this.session.current.as_ref().unwrap();
+            assert_eq!(page.blocks[page.target].text, "Legacy anchor");
+            assert!(!page.indexed);
+        });
+        assert_eq!(cx.opened_url(), None);
+        cx.simulate_keystrokes("ctrl-[");
+        click_link(&mut cx, "html-links-3");
+        view.read_with(&cx, |this, _| {
+            let page = this.session.current.as_ref().unwrap();
+            assert_eq!(page.blocks[page.target].text, "Writer");
+            assert!(page.indexed);
+        });
+        assert_eq!(cx.opened_url(), None);
+        click_link(&mut cx, "html-links-1");
+        view.read_with(&cx, |this, _| {
+            let page = this.session.current.as_ref().unwrap();
+            assert_eq!(page.blocks[page.target].text, "Unindexed notes");
+            assert!(!page.indexed);
+        });
+        for _ in 0..2 {
+            let center = cx.debug_bounds("back").unwrap().center();
+            cx.simulate_click(center, Default::default());
+            cx.run_until_parked();
+        }
+        click_link(&mut cx, "html-links-4");
+        assert_eq!(
+            cx.opened_url().as_deref(),
+            Some("https://example.org/a%20b?x=1&y=2#part")
+        );
+        view.update(&mut cx, |this, cx| {
+            assert_eq!(this.session.current.as_ref().unwrap().hit.name, "Atlas");
+            assert!(
+                this.session.can_go_forward(),
+                "external links must not change reader history"
+            );
             this.switch(Screen::Installed);
             cx.notify();
         });

@@ -1,4 +1,4 @@
-use crate::{Result, archive, at, format, invalid, render};
+use crate::{LocalTarget, Result, archive, at, format, invalid, render};
 use cap_std::{ambient_authority, fs::Dir};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, functions::FunctionFlags, params};
 use serde::Serialize;
@@ -37,6 +37,13 @@ pub struct Document {
     pub url: String,
     pub attribution: String,
     pub outline: Vec<Hit>,
+}
+
+/// A sanitized document with links enabled for a native client that owns navigation.
+pub struct NativeDocument {
+    pub document: Document,
+    pub path: String,
+    pub linked_symbol: Option<Hit>,
 }
 
 pub struct Library {
@@ -390,6 +397,20 @@ impl Library {
     }
 
     pub fn document(&self, id: &str) -> Result<Document> {
+        Ok(self.render_document(id, None, false)?.document)
+    }
+
+    /// Open an index entry or a normalized link within the very same installation.
+    pub fn native_document(&self, id: &str, target: Option<LocalTarget>) -> Result<NativeDocument> {
+        self.render_document(id, target, true)
+    }
+
+    fn render_document(
+        &self,
+        id: &str,
+        target: Option<LocalTarget>,
+        native_links: bool,
+    ) -> Result<NativeDocument> {
         let id = id
             .strip_prefix("installed-")
             .and_then(|s| s.parse::<i64>().ok())
@@ -397,24 +418,52 @@ impl Library {
         let (key, folder, page, fragment, attribution): (i64, String, String, Option<String>, String) = self.db.query_row(
             "SELECT s.key,s.folder,i.page,i.fragment,s.attribution FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
             [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?.ok_or_else(|| invalid("Installed symbol not found"))?;
+        let (page, fragment, active) = if let Some(target) = target {
+            let path = if Path::new(&target.path)
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm")
+                }) {
+                target.path
+            } else {
+                // DevDocs exports extensionless page keys and installs them as .html files.
+                format!("{}.html", target.path)
+            };
+            let active = self.db.query_row(
+                "SELECT id FROM symbols WHERE source_key=?1 AND page=?2 AND fragment IS ?3 ORDER BY id LIMIT 1",
+                params![key, path, target.fragment], |r| r.get(0),
+            ).optional()?;
+            (path, target.fragment, active)
+        } else {
+            (page, fragment, Some(id))
+        };
         // Include the current symbol even on very large pages, but display
         // the resulting outline in index order.
         let mut stmt = self.db.prepare("SELECT id,name,version,symbol,kind FROM (
             SELECT i.id,s.name,s.version,i.name AS symbol,i.kind FROM symbols i JOIN sources s ON s.key=i.source_key
             WHERE i.source_key=?1 AND i.page=?2 ORDER BY (i.id=?3) DESC,i.id LIMIT 500
         ) ORDER BY id")?;
-        let rows = stmt.query_map(params![key, page, id], hit)?;
+        let rows = stmt.query_map(params![key, page, active.unwrap_or(-1)], hit)?;
         let outline = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         let root = at(
             &self.content,
             Dir::open_ambient_dir(&self.content, ambient_authority()),
         )?;
         let dir = at(&folder, root.open_dir(Path::new(&folder).join("pages")))?;
-        let url = render::page(&dir, &page, fragment.as_deref())?;
-        Ok(Document {
-            url,
-            attribution,
-            outline,
+        let url = render::page(&dir, &page, fragment.as_deref(), native_links)?;
+        let linked_symbol = active.and_then(|id| {
+            let id = format!("installed-{id}");
+            outline.iter().find(|hit| hit.id == id).cloned()
+        });
+        Ok(NativeDocument {
+            document: Document {
+                url,
+                attribution,
+                outline,
+            },
+            path: page,
+            linked_symbol,
         })
     }
 }

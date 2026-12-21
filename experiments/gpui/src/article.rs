@@ -178,6 +178,7 @@ pub fn article(
                         &style,
                         find.as_ref(),
                         &scroll,
+                        view.clone(),
                     ))
                     .into_any_element()
             })
@@ -194,6 +195,7 @@ fn render_block(
     style: &TextViewStyle,
     find: Option<&super::find::Find>,
     scroll: &ListState,
+    view: WeakEntity<super::Reader>,
 ) -> Div {
     let marks = find.map(|f| f.marks(i)).unwrap_or_default();
     let marked = !marks.is_empty();
@@ -247,25 +249,52 @@ fn render_block(
             });
     }
     match b.tag.as_str() {
-        "h1" | "h2" => block
+        "h1" | "h2" if !b.has_links => block
             .font_family(MONO)
             .font_weight(FontWeight::SEMIBOLD)
             .text_2xl()
             .child(text()),
-        "h3" | "h4" | "h5" | "h6" | "dt" => block
+        "h3" | "h4" | "h5" | "h6" | "dt" if !b.has_links => block
             .text_lg()
             .font_weight(FontWeight::SEMIBOLD)
             .child(text()),
-        "figcaption" => block.text_sm().text_color(rgb(MUTED)).child(text()),
+        "figcaption" if !b.has_links => block.text_sm().text_color(rgb(MUTED)).child(text()),
         "text" => block.child(text()),
         "p" if marked && !b.html.contains("<img") => block.child(text()),
         _ => block
             .when(marked && b.tag != "pre", |d| d.bg(rgb(ACTIVE)))
+            .when(b.has_links, |d| {
+                d.debug_selector(|| format!("html-links-{i}"))
+            })
             .child(
                 TextView::html(("rich", i), b.html.clone())
                     .style(style.clone())
                     .scrollable(false)
                     .selectable(true)
+                    .on_link_click(move |url, event, _, cx| {
+                        if !match event {
+                            ClickEvent::Mouse(click) => click.up.button == MouseButton::Left,
+                            ClickEvent::Keyboard(_) => true,
+                            ClickEvent::Touch(click) => !click.long_press,
+                        } {
+                            return;
+                        }
+                        let _ = view.update(cx, |reader, cx| {
+                            match reader.session.follow_link(url) {
+                                Ok(Some(url)) => {
+                                    reader.error = None;
+                                    cx.open_url(&url);
+                                }
+                                Ok(None) => {
+                                    reader.error = None;
+                                    reader.stop_find();
+                                    reader.library.reset_focus = true;
+                                }
+                                Err(e) => reader.error = Some(e.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
                     .code_block_highlighter(move |code| {
                         let source = code.code();
                         let mut spans = highlights(&source);

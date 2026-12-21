@@ -1,6 +1,6 @@
-//! Render a deliberately small passive HTML dialect. Never forward an original
-//! tag, attribute name, URL, stylesheet or SVG to the app/webview.
-use crate::{Result, format, invalid};
+//! Deliberately small sanitized HTML dialect. Only native readers opt into
+//! validated link destinations; the webview still receives passive HTML.
+use crate::{DocumentLink, Result, format, invalid};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cap_std::fs::Dir;
 use ego_tree::NodeRef;
@@ -63,6 +63,7 @@ struct Render<'a> {
     page: &'a str,
     image_bytes: u64,
     images: usize,
+    native_links: bool,
 }
 
 impl Render<'_> {
@@ -137,6 +138,18 @@ impl Render<'_> {
                             self.out.push('"');
                         }
                     }
+                    if self.native_links
+                        && tag == "a"
+                        && let Some(href) = el.attr("href")
+                        && let Some(link) = DocumentLink::parse(self.page, href)
+                    {
+                        self.out.push_str(" href=\"");
+                        match link {
+                            DocumentLink::Offline(_) => escaped(&mut self.out, href.trim()),
+                            DocumentLink::External(url) => escaped(&mut self.out, url.as_str()),
+                        }
+                        self.out.push('"');
+                    }
                     if tag == "img"
                         && let Some(src) = el.attr("src")
                     {
@@ -161,7 +174,12 @@ impl Render<'_> {
     }
 }
 
-pub(crate) fn page(dir: &Dir, path: &str, fragment: Option<&str>) -> Result<String> {
+pub(crate) fn page(
+    dir: &Dir,
+    path: &str,
+    fragment: Option<&str>,
+    native_links: bool,
+) -> Result<String> {
     let bytes = format::read(dir, path, format::MAX_HTML)?;
     let dom = Html::parse_document(&String::from_utf8_lossy(&bytes));
     let mut render = Render {
@@ -170,6 +188,7 @@ pub(crate) fn page(dir: &Dir, path: &str, fragment: Option<&str>) -> Result<Stri
         page: path,
         image_bytes: 2 * 1024 * 1024,
         images: 128,
+        native_links,
     };
     render.node(dom.tree.root(), 0)?;
     render.out.push_str("</body></html>");
@@ -182,4 +201,46 @@ pub(crate) fn page(dir: &Dir, path: &str, fragment: Option<&str>) -> Result<Stri
         ));
     }
     Ok(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_native_output_carries_validated_links() -> Result<()> {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()).unwrap();
+        dir.write(
+            "page.html",
+            r#"
+            <base href="https://wrong.example/">
+            <p><a href="guide.html#part" onclick="call()">Guide</a>
+            <a href="https://example.org/a b?x=1&amp;y=2">Website</a>
+            <a href="javascript:call()">Script</a>
+            <a href="file:///local" data-href="https://wrong.example/">File</a>
+            <img src="https://wrong.example/image.png"></p>
+        "#,
+        )
+        .unwrap();
+        for native in [false, true] {
+            let url = page(&dir, "page.html", None, native)?;
+            let bytes = STANDARD
+                .decode(url.strip_prefix("data:text/html;base64,").unwrap())
+                .unwrap();
+            let html = String::from_utf8(bytes).unwrap();
+            assert!(
+                !html.contains("wrong.example")
+                    && !html.contains("call()")
+                    && !html.contains("file:")
+            );
+            assert_eq!(html.matches(" href=").count(), if native { 2 } else { 0 });
+            assert_eq!(html.contains("href=\"guide.html#part\""), native);
+            assert_eq!(
+                html.contains("href=\"https://example.org/a%20b?x=1&amp;y=2\""),
+                native
+            );
+        }
+        Ok(())
+    }
 }

@@ -1,13 +1,15 @@
 mod archive;
 mod format;
 mod http;
+mod links;
 pub mod remote;
 mod render;
 mod store;
 
 pub use format::{Manifest, build_pack, validate_pack};
+pub use links::{DocumentLink, LocalTarget};
 pub use remote::{DASH, DEVDOCS, Docset, DocsetVersion};
-pub use store::{BrowsePage, Document, Hit, Library, Source};
+pub use store::{BrowsePage, Document, Hit, Library, NativeDocument, Source};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

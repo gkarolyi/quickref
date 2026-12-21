@@ -1,4 +1,4 @@
-//! Resolve anchors before handing passive fragments to the native rich-text renderer.
+//! Turn sanitized HTML into virtualized native blocks and resolve anchor targets.
 use super::Result;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use scraper::{ElementRef, Html, Selector};
@@ -8,6 +8,7 @@ pub struct Block {
     pub tag: String,
     pub text: String,
     pub html: String,
+    pub has_links: bool,
 }
 
 pub fn decode(url: &str) -> Result<(Vec<Block>, usize)> {
@@ -42,8 +43,10 @@ fn collect(
     target: &mut Option<usize>,
 ) {
     let tag = node.value().name();
-    let matches =
-        |el: ElementRef<'_>| el.attr("id") == Some(anchor) || el.attr("name") == Some(anchor);
+    let matches = |el: ElementRef<'_>| {
+        el.attr("id") == Some(anchor)
+            || (el.value().name() == "a" && el.attr("name") == Some(anchor))
+    };
     if target.is_none() && matches(node) {
         *target = Some(blocks.len());
     }
@@ -74,6 +77,7 @@ fn collect(
                     tag: "text".into(),
                     text: text.into(),
                     html: String::new(),
+                    has_links: false,
                 });
             }
         }
@@ -90,6 +94,7 @@ fn collect(
                 tag: "text".into(),
                 text: alt.into(),
                 html: String::new(),
+                has_links: false,
             });
         }
         return;
@@ -107,6 +112,10 @@ fn collect(
         tag: tag.into(),
         text,
         html: node.html(),
+        has_links: node
+            .descendent_elements()
+            .chain(std::iter::once(node))
+            .any(|el| el.attr("href").is_some()),
     });
 }
 

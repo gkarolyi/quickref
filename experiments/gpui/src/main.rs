@@ -403,6 +403,13 @@ mod tests {
         );
         let installed = capture("library", "ctrl-,");
         assert!(installed != back);
+        let settings_search = capture("settings-search", "ctrl-l b e a r");
+        assert!(settings_search != installed);
+        let closed_search = capture("settings-search-closed", "escape");
+        assert!(
+            closed_search == installed,
+            "Cancel should keep Settings open"
+        );
         let restored = capture("returned", "escape");
         assert!(
             restored == back,
@@ -488,6 +495,7 @@ mod tests {
             tag: "pre".into(),
             html: format!("<pre>{text}</pre>"),
             text,
+            has_links: false,
         }]
         .into();
         page.scroll.reset(2);

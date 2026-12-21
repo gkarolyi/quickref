@@ -289,7 +289,7 @@ impl Reader {
                             .map(|&i| {
                                 let h = &page.outline[i];
                                 let hit = h.clone();
-                                let active = hit.id == page.hit.id;
+                                let active = page.indexed && hit.id == page.hit.id;
                                 div()
                                     .id(("outline", i))
                                     .debug_selector(|| format!("outline-{i}"))

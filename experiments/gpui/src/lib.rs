@@ -1,6 +1,6 @@
 mod document;
 pub use document::Block;
-use quickref_core::{Hit, Library, Source};
+use quickref_core::{DocumentLink, Hit, Library, LocalTarget, Source};
 use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -14,7 +14,9 @@ fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> 
     let mut resolved = std::collections::HashMap::new();
     let mut links = References::new();
     for (i, b) in blocks.iter().enumerate().filter(|(_, b)| {
-        matches!(b.tag.as_str(), "pre" | "code" | "p" | "dt") && !b.html.contains("<img")
+        matches!(b.tag.as_str(), "pre" | "code" | "p" | "dt")
+            && !b.html.contains("<img")
+            && !b.has_links
     }) {
         for token in NAME.find_iter(&b.text) {
             let name = token.as_str();
@@ -37,6 +39,8 @@ fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> 
 
 pub struct Page {
     pub hit: Hit,
+    pub indexed: bool,
+    path: String,
     pub references: std::rc::Rc<References>,
     pub source: Source,
     pub outline: Vec<Hit>,
@@ -47,9 +51,11 @@ pub struct Page {
     pub attribution: String,
 }
 
-// Only consume the core's passive document, never the original files or external URLs.
-fn page(db: &Library, hit: Hit) -> Result<Page> {
-    let doc = db.document(&hit.id)?;
+fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<Page> {
+    let native = db.native_document(&origin.id, destination)?;
+    let indexed = native.linked_symbol.is_some();
+    let hit = native.linked_symbol.unwrap_or(origin);
+    let doc = native.document;
     let (blocks, target) = document::decode(&doc.url)?;
     #[cfg(feature = "desktop")]
     let scroll = {
@@ -65,6 +71,8 @@ fn page(db: &Library, hit: Hit) -> Result<Page> {
         references: references(db, &hit.id, &blocks)?.into(),
         source: db.symbol_source(&hit.id)?,
         hit,
+        indexed,
+        path: native.path,
         outline: doc.outline,
         blocks: blocks.into(),
         target,
@@ -259,12 +267,30 @@ impl Session {
     }
 
     pub fn open(&mut self, hit: Hit) -> Result<()> {
-        if self.current.as_ref().is_none_or(|p| p.hit.id != hit.id) {
-            let next = page(&self.db, hit)?;
+        if self
+            .current
+            .as_ref()
+            .is_none_or(|p| !p.indexed || p.hit.id != hit.id)
+        {
+            let next = page(&self.db, hit, None)?;
             self.set_page(next);
         }
         self.cancel();
         Ok(())
+    }
+
+    /// Returns a validated browser destination, or navigates within the offline library.
+    pub fn follow_link(&mut self, href: &str) -> Result<Option<String>> {
+        let current = self.current.as_ref().ok_or("No document is open")?;
+        match DocumentLink::parse(&current.path, href).ok_or("Unsupported documentation link")? {
+            DocumentLink::External(url) => Ok(Some(url.into())),
+            DocumentLink::Offline(target) => {
+                let next = page(&self.db, current.hit.clone(), Some(target))?;
+                self.set_page(next);
+                self.cancel();
+                Ok(None)
+            }
+        }
     }
 
     fn set_page(&mut self, next: Page) {
@@ -333,7 +359,7 @@ mod tests {
         let results = s.db.search("", None)?;
         assert_eq!(results.len(), 6);
         for hit in results {
-            let target = page(&s.db, hit)?;
+            let target = page(&s.db, hit, None)?;
             assert_eq!(target.blocks[target.target].text, target.hit.name);
         }
         Ok(())
