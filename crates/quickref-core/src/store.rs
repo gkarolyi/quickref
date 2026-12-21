@@ -112,6 +112,7 @@ impl Library {
             );
             CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);
             CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);
+            CREATE INDEX IF NOT EXISTS symbols_picker_browse ON symbols(folded);
             CREATE TABLE IF NOT EXISTS picker_scope (
                 slot INTEGER PRIMARY KEY CHECK (slot=1),
                 source_key INTEGER NOT NULL REFERENCES sources(key) ON DELETE CASCADE
@@ -374,14 +375,26 @@ impl Library {
             (_, _, Some(_)) => "instr(',' || :slugs || ',', ',' || s.slug || ',') > 0 AND",
             _ => "",
         };
+        let (ranking, eligible, order) = if term.is_empty() {
+            // Browse directly in index order instead of scoring and sorting the library.
+            ("", "1", "i.folded,i.id")
+        } else {
+            (
+                ",picker_rank(i.name,i.folded,:query,:term) AS rank",
+                // Let SQLite cheaply skip names that can't contain a subsequence.
+                "instr(i.folded,substr(:term,1,1)) > 0 AND rank IS NOT NULL",
+                "rank,length(i.name),i.folded,s.slug,s.version,i.id",
+            )
+        };
         let mut stmt = self.db.prepare_cached(&format!(
-            "SELECT i.id,s.name,s.version,i.name,i.kind,picker_rank(i.name,i.folded,:query,:term) AS rank
+            "SELECT i.id,s.name,s.version,i.name,i.kind{ranking}
              FROM sources s JOIN symbols i ON s.key=i.source_key
-             WHERE {filter} rank IS NOT NULL
-             ORDER BY rank,length(i.name),i.folded,s.slug,s.version,i.id LIMIT 40"
+             WHERE {filter} {eligible} ORDER BY {order} LIMIT 40"
         ))?;
-        let mut bindings: Vec<(&str, &dyn rusqlite::ToSql)> =
-            vec![(":query", &query), (":term", &term)];
+        let mut bindings: Vec<(&str, &dyn rusqlite::ToSql)> = Vec::with_capacity(4);
+        if !term.is_empty() {
+            bindings.extend([(":query", &query as &dyn rusqlite::ToSql), (":term", &term)]);
+        }
         if let Some(slug) = slug.as_ref() {
             bindings.push((":slug", slug));
         }
@@ -395,7 +408,11 @@ impl Library {
         Ok(rows
             .map(|row| {
                 let hit = row?;
-                let ranges = symbol_search::ranges(&hit.name, query, &term);
+                let ranges = if term.is_empty() {
+                    vec![]
+                } else {
+                    symbol_search::ranges(&hit.name, query, &term)
+                };
                 Ok(SymbolMatch { hit, ranges })
             })
             .collect::<rusqlite::Result<_>>()?)

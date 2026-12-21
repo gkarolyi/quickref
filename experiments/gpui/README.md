@@ -53,7 +53,20 @@ env -u DISPLAY -u WAYLAND_DISPLAY VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_ic
 
 Install the build prerequisites before compiling. On other Linux distributions adjust the Lavapipe ICD filename. On macOS try the same `mise exec` command without the Linux environment settings (Metal; not verified here).
 
-The capture test writes empty reader, reader, picker, anchor, history, Library, onboarding, discovery, import and Find frames under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow `unified.png` layout reserves room for native controls; it cannot verify AppKit.
+The capture test writes empty reader, reader, picker, recent symbols, anchor, history, Library, onboarding, discovery, import and Find frames under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow `unified.png` layout reserves room for native controls; it cannot verify AppKit.
+
+## Search latency
+
+Run `mise run gpui:bench-search` to measure warm SQLite lookup, ranking, and highlight range generation in a release build. The benchmark generates 100,000 symbols across four versions of a synthetic docset and reports 25 samples per query, with no timing assertions. It measures neither keystroke-to-paint latency nor document loading.
+
+One ARM64 Linux run (p95 in ms):
+
+| Scope | Browse | One character | Qualified exact | Fuzzy initials | Miss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All 100,000 symbols | 0.03 | 15.68 | 17.12 | 11.60 | 9.45 |
+| One 25,000-symbol version | 0.02 | 4.44 | 6.17 | 3.68 | 2.92 |
+
+Indexed browsing reduced global empty-query p95 from 17.81 ms to 0.03 ms in this benchmark. Nonempty global queries still scan the index synchronously; these results do not establish that multi-docset libraries stay within a frame budget.
 
 ## Evidence and limits
 
