@@ -2,6 +2,8 @@
 
 This is an independent Cargo workspace, not a replacement for the desktop app. It imports the bundled Orbit pack and Survey Dash docset into a fresh temporary `quickref-core` library. No user database or network access is needed after dependency setup.
 
+From the repository root use `mise run gpui:setup` once, `mise run gpui` for the desktop, `mise run gpui:test` for formatting and offline tests, or `mise run gpui:render` for the full suite and PNG captures (including the narrow `unified.png` layout). The two test tasks share a build cache. On Linux the render task defaults to Lavapipe if installed; set `VK_DRIVER_FILES` to override the ICD. To reclaim space, run `mise exec -- cargo clean --manifest-path experiments/gpui/Cargo.toml`.
+
 From the repository root, on a machine with the [GPUI platform prerequisites](https://gpui.rs/docs/platforms/macos/) and a graphics session:
 
 ```sh

@@ -2,6 +2,32 @@
 bun = "1.4.5"
 rust = "1.100.1"
 
+[tasks."gpui:setup"]
+dir = "{{config_root}}/experiments/gpui"
+description = "Fetch locked GPUI dependencies for offline work"
+run = "cargo fetch --locked"
+
+[tasks.gpui]
+dir = "{{config_root}}/experiments/gpui"
+description = "Run the experimental native QuickRef desktop app"
+run = "cargo run --locked"
+
+[tasks."gpui:test"]
+dir = "{{config_root}}/experiments/gpui"
+description = "Run GPUI session and interaction tests without a display"
+run = ["cargo fmt --check", "cargo test --features ui-tests --frozen"]
+
+[tasks."gpui:render"]
+dir = "{{config_root}}/experiments/gpui"
+description = "Run offline GPUI tests and render artifacts/gpui without a display"
+run = '''
+unset DISPLAY WAYLAND_DISPLAY
+if [ "$(uname -s)" = Linux ] && [ -z "${VK_DRIVER_FILES:-}" ] && [ -f /usr/share/vulkan/icd.d/lvp_icd.json ]; then
+  export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+fi
+cargo test --features ui-tests --frozen -- --include-ignored
+'''
+
 [tasks.setup]
 description = "Install locked frontend dependencies"
 run = "bun install --frozen-lockfile"
