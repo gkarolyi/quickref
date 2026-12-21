@@ -19,7 +19,7 @@ fn field_width() -> Div {
     div().w_full().max_w(px(490.))
 }
 
-fn symbol(hit: &Hit) -> Div {
+fn symbol(hit: &Hit, ranges: &[std::ops::Range<usize>]) -> Div {
     let glyph = match hit.kind.to_ascii_lowercase().as_str() {
         "function" | "method" => "ƒ",
         "class" | "type" => "T",
@@ -33,7 +33,24 @@ fn symbol(hit: &Hit) -> Div {
         .font_family(MONO)
         .text_sm()
         .child(div().text_color(rgb(CYAN)).child(glyph))
-        .child(div().truncate().child(hit.name.clone()))
+        .child(div().min_w_0().flex_1().truncate().when_else(
+            ranges.is_empty(),
+            |d| d.child(hit.name.clone()),
+            |d| {
+                d.child(StyledText::new(hit.name.clone()).with_highlights(
+                    ranges.iter().cloned().map(|range| {
+                        (
+                            range,
+                            HighlightStyle {
+                                color: Some(rgb(CYAN).into()),
+                                font_weight: Some(FontWeight::SEMIBOLD),
+                                ..Default::default()
+                            },
+                        )
+                    }),
+                ))
+            },
+        ))
 }
 
 impl Reader {
@@ -303,7 +320,7 @@ impl Reader {
                                     .border_color(rgb(if active { BLUE } else { SIDEBAR }))
                                     .when(active, |d| d.bg(rgb(ACTIVE)))
                                     .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
-                                    .child(symbol(h))
+                                    .child(symbol(h, &[]))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.error = this
                                             .session
@@ -404,7 +421,8 @@ impl Reader {
                             .max_h(px(256.))
                             .overflow_y_scroll()
                             .track_scroll(&p.scroll)
-                            .children(p.results.iter().enumerate().map(|(i, h)| {
+                            .children(p.results.iter().enumerate().map(|(i, m)| {
+                                let h = &m.hit;
                                 let hit = h.clone();
                                 let active = i == p.selected;
                                 div()
@@ -421,15 +439,20 @@ impl Reader {
                                     .border_color(rgb(if active { BLUE } else { PANEL }))
                                     .when(active, |d| d.bg(rgb(ACTIVE)))
                                     .when(!active, |d| d.hover(|d| d.bg(rgb(RULE))))
-                                    .child(symbol(h))
-                                    .when(!p.scoped, |d| {
-                                        d.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(MUTED))
-                                                .child(format!("{} {}", h.source, h.version)),
-                                        )
-                                    })
+                                    .child(symbol(h, &m.ranges))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .max_w(relative(0.42))
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child(if p.scoped {
+                                                h.kind.clone()
+                                            } else {
+                                                format!("{} {}", h.source, h.version)
+                                            }),
+                                    )
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.error = this
                                             .session

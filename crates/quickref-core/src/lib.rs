@@ -5,11 +5,13 @@ mod links;
 pub mod remote;
 mod render;
 mod store;
+mod symbol_search;
 
 pub use format::{Manifest, build_pack, validate_pack};
 pub use links::{DocumentLink, LocalTarget};
 pub use remote::{DASH, DEVDOCS, Docset, DocsetVersion};
 pub use store::{BrowsePage, Document, Hit, Library, NativeDocument, Source};
+pub use symbol_search::SymbolMatch;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

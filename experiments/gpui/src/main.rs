@@ -643,7 +643,7 @@ mod tests {
             let picker = r.session.picker.as_ref().unwrap();
             assert_eq!(picker.source.as_ref().unwrap().name, "Survey Field Guide");
             assert_eq!(picker.query, "bear");
-            assert_eq!(picker.results[0].name, "bearing");
+            assert_eq!(picker.results[0].hit.name, "bearing");
         });
         cx.simulate_keystrokes("escape");
         cx.simulate_keystrokes("ctrl-f r o t");
@@ -663,7 +663,8 @@ mod tests {
             let p = r.session.picker.as_ref().unwrap();
             assert!(p.scoped);
             assert_eq!(p.query, "rotate");
-            assert_eq!(p.results[p.selected].name, "rotateAxis");
+            assert_eq!(p.results[p.selected].hit.name, "rotateAxis");
+            assert_eq!(p.results[p.selected].ranges, [0..6]);
             assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotate");
         });
         cx.simulate_keystrokes("escape");

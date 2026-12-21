@@ -22,6 +22,21 @@ fn scope_before_limit_and_remove_one_copy() {
     let hits = library.search_version("item", "api", "2").unwrap();
     assert_eq!(hits.len(), 40);
     assert!(hits.iter().all(|h| h.version == "2"));
+    let sources = library.sources().unwrap();
+    let scope = sources.iter().find(|s| s.version == "2").unwrap();
+    let scoped = library.search_picker("itm", Some(scope)).unwrap();
+    assert_eq!(scoped.len(), 40);
+    assert!(scoped.iter().all(|m| m.hit.version == "2"));
+    assert_eq!(scoped[0].ranges, [0..2, 3..4]);
+    let exact = library.search_picker("API:item247", None).unwrap();
+    assert_eq!(exact[0].hit.name, "item247");
+    assert_eq!(exact[0].ranges, [0..7]);
+    assert!(
+        library
+            .search_picker("API:item247", Some(scope))
+            .unwrap()
+            .is_empty()
+    );
     let id = &hits[0].id;
     library.remove_version("api", "1").unwrap();
     assert!(library.remove_version("api", "1").is_err());

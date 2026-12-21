@@ -1,4 +1,6 @@
-use crate::{LocalTarget, Result, archive, at, format, invalid, render};
+use crate::{
+    LocalTarget, Result, SymbolMatch, archive, at, format, invalid, render, symbol_search,
+};
 use cap_std::{ambient_authority, fs::Dir};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, functions::FunctionFlags, params};
 use serde::Serialize;
@@ -126,6 +128,19 @@ impl Library {
             2,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
             |ctx| Ok(rank(ctx.get_raw(0).as_str()?, ctx.get_raw(1).as_str()?)),
+        )?;
+        db.create_scalar_function(
+            "picker_rank",
+            4,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                Ok(symbol_search::score(
+                    ctx.get_raw(0).as_str()?,
+                    ctx.get_raw(1).as_str()?,
+                    ctx.get_raw(2).as_str()?,
+                    ctx.get_raw(3).as_str()?,
+                ))
+            },
         )?;
         Ok(Self {
             root: root.to_path_buf(),
@@ -302,6 +317,73 @@ impl Library {
             return Ok(vec![]);
         }
         self.ranked(&query.trim().to_lowercase(), Some(slug), Some(version))
+    }
+
+    /// Ranked picker results. An explicit scope selects one installation and
+    /// treats colons literally; otherwise a known `source:query` prefix can scope
+    /// all versions of a source without interfering with `Type::method`.
+    pub fn search_picker(&self, query: &str, scope: Option<&Source>) -> Result<Vec<SymbolMatch>> {
+        if query.len() > 4096 {
+            return Ok(vec![]);
+        }
+        let mut query = query.trim();
+        let mut slug = scope.map(|s| s.id.as_str());
+        let version = scope.map(|s| s.version.as_str());
+        let sources;
+        let mut slugs = None;
+        if scope.is_none()
+            && let Some((prefix, term)) = query.split_once(':')
+            && !term.starts_with(':')
+        {
+            sources = self.sources()?;
+            let key = prefix.to_lowercase();
+            if let Some(source) = sources.iter().find(|s| s.id == key) {
+                slug = Some(source.id.as_str());
+                query = term.trim();
+            } else {
+                let matching: Vec<_> = sources
+                    .iter()
+                    .filter(|s| s.name.to_lowercase() == key)
+                    .map(|s| s.id.as_str())
+                    .collect();
+                if !matching.is_empty() {
+                    slugs = Some(matching.join(","));
+                    query = term.trim();
+                }
+            }
+        }
+        let term = query.to_lowercase();
+        let filter = match (slug, version, slugs.as_ref()) {
+            (Some(_), Some(_), _) => "s.slug=:slug AND s.version=:version AND",
+            (Some(_), None, _) => "s.slug=:slug AND",
+            (_, _, Some(_)) => "instr(',' || :slugs || ',', ',' || s.slug || ',') > 0 AND",
+            _ => "",
+        };
+        let mut stmt = self.db.prepare_cached(&format!(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,picker_rank(i.name,i.folded,:query,:term) AS rank
+             FROM sources s JOIN symbols i ON s.key=i.source_key
+             WHERE {filter} rank IS NOT NULL
+             ORDER BY rank,length(i.name),i.folded,s.slug,s.version,i.id LIMIT 40"
+        ))?;
+        let mut bindings: Vec<(&str, &dyn rusqlite::ToSql)> =
+            vec![(":query", &query), (":term", &term)];
+        if let Some(slug) = slug.as_ref() {
+            bindings.push((":slug", slug));
+        }
+        if let Some(version) = version.as_ref() {
+            bindings.push((":version", version));
+        }
+        if let Some(slugs) = slugs.as_ref() {
+            bindings.push((":slugs", slugs));
+        }
+        let rows = stmt.query_map(bindings.as_slice(), hit)?;
+        Ok(rows
+            .map(|row| {
+                let hit = row?;
+                let ranges = symbol_search::ranges(&hit.name, query, &term);
+                Ok(SymbolMatch { hit, ranges })
+            })
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     /// Resolve by symbol ID rather than a possibly ambiguous display name.

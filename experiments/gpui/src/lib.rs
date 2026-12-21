@@ -1,6 +1,6 @@
 mod document;
 pub use document::Block;
-use quickref_core::{DocumentLink, Hit, Library, LocalTarget, Source};
+use quickref_core::{DocumentLink, Hit, Library, LocalTarget, Source, SymbolMatch};
 use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -86,7 +86,7 @@ pub struct Picker {
     pub scoped: bool,
     pub source: Option<Source>,
     pub query: String,
-    pub results: Vec<Hit>,
+    pub results: Vec<SymbolMatch>,
     pub selected: usize,
     #[cfg(feature = "desktop")]
     pub scroll: gpui::ScrollHandle,
@@ -198,10 +198,7 @@ impl Session {
     }
 
     pub fn search_in(&mut self, source: Option<Source>, query: String) -> Result<()> {
-        let results = match &source {
-            Some(s) => self.db.search_version(&query, &s.id, &s.version)?,
-            None => self.db.search(&query, None)?,
-        };
+        let results = self.db.search_picker(&query, source.as_ref())?;
         self.picker = Some(Picker {
             scoped: source.is_some(),
             source,
@@ -259,7 +256,7 @@ impl Session {
             .picker
             .as_ref()
             .and_then(|p| p.results.get(p.selected))
-            .cloned()
+            .map(|m| m.hit.clone())
         else {
             return Ok(());
         };
@@ -385,7 +382,7 @@ mod tests {
                 .unwrap()
                 .results
                 .iter()
-                .filter(|h| h.name == "rotate")
+                .filter(|m| m.hit.name == "rotate")
                 .count(),
             1
         );
@@ -409,7 +406,9 @@ mod tests {
         p.selected = p
             .results
             .iter()
-            .position(|h| h.name == "rotate" && h.source != s.current.as_ref().unwrap().hit.source)
+            .position(|m| {
+                m.hit.name == "rotate" && m.hit.source != s.current.as_ref().unwrap().hit.source
+            })
             .unwrap();
         s.commit()?;
         let current = s.current.as_ref().unwrap();
