@@ -123,6 +123,25 @@ impl Session {
 
     pub fn refresh(&mut self) -> Result<()> {
         self.sources = self.db.sources()?;
+        let installed = |p: &Page| {
+            self.sources
+                .iter()
+                .any(|s| s.id == p.source.id && s.version == p.source.version)
+        };
+        self.back.retain(installed);
+        self.forward.retain(installed);
+        if !installed(&self.current) {
+            let sample = self
+                .db
+                .search_version("rotate", "orbit", "1.2.0")?
+                .into_iter()
+                .next()
+                .ok_or("Missing sample")?;
+            self.current = page(&self.db, sample)?;
+        }
+        if let Some(p) = &self.picker {
+            self.search_in(p.source.clone(), p.query.clone())?;
+        }
         Ok(())
     }
 

@@ -20,6 +20,7 @@ pub(super) struct Discovery {
     filter: Entity<InputState>,
     choices: BTreeSet<&'static str>,
     entries: Vec<Docset>,
+    versions: Option<(String, String, Vec<quickref_core::DocsetVersion>)>,
     provider: &'static str,
 }
 
@@ -38,6 +39,7 @@ impl Discovery {
             filter,
             choices: BTreeSet::new(),
             entries: vec![],
+            versions: None,
             provider: DEVDOCS,
         }
     }
@@ -333,6 +335,47 @@ impl Reader {
                     .text_color(rgb(CYAN))
                     .child(self.library.status.clone()),
             )
+            .when_some(state.versions.as_ref(), |d, (id, name, versions)| {
+                d.child(
+                    div()
+                        .bg(rgb(PANEL))
+                        .p_3()
+                        .rounded_md()
+                        .child(
+                            div()
+                                .flex()
+                                .justify_between()
+                                .items_center()
+                                .child(format!("{name} · Choose a version"))
+                                .child(button("close-versions", "Close").on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.library.discovery.versions = None;
+                                        cx.notify();
+                                    },
+                                ))),
+                        )
+                        .child(
+                            div()
+                                .id("versions")
+                                .max_h(px(120.))
+                                .overflow_y_scroll()
+                                .child(div().flex().gap_2().flex_wrap().children(
+                                    versions.iter().enumerate().map(|(i, v)| {
+                                        let request = Request::Exact {
+                                            provider: DASH.into(),
+                                            id: id.clone(),
+                                            name: name.clone(),
+                                            version: Some(v.id.clone()),
+                                        };
+                                        button(("version", i), format!("Install {}", v.label))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.install(vec![request.clone()], cx)
+                                            }))
+                                    }),
+                                )),
+                        ),
+                )
+            })
             .when(entries.is_empty() && !state.entries.is_empty(), |d| {
                 d.child(label("No matches. Try a different name or provider."))
             })
@@ -362,6 +405,15 @@ impl Reader {
                             .when(doc.size > 0, |d| {
                                 d.child(label(format!("{:.1} MB", doc.size as f64 / 1e6)))
                             })
+                            .when(doc.provider == DASH, |d| {
+                                let id = doc.id.clone();
+                                let name = doc.name.clone();
+                                d.child(button(("versions", i), "Versions").on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.load_versions(id.clone(), name.clone(), cx)
+                                    },
+                                )))
+                            })
                             .child(
                                 button(("download", i), "Install")
                                     .when(!self.library.busy, |d| {
@@ -375,12 +427,45 @@ impl Reader {
             )
     }
 
+    fn load_versions(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        if self.library.busy {
+            return;
+        }
+        self.library.discovery.versions = None;
+        self.library.busy = true;
+        self.library.status = format!("Checking versions of {name}…");
+        self.error = None;
+        cx.notify();
+        let root = self.session.root.clone();
+        let slug = id.clone();
+        let task = cx.background_spawn(async move {
+            Library::open(&root).and_then(|db| db.versions(DASH, &slug))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.library.busy = false;
+                this.library.status.clear();
+                match result {
+                    Ok(v) if v.is_empty() => {
+                        this.library.status = format!("No alternate versions published for {name}.")
+                    }
+                    Ok(v) => this.library.discovery.versions = Some((id, name, v)),
+                    Err(e) => this.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn load_catalog(&mut self, provider: &'static str, cx: &mut Context<Self>) {
         if self.library.busy {
             return;
         }
         self.library.busy = true;
         self.library.discovery.entries.clear();
+        self.library.discovery.versions = None;
         self.library.discovery.provider = provider;
         self.library.status = format!("Loading {provider} catalog…");
         self.error = None;

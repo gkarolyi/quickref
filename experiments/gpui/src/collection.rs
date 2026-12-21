@@ -18,6 +18,7 @@ pub enum Screen {
 pub struct Collection {
     pub screen: Screen,
     pub reset_focus: bool,
+    pending_removal: Option<Source>,
     filter: Entity<InputState>,
     discovery: Discovery,
     status: String,
@@ -43,6 +44,7 @@ impl Collection {
             discovery: Discovery::new(window, cx),
             filter,
             reset_focus: false,
+            pending_removal: None,
             status: String::new(),
             busy: false,
         }
@@ -95,6 +97,7 @@ impl Reader {
         }
         self.library.screen = screen;
         self.library.reset_focus = true;
+        self.library.pending_removal = None;
         self.error = None;
     }
 
@@ -186,8 +189,9 @@ impl Reader {
                 let rows = self.session.sources.iter().filter(|s| format!("{} {} {}",s.name,s.id,s.version).to_lowercase().contains(&query)).collect::<Vec<_>>();
                 d.child(div().text_sm().text_color(rgb(MUTED)).child("Search a specific version or manage your offline copies."))
                     .child(div().mt_2().bg(rgb(SIDEBAR)).border_1().border_color(rgb(RULE)).rounded_md().p_2().child(Input::new(&self.library.filter)))
-                    .child(div().mt_4().flex().gap_3().items_center().child(label("DOCSET").flex_1()).child(label("VERSION").w(px(84.))).child(label("SOURCE ID").w(px(106.))).child(div().w(px(82.))))
+                    .child(div().mt_4().flex().gap_3().items_center().child(label("DOCSET").flex_1()).child(label("VERSION").w(px(84.))).child(label("SOURCE ID").w(px(106.))).child(div().w(px(124.))))
                     .child(div().id("installed-rows").flex_1().min_h_0().overflow_y_scroll().when(rows.is_empty(),|d|d.child(label("No installed documentation matches.").mt_4())).children(rows.into_iter().enumerate().map(|(i,s)|self.installed_row(i,s,cx))))
+                    .when_some(self.library.pending_removal.clone(), |d,source|d.child(self.removal_prompt(source,cx)))
                     .child(div().flex().justify_end().child(button("add-docs","+ Add documentation").on_click(cx.listener(|this,_,_,cx| {this.switch(Screen::Discover);cx.notify();}))))
             })
             .when(screen==Screen::Import,|d|d.child(div().text_sm().text_color(rgb(MUTED)).child("Choose a local Dash .docset, QuickRef pack or supported archive. Imported copies remain available offline."))
@@ -198,6 +202,7 @@ impl Reader {
 
     fn installed_row(&self, i: usize, s: &Source, cx: &mut Context<Self>) -> Div {
         let source = s.clone();
+        let removal = s.clone();
         let id = s.id.clone();
         let bundled = matches!(
             (s.id.as_str(), s.version.as_str()),
@@ -268,6 +273,86 @@ impl Reader {
                         cx.notify();
                     })),
             )
+            .child(div().w(px(32.)).when(!bundled, |d| {
+                d.child(
+                    div()
+                        .id(("remove", i))
+                        .debug_selector(|| format!("remove-{i}"))
+                        .rounded_md()
+                        .p_1()
+                        .text_color(rgb(MUTED))
+                        .child("×")
+                        .when(!self.library.busy, |d| {
+                            d.cursor_pointer()
+                                .hover(|d| d.bg(rgb(PANEL)).text_color(rgb(ERROR)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.library.pending_removal = Some(removal.clone());
+                                    cx.notify();
+                                }))
+                        }),
+                )
+            }))
+    }
+
+    fn removal_prompt(&self, source: Source, cx: &mut Context<Self>) -> Div {
+        div()
+            .rounded_md()
+            .p_3()
+            .bg(rgb(PANEL))
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .child(format!("Remove {} {}?", source.name, source.version))
+                    .child(label(format!(
+                        "Only the offline copy of {} will be removed.",
+                        source.id
+                    ))),
+            )
+            .child(
+                button("cancel-remove", "Cancel").on_click(cx.listener(|this, _, _, cx| {
+                    this.library.pending_removal = None;
+                    cx.notify();
+                })),
+            )
+            .child(
+                button("confirm-remove", "Remove")
+                    .debug_selector(|| "confirm-remove".into())
+                    .text_color(rgb(ERROR))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.library.busy {
+                            return;
+                        }
+                        this.library.pending_removal = None;
+                        this.library.busy = true;
+                        this.library.status = "Removing offline copy…".into();
+                        let root = this.session.root.clone();
+                        let source = source.clone();
+                        let task = cx.background_spawn(async move {
+                            Library::open(&root)
+                                .and_then(|mut db| db.remove_version(&source.id, &source.version))
+                        });
+                        cx.spawn(async move |this, cx| {
+                            let result = task.await;
+                            let _ = this.update(cx, |this, cx| {
+                                this.library.busy = false;
+                                this.library.status.clear();
+                                this.error = this
+                                    .session
+                                    .refresh()
+                                    .err()
+                                    .map(|e| e.to_string())
+                                    .or_else(|| result.err().map(|e| e.to_string()));
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        cx.notify();
+                    })),
+            )
     }
 
     fn choose_path(&mut self, directories: bool, cx: &mut Context<Self>) {
@@ -318,8 +403,15 @@ impl Reader {
                 this.library.status.clear();
                 match result {
                     Ok(source) => {
-                        this.switch(Screen::Installed);
+                        if this.library.screen == Screen::Import {
+                            this.switch(Screen::Installed);
+                        }
                         this.error = this.session.refresh().err().map(|e| e.to_string());
+                        if this.session.welcome
+                            && let Err(e) = this.session.finish_welcome()
+                        {
+                            this.error = Some(e.to_string());
+                        }
                         this.library.status =
                             format!("Installed {} {}", source.name, source.version);
                     }
@@ -333,5 +425,57 @@ impl Reader {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(all(test, feature = "ui-tests"))]
+mod tests {
+    use super::{Screen, Session};
+    use gpui::{TestAppContext, VisualTestContext};
+    use std::fs;
+
+    #[gpui::test]
+    async fn install_and_remove_local_copy(cx: &mut TestAppContext) {
+        let pack = tempfile::tempdir().unwrap();
+        let root = pack.path();
+        fs::create_dir(root.join("pages")).unwrap();
+        fs::write(root.join("manifest.json"),r#"{"format_version":1,"id":"atlas","name":"Atlas","version":"2","attribution":"Local example"}"#).unwrap();
+        fs::write(
+            root.join("symbols.json"),
+            r#"[{"name":"Atlas","kind":"Class","target":"index.html"}]"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("pages/index.html"),
+            "<h1>Atlas</h1><p>Offline document</p>",
+        )
+        .unwrap();
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), |w, cx| {
+                    crate::open_reader(Session::fixtures().unwrap(), w, cx)
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+        view.update(&mut cx, |this, cx| {
+            this.switch(Screen::Import);
+            this.import(root.into(), cx);
+        });
+        cx.run_until_parked();
+        view.read_with(&cx, |this, _| {
+            assert_eq!(this.session.sources.len(), 3, "{:?}", this.error)
+        });
+        for selector in ["remove-0", "confirm-remove"] {
+            let pos = cx.debug_bounds(selector).expect(selector).center();
+            cx.simulate_click(pos, Default::default());
+            cx.run_until_parked();
+        }
+        view.read_with(&cx, |this, _| {
+            assert_eq!(this.session.sources.len(), 2, "{:?}", this.error)
+        });
+        assert!(root.join("pages/index.html").exists());
     }
 }
