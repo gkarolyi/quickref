@@ -16,7 +16,16 @@ const POPULAR: &[(&str, &str)] = &[
     ("C++", "C+"),
 ];
 
+#[derive(Default)]
+struct Batch {
+    queued: std::collections::VecDeque<Request>,
+    active: usize,
+    ready: Vec<Source>,
+    failures: Vec<String>,
+}
+
 pub(super) struct Discovery {
+    batch: Batch,
     filter: Entity<InputState>,
     choices: BTreeSet<&'static str>,
     entries: Vec<Docset>,
@@ -40,6 +49,7 @@ impl Discovery {
         .detach();
         Self {
             filter,
+            batch: Default::default(),
             choices: BTreeSet::new(),
             entries: vec![],
             versions: None,
@@ -262,13 +272,27 @@ impl Reader {
                             },
                         )))
                         .child(
-                            button("samples", "Try sample docs →")
-                                .debug_selector(|| "samples".into())
-                                .text_color(rgb(BLUE))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.switch(Screen::Reader);
-                                    cx.notify();
-                                })),
+                            button(
+                                "samples",
+                                if self.library.discovery.batch.ready.is_empty() {
+                                    "Try sample docs →"
+                                } else {
+                                    "Continue to reader →"
+                                },
+                            )
+                            .debug_selector(|| "samples".into())
+                            .text_color(rgb(BLUE))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.switch(Screen::Reader);
+                                if let Some(source) = this.library.discovery.batch.ready.first() {
+                                    this.error = this
+                                        .session
+                                        .search_in(Some(source.clone()), String::new())
+                                        .err()
+                                        .map(|e| e.to_string());
+                                }
+                                cx.notify();
+                            })),
                         ),
                 )
                 .child(label(self.library.status.clone()));
@@ -538,62 +562,70 @@ impl Reader {
         self.library.status = "Preparing downloads…".into();
         self.error = None;
         cx.notify();
+        self.library.discovery.batch = Batch {
+            queued: jobs.into(),
+            ..Default::default()
+        };
+        // Cap simultaneous archive decompression and page indexing.
+        for _ in 0..2 {
+            self.start_next(cx);
+        }
+    }
+
+    fn start_next(&mut self, cx: &mut Context<Self>) {
+        let batch = &mut self.library.discovery.batch;
+        let Some(job) = batch.queued.pop_front() else {
+            return;
+        };
+        batch.active += 1;
         let root = self.session.root.clone();
         let (tx, mut rx) = mpsc::channel::<String>(1);
         let task = cx.background_spawn(async move {
             let mut db = Library::open(&root).map_err(|e| e.to_string())?;
-            let mut installed = Vec::new();
-            let mut failures = Vec::new();
             let mut tx = tx;
-            for job in jobs {
-                let (provider, id, name, version) = match job {
-                    Request::Popular(name) => {
-                        let catalog = db.catalog(DEVDOCS, false).map_err(|e| e.to_string())?;
-                        let Some(entry) = resolve(&catalog, name) else {
-                            failures.push(format!("{name} unavailable in DevDocs"));
-                            continue;
-                        };
-                        (DEVDOCS.into(), entry.id.clone(), name.to_string(), None)
-                    }
-                    Request::Exact {
-                        provider,
-                        id,
-                        name,
-                        version,
-                    } => (provider, id, name, version),
-                };
-                let result = db.install_docset_with_progress(
-                    &provider,
-                    &id,
-                    version.as_deref(),
-                    |progress| {
-                        let stage = match progress {
-                            InstallProgress::Downloading {
-                                received, total, ..
-                            } => format!(
-                                "{:.1} MB{}",
-                                received as f64 / 1e6,
-                                total
-                                    .map(|n| format!(" of {:.1} MB", n as f64 / 1e6))
-                                    .unwrap_or_default()
-                            ),
-                            stage => format!("{stage:?}"),
-                        };
-                        let _ = tx.try_send(format!("{name} · {stage}"));
-                    },
-                );
-                match result {
-                    Ok(_) => installed.push(name),
-                    Err(e) => failures.push(format!("{name}: {e}")),
+            let (provider, id, name, version) = match job {
+                Request::Popular(name) => {
+                    let catalog = db.catalog(DEVDOCS, false).map_err(|e| e.to_string())?;
+                    let Some(entry) = resolve(&catalog, name) else {
+                        return Err(format!("{name} unavailable in DevDocs"));
+                    };
+                    (DEVDOCS.into(), entry.id.clone(), name.to_string(), None)
                 }
-            }
-            Ok::<_, String>((installed, failures))
+                Request::Exact {
+                    provider,
+                    id,
+                    name,
+                    version,
+                } => (provider, id, name, version),
+            };
+            let result =
+                db.install_docset_with_progress(&provider, &id, version.as_deref(), |progress| {
+                    let stage = match progress {
+                        InstallProgress::Downloading {
+                            received, total, ..
+                        } => format!(
+                            "{:.1} MB{}",
+                            received as f64 / 1e6,
+                            total
+                                .map(|n| format!(" of {:.1} MB", n as f64 / 1e6))
+                                .unwrap_or_default()
+                        ),
+                        stage => format!("{stage:?}"),
+                    };
+                    let _ = tx.try_send(format!("{name} · {stage}"));
+                });
+            result
+                .map(|source| (name.clone(), source))
+                .map_err(|e| format!("{name}: {e}"))
         });
         cx.spawn(async move |this, cx| {
             while let Some(status) = rx.next().await {
                 if this
                     .update(cx, |this, cx| {
-                        this.library.status = status;
+                        this.library.status = format!(
+                            "{} ready · {status}",
+                            this.library.discovery.batch.ready.len()
+                        );
                         cx.notify();
                     })
                     .is_err()
@@ -603,33 +635,34 @@ impl Reader {
             }
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.library.busy = false;
-                this.library.status.clear();
+                let state = &mut this.library.discovery;
+                let batch = &mut state.batch;
+                batch.active -= 1;
                 match result {
-                    Err(message) => this.error = Some(message),
-                    Ok((installed, failures)) => {
-                        for name in &installed {
-                            this.library.discovery.choices.remove(name.as_str());
+                    Ok((name, source)) => {
+                        state.choices.remove(name.as_str());
+                        batch.ready.push(source);
+                        if let Err(e) = this.session.refresh() {
+                            batch.failures.push(e.to_string());
                         }
-                        if !installed.is_empty() {
-                            this.library.status = format!("Installed {}", installed.join(", "));
-                            if this.session.welcome
-                                && let Err(e) = this.session.finish_welcome()
-                            {
-                                this.error = Some(e.to_string());
-                            }
-                            if this.library.screen == Screen::Welcome && failures.is_empty() {
-                                this.switch(Screen::Installed);
-                            }
-                        }
-                        if !failures.is_empty() {
-                            this.error = Some(failures.join(" · "));
+                        if this.session.welcome
+                            && let Err(e) = this.session.finish_welcome()
+                        {
+                            batch.failures.push(e.to_string());
                         }
                     }
+                    Err(e) => batch.failures.push(e),
                 }
-                if let Err(e) = this.session.refresh() {
-                    this.error = Some(e.to_string());
+                this.library.busy = batch.active > 0 || !batch.queued.is_empty();
+                this.library.status = format!(
+                    "{} ready · {} remaining",
+                    batch.ready.len(),
+                    batch.active + batch.queued.len()
+                );
+                if !batch.failures.is_empty() {
+                    this.error = Some(batch.failures.join(" · "));
                 }
+                this.start_next(cx);
                 cx.notify();
             });
         })
