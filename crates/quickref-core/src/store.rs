@@ -211,6 +211,41 @@ impl Library {
         Ok(source)
     }
 
+    /// Unpublish one installed copy, never the original import path. Commit the
+    /// index first: a failed transaction must not destroy a readable docset.
+    pub fn remove_version(&mut self, slug: &str, version: &str) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let (key, folder): (i64, String) = tx
+            .query_row(
+                "SELECT key,folder FROM sources WHERE slug=?1 AND version=?2",
+                params![slug, version],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| invalid("This version is not installed"))?;
+        if !folder.strip_prefix("pack-").is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+        }) {
+            return Err(invalid("Unexpected installed folder name"));
+        }
+        let dir = at(
+            &self.content,
+            Dir::open_ambient_dir(&self.content, ambient_authority()),
+        )?;
+        tx.execute("DELETE FROM symbols WHERE source_key=?1", [key])?;
+        tx.execute("DELETE FROM sources WHERE key=?1", [key])?;
+        tx.commit()?;
+        match dir.remove_dir_all(&folder) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(invalid(format!(
+                "Uninstalled, but could not clean up {folder}: {e}"
+            ))),
+        }
+    }
+
     pub fn sources(&self) -> Result<Vec<Source>> {
         let mut stmt = self.db.prepare("SELECT slug,name,version,attribution FROM sources ORDER BY name COLLATE NOCASE,slug,version")?;
         let rows = stmt.query_map([], |r| {
