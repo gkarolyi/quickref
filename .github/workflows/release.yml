@@ -1,0 +1,91 @@
+name: Native release builds
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-release-${{ github.ref }}
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libfontconfig1-dev libfreetype6-dev libssl-dev \
+            libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev
+      - run: mise run build
+      - name: Verify and package
+        env:
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$RELEASE_ARCH"
+          version=$(target/release/quickref --version)
+          version=${version#QuickRef }
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          name="QuickRef-$version-linux-$RELEASE_ARCH"
+          mkdir -p artifacts "artifacts/$name"
+          install -m 755 target/release/quickref "artifacts/$name/quickref"
+          tar -czf "artifacts/$name.tar.gz" -C artifacts "$name"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: QuickRef-Linux-${{ matrix.arch }}
+          path: artifacts/QuickRef-*.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+      - name: Ensure the Metal compiler is available
+        run: |
+          if ! xcrun --sdk macosx metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun --sdk macosx metal --version
+          fi
+      - run: mise run build
+      - name: Verify and package
+        run: |
+          version=$(target/release/quickref --version)
+          version=${version#QuickRef }
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          mkdir -p artifacts
+          staging=$(mktemp -d)
+          trap 'rm -rf "$staging"' EXIT
+          bash scripts/bundle-macos.sh target/release/quickref "$staging/QuickRef.app"
+          lipo "$staging/QuickRef.app/Contents/MacOS/quickref" -verify_arch arm64
+          ln -s /Applications "$staging/Applications"
+          dmg="artifacts/QuickRef-$version-macos-arm64.dmg"
+          hdiutil create -volname QuickRef -srcfolder "$staging" -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: QuickRef-macOS-arm64
+          path: artifacts/QuickRef-*.dmg
+          if-no-files-found: error

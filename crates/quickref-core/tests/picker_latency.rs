@@ -1,4 +1,4 @@
-//! Offline warm-query benchmark. Run with `mise run gpui:bench-search`.
+//! Offline warm-query benchmark. Run with `mise run bench:search`.
 use quickref_core::Library;
 use rusqlite::{Connection, params};
 use std::{hint::black_box, time::Instant};

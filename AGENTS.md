@@ -1,5 +1,5 @@
 # QuickRef development
 
-- Use the commands in [README.md](README.md). Use mise to run the pinned Rust and Bun toolchains; do not introduce Node or npm for build or test tasks.
-- Run `mise run check` after changes. For UI or IPC changes, also run `mise run smoke`: it drives the real Tauri/WebKitGTK app against Vite, without recompiling Rust for frontend-only edits. Inspect `artifacts/quickref.png` when verifying visual changes. Use `mise run smoke:packaged` for changes to embedded assets or production-only desktop behavior, not routine UI iteration.
-- Keep tests offline and deterministic after dependency setup. Use the bundled fixture rather than downloading documentation or starting a desktop session.
+- Use the commands in [README.md](README.md) with the mise-pinned Rust toolchain.
+- Run `mise run check` after changes, and `mise run render` for UI changes. Inspect the affected captures under `artifacts/gpui/`; offscreen tests do not verify OS window integration.
+- Keep tests offline and deterministic after dependency setup. Use the bundled fixtures rather than downloading docs or starting a desktop session for automated tests.

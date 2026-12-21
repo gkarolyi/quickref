@@ -1,6 +1,0 @@
-{
-  "identifier": "library",
-  "description": "The trusted QuickRef app can import and read the local library.",
-  "webviews": ["main"],
-  "permissions": ["allow-library", "allow-watch-launches"]
-}

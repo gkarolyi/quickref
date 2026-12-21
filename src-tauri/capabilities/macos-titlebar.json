@@ -1,7 +1,0 @@
-{
-  "identifier": "macos-titlebar",
-  "description": "Let the empty macOS toolbar move the window and handle the native title-bar double click.",
-  "platforms": ["macOS"],
-  "webviews": ["main"],
-  "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
-}

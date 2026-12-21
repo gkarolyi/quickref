@@ -1,27 +1,10 @@
-//! Deliberately small sanitized HTML dialect. Only native readers opt into
-//! validated link destinations; the webview still receives passive HTML.
+//! Rebuild imported pages as a small sanitized HTML dialect for the native reader.
 use crate::{DocumentLink, Result, format, invalid};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cap_std::fs::Dir;
 use ego_tree::NodeRef;
 use scraper::{Html, Node};
 use std::fmt::Write;
-
-// Scroll the body, not the iframe viewport: WebKit can leave the viewport blank
-// after navigating to a deep fragment until the user scrolls.
-// Keep the stylesheet hash in tauri.conf.json in sync when changing this CSS.
-const HEADER: &str = r#"<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<style>
-:root{color-scheme:dark;font:16px/1.65 system-ui,sans-serif;color:#e8e9ec;background:#27282a;overflow:hidden}
-body{box-sizing:border-box;height:100dvh;overflow:auto;margin:0;padding:24px clamp(20px,5vw,64px) 60vh;overflow-wrap:anywhere}
-h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.3em 0 .5em}
-:target{outline:2px solid #2784c9;outline-offset:5px;scroll-margin-top:20px}
-pre,code,kbd,samp{font-family:ui-monospace,monospace;background:#80808020;border-radius:5px}
-pre{padding:14px;overflow:auto} :not(pre)>code{padding:2px 4px}
-img{max-width:100%;height:auto} table{border-collapse:collapse} td,th{border:1px solid #80808060;padding:5px 10px}
-blockquote{margin-left:0;padding-left:16px;border-left:3px solid #80808060}
-</style></head><body>"#;
 
 fn escaped(out: &mut String, text: &str) {
     for c in text.chars() {
@@ -63,7 +46,6 @@ struct Render<'a> {
     page: &'a str,
     image_bytes: u64,
     images: usize,
-    native_links: bool,
 }
 
 impl Render<'_> {
@@ -139,7 +121,7 @@ impl Render<'_> {
                         }
                     }
                     // Preserve a single inert language hint, never arbitrary CSS classes.
-                    if self.native_links && matches!(tag, "pre" | "code" | "div") {
+                    if matches!(tag, "pre" | "code" | "div") {
                         let hint = el
                             .attr("data-language")
                             .or_else(|| el.attr("data-lang"))
@@ -161,8 +143,7 @@ impl Render<'_> {
                             let _ = write!(self.out, " data-language=\"{lang}\"");
                         }
                     }
-                    if self.native_links
-                        && tag == "a"
+                    if tag == "a"
                         && let Some(href) = el.attr("href")
                         && let Some(link) = DocumentLink::parse(self.page, href)
                     {
@@ -197,33 +178,18 @@ impl Render<'_> {
     }
 }
 
-pub(crate) fn page(
-    dir: &Dir,
-    path: &str,
-    fragment: Option<&str>,
-    native_links: bool,
-) -> Result<String> {
+pub(crate) fn page(dir: &Dir, path: &str) -> Result<String> {
     let bytes = format::read(dir, path, format::MAX_HTML)?;
     let dom = Html::parse_document(&String::from_utf8_lossy(&bytes));
     let mut render = Render {
-        out: HEADER.into(),
+        out: String::new(),
         dir,
         page: path,
         image_bytes: 2 * 1024 * 1024,
         images: 128,
-        native_links,
     };
     render.node(dom.tree.root(), 0)?;
-    render.out.push_str("</body></html>");
-    let mut url = format!("data:text/html;base64,{}", STANDARD.encode(render.out));
-    if let Some(fragment) = fragment {
-        url.push('#');
-        url.extend(percent_encoding::utf8_percent_encode(
-            fragment,
-            percent_encoding::NON_ALPHANUMERIC,
-        ));
-    }
-    Ok(url)
+    Ok(render.out)
 }
 
 #[cfg(test)]
@@ -231,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_native_output_carries_validated_links() -> Result<()> {
+    fn sanitizes_links_images_and_language_hints() -> Result<()> {
         let temp = tempfile::tempdir().unwrap();
         let dir = Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()).unwrap();
         dir.write(
@@ -248,27 +214,16 @@ mod tests {
         "#,
         )
         .unwrap();
-        for native in [false, true] {
-            let url = page(&dir, "page.html", None, native)?;
-            let bytes = STANDARD
-                .decode(url.strip_prefix("data:text/html;base64,").unwrap())
-                .unwrap();
-            let html = String::from_utf8(bytes).unwrap();
-            assert!(
-                !html.contains("wrong.example")
-                    && !html.contains("call()")
-                    && !html.contains("file:")
-            );
-            assert_eq!(html.contains("data-language=\"python\""), native);
-            assert_eq!(html.contains("data-language=\"js\""), native);
-            assert!(!html.contains("class=\"other"));
-            assert_eq!(html.matches(" href=").count(), if native { 2 } else { 0 });
-            assert_eq!(html.contains("href=\"guide.html#part\""), native);
-            assert_eq!(
-                html.contains("href=\"https://example.org/a%20b?x=1&amp;y=2\""),
-                native
-            );
-        }
+        let html = page(&dir, "page.html")?;
+        assert!(
+            !html.contains("wrong.example") && !html.contains("call()") && !html.contains("file:")
+        );
+        assert!(html.contains("data-language=\"python\""));
+        assert!(html.contains("data-language=\"js\""));
+        assert!(!html.contains("class=\"other"));
+        assert_eq!(html.matches(" href=").count(), 2);
+        assert!(html.contains("href=\"guide.html#part\""));
+        assert!(html.contains("href=\"https://example.org/a%20b?x=1&amp;y=2\""));
         Ok(())
     }
 }

@@ -1,6 +1,8 @@
 [workspace]
-members = ["crates/quickref-core", "src-tauri"]
+members = ["crates/quickref", "crates/quickref-core"]
+default-members = ["crates/quickref"]
 resolver = "3"
 
 [profile.dev]
-debug = "line-tables-only"
+debug = 0
+incremental = false

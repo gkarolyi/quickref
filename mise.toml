@@ -1,70 +1,36 @@
 [tools]
-bun = "1.4.5"
 rust = "1.100.1"
 
-[tasks."gpui:setup"]
-dir = "{{config_root}}/experiments/gpui"
-description = "Fetch locked GPUI dependencies for offline work"
+[tasks.setup]
+description = "Fetch locked dependencies for offline development"
 run = "cargo fetch --locked"
 
-[tasks.gpui]
-dir = "{{config_root}}/experiments/gpui"
-description = "Run the experimental native QuickRef desktop app"
-run = "cargo run --locked"
+[tasks.dev]
+description = "Run the native QuickRef desktop app"
+run = "cargo run --locked -p quickref"
 
-[tasks."gpui:test"]
-dir = "{{config_root}}/experiments/gpui"
-description = "Run GPUI session and interaction tests without a display"
-run = ["cargo fmt --check", "cargo test --features ui-tests --frozen"]
+[tasks.check]
+description = "Check formatting and run the offline core and GPUI interaction tests"
+run = ["cargo fmt --all --check", "cargo test --workspace --features quickref/ui-tests --frozen"]
 
-[tasks."gpui:render"]
-dir = "{{config_root}}/experiments/gpui"
-description = "Run offline GPUI tests and render artifacts/gpui without a display"
+[tasks.render]
+description = "Render headless GPUI screenshots under artifacts/gpui"
 run = '''
 unset DISPLAY WAYLAND_DISPLAY
 if [ "$(uname -s)" = Linux ] && [ -z "${VK_DRIVER_FILES:-}" ] && [ -f /usr/share/vulkan/icd.d/lvp_icd.json ]; then
   export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
 fi
-cargo test --features ui-tests --frozen -- --include-ignored
+cargo test -p quickref --features ui-tests --frozen --bin quickref capture_frames -- --ignored
 '''
 
-[tasks."gpui:bench-search"]
-description = "Measure warm GPUI picker queries over a synthetic offline library"
+[tasks."bench:search"]
+description = "Measure warm picker queries over a synthetic offline library"
 run = "cargo test --frozen --release -p quickref-core --test picker_latency -- --ignored --nocapture"
 
-[tasks.setup]
-description = "Install locked frontend dependencies"
-run = "bun install --frozen-lockfile"
-
-[tasks.dev]
-description = "Run the desktop app in development mode"
-run = "bun --bun run tauri dev"
-
-[tasks.check]
-description = "Type-check and test QuickRef without a desktop session"
-run = ["cargo fmt --all --check", "cargo test --locked", "bun --bun run typecheck", "bun test tests/browser.test.ts"]
-
 [tasks.build]
-description = "Build the desktop release without generating installers"
-run = "bun --bun run tauri build --no-bundle -- --locked"
+description = "Build the native release binary"
+run = "cargo build --release --locked -p quickref"
 
 [tasks.install]
 description = "Build and install QuickRef for the current user"
-depends = ["setup"]
 run = "bash scripts/install.sh"
-
-[tasks.smoke]
-description = "Test UI changes in real Tauri/WebKitGTK without recompiling for frontend-only edits"
-run = [
-  "test \"$(uname -s)\" = Linux || { echo 'The desktop smoke task currently requires Linux.' >&2; exit 1; }",
-  "cargo build --locked -p quickref --no-default-features",
-  "mise exec cargo:tauri-driver@2.0.6 -- xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bun tests/desktop-dev.ts",
-]
-
-[tasks."smoke:packaged"]
-description = "Build and test the desktop binary with embedded frontend assets (no installer)"
-run = [
-  "test \"$(uname -s)\" = Linux || { echo 'The desktop smoke task currently requires Linux.' >&2; exit 1; }",
-  "bun --bun run tauri build --debug --no-bundle -- --locked",
-  "mise exec cargo:tauri-driver@2.0.6 -- xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bun tests/desktop-smoke.ts",
-]

@@ -54,7 +54,7 @@ fn scope_before_limit_and_remove_one_copy() {
     assert!(library.remove_version("api", "1").is_err());
     assert!(library.search_version("", "api", "1").unwrap().is_empty());
     assert_eq!(library.symbol_source(id).unwrap().version, "2");
-    assert!(library.document(id).is_ok());
+    assert!(library.document(id, None).is_ok());
     assert_eq!(
         fs::read_dir(profile.path().join("content"))
             .unwrap()

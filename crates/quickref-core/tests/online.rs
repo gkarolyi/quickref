@@ -22,8 +22,8 @@ fn installs_the_devdocs_go_documentation() {
     assert_eq!(source.name, "Go");
     let hits = library.search("http.Get", None).unwrap();
     assert!(!hits.is_empty(), "no symbols were indexed");
-    let document = library.document(&hits[0].id).unwrap();
-    assert!(document.url.starts_with("data:text/html;base64,"));
+    let document = library.document(&hits[0].id, None).unwrap();
+    assert!(!document.html.is_empty());
 }
 
 #[test]
@@ -48,13 +48,7 @@ fn installs_and_opens_devdocs_rails() {
         .iter()
         .find(|hit| hit.name == "ActiveRecord::Base")
         .unwrap();
-    assert!(
-        library
-            .document(&hit.id)
-            .unwrap()
-            .url
-            .starts_with("data:text/html;base64,")
-    );
+    assert!(!library.document(&hit.id, None).unwrap().html.is_empty());
 }
 
 #[test]

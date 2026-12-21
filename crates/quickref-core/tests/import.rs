@@ -1,7 +1,6 @@
 #![allow(unused_crate_dependencies)]
 
-use base64::{Engine, engine::general_purpose::STANDARD};
-use quickref_core::{Document, Library, build_pack, validate_pack};
+use quickref_core::{Library, build_pack, validate_pack};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,19 +10,6 @@ fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures")
         .join(name)
-}
-
-fn page(document: &Document) -> (String, &str) {
-    let (body, fragment) = document
-        .url
-        .strip_prefix("data:text/html;base64,")
-        .unwrap()
-        .split_once('#')
-        .unwrap();
-    (
-        String::from_utf8(STANDARD.decode(body).unwrap()).unwrap(),
-        fragment,
-    )
 }
 
 #[test]
@@ -90,21 +76,20 @@ fn builds_installs_and_reads_both_formats_after_reopening() {
             .is_empty()
     );
 
-    let doc = library.document(&orbit[0].id).unwrap();
-    let (html, fragment) = page(&doc);
-    assert_eq!(fragment, "rotate%28angle%29");
-    assert!(html.contains("id=\"rotate(angle)\""));
-    assert!(html.contains("src=\"data:image/png;base64,"));
+    let doc = library.document(&orbit[0].id, None).unwrap();
+    assert_eq!(doc.fragment.as_deref(), Some("rotate(angle)"));
+    assert!(doc.html.contains("id=\"rotate(angle)\""));
+    assert!(doc.html.contains("src=\"data:image/png;base64,"));
     assert_eq!(doc.outline.len(), 3);
     assert!(doc.attribution.contains("CC0"));
-    let next = library.document(&orbit[1].id).unwrap();
-    assert_eq!(page(&next), (html, "rotate%2Daxis"));
+    let next = library.document(&orbit[1].id, None).unwrap();
+    assert_eq!(next.html, doc.html);
+    assert_eq!(next.fragment.as_deref(), Some("rotate-axis"));
 
     let survey = library.search("survey:rotate", None).unwrap();
-    let doc = library.document(&survey[0].id).unwrap();
-    let (html, fragment) = page(&doc);
-    assert_eq!(fragment, "%2F%2Fapple%5Fref%2Ffunc%2Frotate");
-    assert!(html.contains("name=\"//apple_ref/func/rotate\""));
+    let doc = library.document(&survey[0].id, None).unwrap();
+    assert_eq!(doc.fragment.as_deref(), Some("//apple_ref/func/rotate"));
+    assert!(doc.html.contains("name=\"//apple_ref/func/rotate\""));
     for forbidden in [
         "<script",
         "javascript:",
@@ -120,9 +105,11 @@ fn builds_installs_and_reads_both_formats_after_reopening() {
         "packScript",
         "<input",
     ] {
-        assert!(!html.contains(forbidden), "Unexpected output: {forbidden}");
+        assert!(
+            !doc.html.contains(forbidden),
+            "Unexpected output: {forbidden}"
+        );
     }
-    assert!(html.contains("default-src 'none'"));
 }
 
 #[test]
@@ -238,34 +225,39 @@ fn installs_legacy_dash_symbols_and_resolves_separate_anchors() {
     for (name, expected, marker) in [
         (
             "trueNorth",
-            "%2F%2Fapple%5Fref%2Ffunc%2FtrueNorth",
+            "//apple_ref/func/trueNorth",
             "name=\"//apple_ref/func/trueNorth\"",
         ),
         (
             "magneticOffset",
-            "magnetic%28offset%29",
+            "magnetic(offset)",
             "id=\"magnetic(offset)\"",
         ),
         (
             "adjustMagneticOffset",
-            "magnetic%28offset%29",
+            "magnetic(offset)",
             "id=\"magnetic(offset)\"",
         ),
         ("calibrateCompass", "calibration", "id=\"calibration\""),
     ] {
         let results = library.search(&format!("compass:{name}"), None).unwrap();
         assert_eq!(results[0].name, name);
-        let document = library.document(&results[0].id).unwrap();
-        let (html, fragment) = page(&document);
-        assert_eq!(fragment, expected);
-        assert!(html.contains(marker));
+        let document = library.document(&results[0].id, None).unwrap();
+        assert_eq!(document.fragment.as_deref(), Some(expected));
+        assert!(document.html.contains(marker));
         assert_eq!(document.outline.len(), 5);
     }
     let guide = library
         .search("Compass Reference", Some("compass"))
         .unwrap();
     assert_eq!(guide[0].kind, "Guide");
-    assert!(!library.document(&guide[0].id).unwrap().url.contains('#'));
+    assert!(
+        library
+            .document(&guide[0].id, None)
+            .unwrap()
+            .fragment
+            .is_none()
+    );
 }
 
 #[test]

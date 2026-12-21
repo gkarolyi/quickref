@@ -34,16 +34,13 @@ pub struct BrowsePage {
     pub has_more: bool,
 }
 
-#[derive(Debug, Serialize)]
+/// Sanitized HTML and exact navigation metadata for the native reader.
+#[derive(Debug)]
 pub struct Document {
-    pub url: String,
+    pub html: String,
+    pub fragment: Option<String>,
     pub attribution: String,
     pub outline: Vec<Hit>,
-}
-
-/// A sanitized document with links enabled for a native client that owns navigation.
-pub struct NativeDocument {
-    pub document: Document,
     pub path: String,
     pub linked_symbol: Option<Hit>,
 }
@@ -574,25 +571,9 @@ impl Library {
         ).optional()?)
     }
 
-    pub fn document(&self, id: &str) -> Result<Document> {
-        Ok(self.render_document(id, None, false)?.document)
-    }
-
-    /// Open an index entry or a normalized link within the very same installation.
-    pub fn native_document(&self, id: &str, target: Option<LocalTarget>) -> Result<NativeDocument> {
-        self.render_document(id, target, true)
-    }
-
-    fn render_document(
-        &self,
-        id: &str,
-        target: Option<LocalTarget>,
-        native_links: bool,
-    ) -> Result<NativeDocument> {
-        let id = id
-            .strip_prefix("installed-")
-            .and_then(|s| s.parse::<i64>().ok())
-            .ok_or_else(|| invalid("Invalid installed symbol id"))?;
+    /// Open an index entry or a normalized link within the same installation.
+    pub fn document(&self, id: &str, target: Option<LocalTarget>) -> Result<Document> {
+        let id = installed_id(id)?;
         let (key, folder, page, fragment, attribution): (i64, String, String, Option<String>, String) = self.db.query_row(
             "SELECT s.key,s.folder,i.page,i.fragment,s.attribution FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
             [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?.ok_or_else(|| invalid("Installed symbol not found"))?;
@@ -629,17 +610,16 @@ impl Library {
             Dir::open_ambient_dir(&self.content, ambient_authority()),
         )?;
         let dir = at(&folder, root.open_dir(Path::new(&folder).join("pages")))?;
-        let url = render::page(&dir, &page, fragment.as_deref(), native_links)?;
+        let html = render::page(&dir, &page)?;
         let linked_symbol = active.and_then(|id| {
             let id = format!("installed-{id}");
             outline.iter().find(|hit| hit.id == id).cloned()
         });
-        Ok(NativeDocument {
-            document: Document {
-                url,
-                attribution,
-                outline,
-            },
+        Ok(Document {
+            html,
+            fragment,
+            attribution,
+            outline,
             path: page,
             linked_symbol,
         })

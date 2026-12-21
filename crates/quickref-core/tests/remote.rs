@@ -136,19 +136,9 @@ fn imports_a_dash_docset_with_dash_addresses() {
     let hits = library.search("read", None).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].name, "net.Read");
-    let document = library.document(&hits[0].id).unwrap();
-    let (body, fragment) = document
-        .url
-        .strip_prefix("data:text/html;base64,")
-        .unwrap()
-        .split_once('#')
-        .unwrap();
-    assert_eq!(fragment, "Read");
-    let body = String::from_utf8(
-        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, body).unwrap(),
-    )
-    .unwrap();
-    assert!(body.contains("id=\"Read\""));
+    let document = library.document(&hits[0].id, None).unwrap();
+    assert_eq!(document.fragment.as_deref(), Some("Read"));
+    assert!(document.html.contains("id=\"Read\""));
 }
 
 #[test]

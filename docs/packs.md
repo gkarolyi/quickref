@@ -4,11 +4,11 @@ Choose **Settings → Discover** to search DevDocs or Dash/Zeal. Select a docset
 
 For local documentation, choose **Settings → Import** and enter the path to a QuickRef pack, Dash `.docset` directory, or `.zip`, `.tgz`, or `.tar.gz` archive. The archive must contain a single top-level `.docset` directory or the QuickRef pack files at its root. QuickRef copies the content to its app data directory and indexes it into SQLite, so the original can be moved or removed. A source ID and version can be installed only once.
 
-Choose **Settings → Installed** and select **Browse** on a version to see its indexed symbols without typing a query. Select a symbol to open its section in the reader, or press **Esc** to close Settings without changing your page.
+In **Settings → Installed**, you can copy a docset's source ID or remove a particular installed version after confirmation. Use the picker to browse or open symbols, rather than managing symbols in Settings.
 
-Type an installed source name or ID and press **Tab** on its suggestion to scope the textbox. For example, type `go`, press **Tab**, then type `struct` to search Go only. Click the scope chip or press **Backspace** on an empty query to clear it. `orbit:rotate` still works as a one-query scope.
+Type an installed source name or ID and press **Tab** on its suggestion to scope the picker. For example, type `go`, press **Tab**, then type `struct` to search Go only. Use **All docs** or **Cmd/Ctrl+L** to widen search without clearing the text. `orbit:rotate` works as a one-query scope.
 
-Press **Cmd/Ctrl+L** to focus search, use **↑/↓** to select a result, and press **Enter** to open its exact section. **Esc** leaves search, and the Back and Forward buttons (or **Alt+←/→**) navigate the reader history. The outline groups indexed symbols on the current page by kind.
+Use **↑/↓** to select a result and **Enter** to open its exact section. **Esc** leaves search, and the Back and Forward buttons (or **Cmd/Ctrl+[** and **Cmd/Ctrl+]**) navigate reader history.
 
 ## QuickRef pack v1
 
@@ -55,10 +55,10 @@ mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- build fi
 mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- validate ./example.quickref
 ```
 
-Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). Dash bundles need `Contents/Info.plist`, `Contents/Resources/docSet.dsidx`, and `Contents/Resources/Documents`. If no version is supplied by the plist, QuickRef shows `unknown`. Automatic updates and removal in the app are not supported.
+Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). Dash bundles need `Contents/Info.plist`, `Contents/Resources/docSet.dsidx`, and `Contents/Resources/Documents`. If no version is supplied by the plist, QuickRef shows `unknown`. Use Discover to install another version; updates are not automatic.
 
 QuickRef supports a standard `searchIndex` table and the [legacy ZDash layout used by Zeal](https://github.com/zealdocs/zeal/blob/878dbdc9/src/libs/registry/docset.cpp#L489-L511): `ZTOKEN`, `ZTOKENTYPE`, `ZTOKENMETAINFORMATION`, and `ZFILEPATH`. A nonempty `ZANCHOR` takes precedence over a fragment embedded in `ZPATH`. Both formats use the same local page and fragment validation. Other index schemas are not supported. The [legacy test fixture](../fixtures/legacy-dash) builds its SQLite index from SQL without downloading a docset.
 
-### Passive reader
+### Native reader
 
-Imported pages are parsed and rebuilt as passive HTML. The app never serves the original files to its privileged webview. It displays the rebuilt page in an opaque, sandboxed frame that cannot run scripts and has a deny-by-default Content Security Policy. No URL from the document is loaded by the webview. QuickRef embeds bounded local raster images (PNG, JPEG, GIF, WebP) after resolving them inside the installed copy. Imported CSS, SVG, forms, interactive widgets, and document links are not active; navigate by search and outline instead. Pages use a built-in stylesheet and are read as UTF-8. A stale or missing fragment lands on the page without an exact jump.
+QuickRef rebuilds imported pages as sanitized HTML and renders them with native controls. It strips scripts, imported styles, interactive widgets, and remote image sources, and embeds bounded local PNG, JPEG, GIF, and WebP images resolved inside the installed copy. Validated relative links stay inside the same installation. An explicit HTTP(S) link opens in the system browser only when activated. See [reader behavior and limits](native-reader.md).
