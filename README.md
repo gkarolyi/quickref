@@ -8,6 +8,8 @@ Use **⌘+ / ⌘−** on macOS, or **Ctrl++ / Ctrl+−** on Linux, to change the
 
 On macOS, the native close, minimize, and zoom buttons share the toolbar with search and navigation. Drag the empty toolbar area to move the window. Windows and Linux keep their system title bars.
 
+See the [screenshot gallery](screenshots/README.md) for the reader, search, Settings, and macOS toolbar.
+
 [Discover or import documentation, or build your own pack](docs/packs.md). The worked example can be built and imported without modifying QuickRef.
 
 ### Raycast Quicklinks (macOS)

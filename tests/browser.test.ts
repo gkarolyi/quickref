@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createServer } from 'vite';
+import { join } from 'node:path';
 import { eventually } from './support';
 
 test('keyboard access to Settings, search, outline, and history', async () => {
@@ -98,13 +99,20 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
     if (!url) throw new Error('Vite did not report a local URL');
     await using view = new Bun.WebView({ width: 1120, height: 720 });
     await view.navigate(url);
+    const screenshotDir = process.env.QUICKREF_SCREENSHOT_DIR;
+    const capture = async (name: string) => {
+      if (screenshotDir) await Bun.write(join(screenshotDir, `${name}.png`), await view.screenshot());
+    };
     // Control the install stages without a network download or timing assumptions.
     await view.evaluate(`(() => {
       window.__TAURI_INTERNALS__ = {
         transformCallback: () => 1,
         invoke: async (command, args) => {
-          if (command === 'docset_catalog') return args.provider === 'dash'
-            ? [{ id: 'Survey', name: 'Survey Field Guide', provider: 'dash', version: '2.4', size: 0 }] : [];
+          if (command === 'docset_catalog') {
+            if (args.refresh) return new Promise((_, reject) => { window.failCatalog = reject; });
+            return args.provider === 'dash'
+              ? [{ id: 'Survey', name: 'Survey Field Guide', provider: 'dash', version: '2.4', size: 0 }] : [];
+          }
           if (command === 'docset_versions') return [{ id: '2.4', label: '2.4' }];
           if (command === 'download_docset') {
             window.installStep = (event) => args.progress.onmessage(event);
@@ -132,32 +140,52 @@ test('discovery distinguishes byte progress, extraction, indexing, and a failed 
       label,
     );
     await assertStage('preparing', 'Preparing download…');
+    await capture('settings-install-preparing');
     await view.press('Escape');
     expect(await view.evaluate(`!!document.querySelector('#settings[open] #settings-installed:disabled') && !!document.querySelector('#settings .dialog-actions button:last-child:disabled')`)).toBe(true);
     await view.evaluate(`installStep({ stage: 'downloading', part: 'archive', received: 1024, total: null })`);
     await assertStage('downloading', 'Downloading archive…');
     expect(await view.evaluate(`document.querySelector('.install-progress progress').hasAttribute('value')`)).toBe(false);
     expect(await view.evaluate(`document.getElementById('install-bytes').textContent`)).toBe('1.0 KiB received');
+    await capture('settings-install-download-indeterminate');
     await view.evaluate(`installStep({ stage: 'downloading', part: 'archive', received: 1024, total: 4096 })`);
     await waitFor(`document.querySelector('.install-progress progress')?.position === 0.25`, '25 percent downloaded');
     expect(await view.evaluate(`document.getElementById('install-bytes').textContent`)).toBe('1.0 KiB / 4.0 KiB');
+    await capture('settings-install-download-progress');
     await view.evaluate(`installStep({ stage: 'extracting' })`);
     await assertStage('extracting', 'Extracting archive…');
     expect(await view.evaluate(`!document.getElementById('install-bytes')`)).toBe(true);
+    await capture('settings-install-extracting');
     await view.evaluate(`installStep({ stage: 'installing' })`);
     await assertStage('installing', 'Installing documentation files…');
+    await capture('settings-install-copying-files');
     await view.evaluate(`installStep({ stage: 'indexing' })`);
     await assertStage('indexing', 'Indexing symbols…');
+    await capture('settings-install-indexing');
     await view.evaluate(`failInstall('Indexing symbols failed: fixture error')`);
     await waitFor(`document.querySelector('#discover-docsets [role=alert]')?.textContent === 'Indexing symbols failed: fixture error'`, 'stage-specific failure');
     expect(await view.evaluate(`!document.querySelector('.install-progress') && !!document.querySelector('#discover-docsets .primary:enabled')`)).toBe(true);
+    await capture('settings-install-error');
     await view.click('#discover-docsets .primary');
     await assertStage('preparing', 'Preparing download…');
     await view.evaluate(`finishInstall({id: 'survey', name: 'Survey Field Guide', version: '2.4', attribution: ''})`);
     await waitFor(`!!document.querySelector('#discover-docsets .success')`, 'successful retry');
+    await capture('settings-install-success');
     await view.click('#discover-docsets .primary');
     await waitFor(`document.activeElement.matches('table[aria-label="Installed docsets"] button[aria-pressed=true]') && document.activeElement.getAttribute('aria-label') === 'Browse Survey Field Guide 2.4 (survey)'`, 'browse the exact installed version in Settings');
     expect(await view.evaluate(`document.querySelectorAll('dialog[open]').length`)).toBe(1);
+    if (screenshotDir) {
+      await view.click('#settings-discover');
+      await view.type('no_such_docset');
+      await waitFor(`document.querySelector('#catalog-heading + [role=status]')?.textContent === 'No matching docsets.'`, 'empty catalog filter');
+      await capture('settings-discover-no-results');
+      await view.click('#discover-docsets .refresh');
+      await waitFor(`document.querySelector('#catalog-heading + [role=status]')?.textContent === 'Loading catalog…'`, 'catalog loading');
+      await capture('settings-discover-loading');
+      await view.evaluate(`failCatalog('Catalog is unavailable in this fixture')`);
+      await waitFor(`document.querySelector('#catalog-heading + [role=alert]')?.textContent.includes('Could not load the catalog')`, 'catalog fetch error');
+      await capture('settings-discover-error');
+    }
   } finally {
     await server.close();
   }

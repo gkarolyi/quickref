@@ -11,6 +11,8 @@ type Element = { 'element-6066-11e4-a52e-4f735466cecf': string };
 const temporary = await mkdtemp(join(tmpdir(), 'quickref-smoke-'));
 const app = resolve(process.argv[2] ?? 'target/debug/quickref');
 const screenshot = resolve(process.env.QUICKREF_SCREENSHOT ?? 'artifacts/quickref.png');
+const gallery = process.env.QUICKREF_SCREENSHOT_DIR;
+const captureGallery = (name: string, frame = false) => gallery ? capture(join(gallery, `${name}.png`), frame) : undefined;
 const dashScreenshot = join(dirname(screenshot), 'quickref-dash-reader.png');
 const symbolSearchScreenshot = join(dirname(screenshot), 'quickref-symbol-search.png');
 const fixture = (name: string) => resolve('fixtures', name);
@@ -189,6 +191,14 @@ async function offlineSmoke() {
     (id) => id === 'doc-python-enumerate', 'empty-profile sample library');
   await eventually(() => readPage<number>(`return document.querySelector('.app-logo')?.naturalWidth ?? 0;`), (width) => width > 0, 'QuickRef SVG logo in the toolbar');
   await capture(join(dirname(screenshot), 'quickref-logo.png'));
+  if (gallery) {
+    const example = '.doc-section[data-current="true"] details';
+    await click(`${example} summary`);
+    await eventually(() => readPage<boolean>(`return !!document.querySelector('${example}[open]');`), Boolean, 'expanded sample example');
+    await captureGallery('reader-sample-expanded-example');
+    await click(`${example} summary`);
+    await readPage(`document.getElementById('reader').focus({ preventScroll: true });`);
+  }
   const sampleHeadingHeight = () => readPage<number>(`return document.querySelector('.doc-section[data-current="true"] h2').getBoundingClientRect().height;`);
   check(await readPage<boolean>(`return document.activeElement.id === 'reader';`), 'Sample reader was not focused');
   const sampleSize = await sampleHeadingHeight();
@@ -198,9 +208,12 @@ async function offlineSmoke() {
   await eventually(sampleHeadingHeight, (height) => height === sampleSize, 'Ctrl+minus restored the sample reader');
   await click('.settings-button');
   check(await readPage<boolean>(`return document.querySelector('${settingsDialog}[open]')?.textContent.includes('No sources installed')`), 'The sample was not distinguished from installed sources');
+  await captureGallery('settings-installed-empty');
   await key(`${settingsDialog} button`, '\uE00C');
   await eventually(() => readPage<boolean>(`return !document.querySelector('${settingsDialog}[open]') && document.activeElement.matches('.settings-button')`), Boolean, 'Escape returned focus to Settings');
   await openDiscovery();
+  await eventually(catalogNames, (names) => names.length === 2, 'unfiltered offline catalog');
+  await captureGallery('settings-discover-catalog');
   await key('#docset-filter', 'orbit');
   await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit Toolkit"]', 'a filtered, grouped offline catalog');
   await click('.catalog-list button');
@@ -208,6 +221,7 @@ async function offlineSmoke() {
     (versions) => JSON.stringify(versions) === '["1.3.0","1.2.0"]', 'offline version selection');
   await click('#docset-provider option[value=dash]');
   await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit for Dash"]', 'switching to the cached Dash / Zeal catalog');
+  await captureGallery('settings-discover-dash-catalog');
   await click('#docset-provider option[value=devdocs]');
   await eventually(catalogNames, (names) => JSON.stringify(names) === '["Orbit Toolkit"]', 'switching back to the cached DevDocs catalog');
   await click('.catalog-list button');
@@ -227,6 +241,7 @@ async function offlineSmoke() {
   await key('#import-path', '\uE007');
   await eventually(() => readPage<string>(`return document.querySelector('dialog [role=alert]')?.textContent`),
     (message) => message?.includes('missing.quickref'), 'readable import error');
+  await captureGallery('settings-import-error');
   await click('#settings-installed');
   await click(`${settingsDialog} .dialog-actions button:last-child`);
   // The failed path remains editable when reopening Settings → Import.
@@ -267,6 +282,12 @@ async function offlineSmoke() {
   await search('rotate', ['rotate', 'rotate', 'rotateAxis', 'reorganizeTiltAngleToEast']);
   await key(searchInput, '\uE00C');
   check(await readPage<boolean>(`return document.activeElement.id === 'reader' && !document.querySelector('#results');`), 'Esc did not return focus to the reader');
+  if (gallery) {
+    await search('no_such_symbol', []);
+    await eventually(() => readPage<boolean>(`return document.querySelector('.search-popover [role=status]')?.textContent === 'No matching symbols.'`), Boolean, 'empty symbol search');
+    await captureGallery('search-no-results');
+    await key(searchInput, '\uE00C');
+  }
 
   await search('survey:rotate', ['rotate']);
   await key(searchInput, '\uE007');
@@ -302,6 +323,7 @@ async function offlineSmoke() {
   await eventually(heading, (name) => name === 'rotate', 'the exact QuickRef result');
   await assertFragment('rotate(angle)', true);
   await search('orbit', ['Orbit::Frame']);
+  await captureGallery('search-source-suggestion');
   await key(searchInput, '\uE004');
   check(await readPage<boolean>(`const input = document.activeElement; return input.matches('${searchInput}') && input.value === '' && document.querySelector('.scope-chip').textContent.includes('Orbit Toolkit');`), 'Tab did not scope search and keep focus in the textbox');
   await key(searchInput, 'rotate');
@@ -330,6 +352,7 @@ async function offlineSmoke() {
   await eventually(browsedSymbols, (names) => names.length === 50 && names.every((name, i) => name === extraSymbols[50 - i].name), '50 sorted symbols from only the expanded version');
   await click('.browse-pages button:last-child');
   await eventually(browsedSymbols, (names) => names.length === 1 && names[0] === 'browseSymbol51', 'symbol beyond the first 50');
+  await captureGallery('settings-installed-symbol-pagination');
   await click('.browse-pages button:first-child');
   await eventually(browsedSymbols, (names) => names.length === 50 && names[0] === 'browseSymbol01', 'Previous page returned to the start');
   await click('.browse-pages button:last-child');
@@ -455,6 +478,12 @@ async function assertReaderShortcuts() {
   await capture(join(dirname(screenshot), 'quickref-reader-size-larger.png'), true);
   for (let i = 0; i < 3; i++) pressReadingSizeShortcut('-');
   await eventually(measureText, (width) => Math.abs(width - normal) < 1, 'Ctrl+minus restored the focused imported document');
+  if (gallery) {
+    await click('button[aria-label="Toggle symbol outline"]');
+    await eventually(() => readPage<boolean>(`return !document.querySelector('#outline')`), Boolean, 'full-width reader');
+    await captureGallery('reader-outline-hidden', true);
+    await click('button[aria-label="Toggle symbol outline"]');
+  }
 }
 
 const catalogNames = () => readPage<string[]>(`return Array.from(document.querySelectorAll('.catalog-list .symbol-name'), el => el.textContent);`);
