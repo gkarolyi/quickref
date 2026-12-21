@@ -16,7 +16,7 @@ pub struct Source {
     pub attribution: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Hit {
     pub id: String,
     pub source: String,

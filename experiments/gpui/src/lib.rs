@@ -115,19 +115,28 @@ impl Session {
     }
 
     pub fn commit(&mut self) -> Result<()> {
-        let Some(picker) = self.picker.as_mut() else {
+        let Some(hit) = self
+            .picker
+            .as_ref()
+            .and_then(|p| p.results.get(p.selected))
+            .cloned()
+        else {
             return Ok(());
         };
-        if picker.results.is_empty() {
-            return Ok(());
-        }
-        let hit = picker.results.remove(picker.selected);
-        self.cancel();
+        self.open(hit)
+    }
+
+    pub fn open(&mut self, hit: Hit) -> Result<()> {
         if hit.id != self.current.hit.id {
             let next = page(&self.db, hit)?;
             self.back.push(std::mem::replace(&mut self.current, next));
         }
+        self.cancel();
         Ok(())
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        !self.back.is_empty()
     }
 
     pub fn back(&mut self) {

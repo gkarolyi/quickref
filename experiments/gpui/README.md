@@ -36,8 +36,10 @@ The capture test writes `reader.png`, `picker.png`, `anchor.png` and `back.png` 
 
 ## Evidence and limits
 
-Verified on ARM64 Linux with no display server or hardware GPU: three session tests, a GPUI keyboard test and offscreen PNG capture via Mesa Lavapipe. This exercises GPUI rendering and event dispatch, not native OS input, accessibility, packaging or GPU performance.
+Verified on ARM64 Linux with no display server or hardware GPU: three session tests, keyboard and mouse interaction tests, and offscreen capture via Mesa Lavapipe. Opening the picker leaves the lower half of the rendered frame unchanged. The pointer test locates controls by GPUI debug selectors, not hard-coded coordinates or accessibility names. These checks do not exercise native OS input, accessibility, packaging or GPU performance.
 
-The prototype draws **one section** from the core's sanitized HTML as native text. The Orbit diagram becomes an alt-text placeholder. This is a concrete fidelity loss, not a substitute for WebKit. No general HTML layout, selection, mouse-driven navigation, clipboard, IME, scroll restoration or Quicklink handoff is implemented. Search runs synchronously and filters version after the 40-result core limit; the tiny fixtures cannot validate ranking at scale.
+Click the centered search field for all docs, or the sidebar source/version for its symbols. From Orbit, search for `bearing`: the scoped picker has no matches. Click **Search all docs →** to keep the query, then click the Survey result and go Back. Outline rows also open their exact anchors. The shell components live in `src/chrome.rs`, with shared Tokyo Night roles in `src/theme.rs`.
+
+The prototype draws **one section** from the core's sanitized HTML as native text. The Orbit diagram becomes an alt-text placeholder. This is a concrete fidelity loss, not a substitute for WebKit. There is no general HTML layout, selection, clipboard, IME, scroll restoration or Quicklink handoff. Query editing still uses key events, not a platform text input. Search runs synchronously and filters version after the 40-result core limit; the tiny fixtures cannot validate ranking at scale.
 
 Next: run the keyboard sequence on a Mac, compare the diagram and anchor against Tauri, and test a WKWebView under the centered picker as described in the [evaluation](../../docs/gpui-evaluation.md). Check focus transfer and automation via accessible names before measuring latency. Do not infer toolkit speed from this reduced reader.

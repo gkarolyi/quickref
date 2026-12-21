@@ -4,10 +4,9 @@ use gpui::{
 };
 use quickref_gpui::{Result, Session};
 
-const BG: u32 = 0x1a1b26;
-const PANEL: u32 = 0x24283b;
-const BLUE: u32 = 0x7aa2f7;
-const ACTIVE: u32 = 0x283b63;
+mod chrome;
+mod theme;
+use theme::*;
 
 struct Reader {
     focus: FocusHandle,
@@ -64,55 +63,9 @@ impl Reader {
 impl Render for Reader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = &self.session.current;
-        let picker = self.session.picker.as_ref();
         let source = format!("{} {}", page.hit.source, page.hit.version);
-        let field = picker.map_or_else(
-            || "Search all docs   ·   Ctrl/⌘ L".to_owned(),
-            |p| {
-                format!(
-                    "{}    {}│",
-                    if p.scoped { &source } else { "All docs" },
-                    p.query
-                )
-            },
-        );
-        let toolbar = div()
-            .flex()
-            .justify_center()
-            .items_center()
-            .bg(rgb(PANEL))
-            .h(px(54.))
-            .flex_none()
-            .child(
-                div()
-                    .w(px(490.))
-                    .p_2()
-                    .rounded_md()
-                    .bg(rgb(BG))
-                    .border_1()
-                    .border_color(rgb(if picker.is_some() { BLUE } else { 0x363b54 }))
-                    .child(field),
-            );
-        let outline = div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(px(238.))
-            .bg(rgb(0x1f2030))
-            .p_3()
-            .gap_2()
-            .child(div().text_color(rgb(BLUE)).child(source.clone()))
-            .child(div().my_3().text_sm().child("ON THIS PAGE"))
-            .children(page.outline.iter().map(|h| {
-                div()
-                    .p_2()
-                    .rounded_md()
-                    .when(h.id == page.hit.id, |d| d.bg(rgb(ACTIVE)))
-                    .child(h.name.clone())
-            }))
-            .child(div().flex_1())
-            .child(div().text_sm().child("Ctrl/⌘ K   Jump to symbol"))
-            .child(div().text_sm().child("Backspace   Back"));
+        let toolbar = self.toolbar(cx);
+        let outline = self.outline(cx);
         let article = div()
             .flex_1()
             .id(gpui::SharedString::from(page.hit.id.clone()))
@@ -121,31 +74,48 @@ impl Render for Reader {
             .child(
                 div()
                     .text_sm()
-                    .text_color(rgb(BLUE))
+                    .text_color(rgb(MUTED))
                     .child(format!("{source}   /   {}", page.hit.kind)),
             )
             .children(page.blocks.iter().map(|(tag, text)| {
                 let block = div().mt_4().child(text.clone());
                 match tag.as_str() {
-                    "h1" | "h2" => block.text_2xl().border_l_2().border_color(rgb(BLUE)).pl_3(),
-                    "h3" => block.text_xl(),
+                    "h1" | "h2" => block
+                        .font_family(MONO)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_2xl()
+                        .border_l_2()
+                        .border_color(rgb(BLUE))
+                        .pl_3(),
+                    "h3" => block.text_lg().font_weight(gpui::FontWeight::SEMIBOLD),
                     "pre" => block
                         .p_4()
                         .bg(rgb(PANEL))
                         .rounded_md()
-                        .font_family("monospace")
-                        .text_color(rgb(0x7dcfff)),
+                        .font_family(MONO)
+                        .text_sm()
+                        .text_color(rgb(CYAN)),
+                    "figcaption" | "img" => block.text_sm().text_color(rgb(MUTED)),
                     _ => block,
                 }
             }))
-            .child(div().mt_6().text_sm().child(page.attribution.clone()));
+            .child(
+                div()
+                    .mt_6()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(rgb(RULE))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(page.attribution.clone()),
+            );
         div()
             .relative()
             .size_full()
             .flex()
             .flex_col()
             .bg(rgb(BG))
-            .text_color(rgb(0xc0caf5))
+            .text_color(rgb(TEXT))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event, _, cx| {
                 this.error = this.key(event).err().map(|e| e.to_string());
@@ -161,42 +131,10 @@ impl Render for Reader {
                     .child(article),
             )
             .when_some(self.error.clone(), |d, e| {
-                d.child(div().text_color(rgb(0xf7768e)).child(e))
+                d.child(div().text_color(rgb(ERROR)).child(e))
             })
-            .when_some(picker, |d, p| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top(px(50.))
-                        .w_full()
-                        .flex()
-                        .justify_center()
-                        .child(
-                            div()
-                                .w(px(490.))
-                                .bg(rgb(PANEL))
-                                .shadow_lg()
-                                .rounded_md()
-                                .p_1()
-                                .when(p.results.is_empty(), |d| {
-                                    d.child(div().p_3().child("No matching symbols"))
-                                })
-                                .children(p.results.iter().enumerate().map(|(i, h)| {
-                                    div()
-                                        .flex()
-                                        .justify_between()
-                                        .p_2()
-                                        .rounded_md()
-                                        .when(i == p.selected, |d| d.bg(rgb(ACTIVE)))
-                                        .child(h.name.clone())
-                                        .child(div().text_sm().child(if p.scoped {
-                                            h.kind.clone()
-                                        } else {
-                                            format!("{} {}", h.source, h.version)
-                                        }))
-                                })),
-                        ),
-                )
+            .when(self.session.picker.is_some(), |d| {
+                d.child(self.dropdown(cx))
             })
     }
 }
@@ -268,8 +206,59 @@ mod tests {
         let picker = capture("picker", "ctrl-k r o t a t e down");
         let anchor = capture("anchor", "enter");
         let back = capture("back", "backspace");
+        // Opening the overlay must not move or repaint the lower document.
+        assert!(
+            reader
+                .rows()
+                .zip(picker.rows())
+                .skip(reader.height() as usize / 2)
+                .all(|(a, b)| a.eq(b)),
+            "Picker moved or repainted the lower document"
+        );
         assert!(reader != picker && reader != anchor && picker != anchor);
         assert!(reader == back, "Back should restore the original frame");
+    }
+
+    #[gpui::test]
+    async fn click_navigation(cx: &mut TestAppContext) {
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), |w, c| {
+                    open_reader(Session::fixtures().unwrap(), w, c)
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+        fn click(cx: &mut VisualTestContext, name: &'static str) {
+            cx.run_until_parked();
+            let bounds = cx.debug_bounds(name).expect(name);
+            cx.simulate_click(bounds.center(), Default::default());
+        }
+        click(&mut cx, "source");
+        cx.simulate_keystrokes("b e a r i n g");
+        view.read_with(&cx, |r, _| {
+            assert!(r.session.picker.as_ref().unwrap().results.is_empty())
+        });
+        click(&mut cx, "widen");
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.session.current.hit.name, "rotate");
+            assert_eq!(r.session.picker.as_ref().unwrap().query, "bearing");
+        });
+        click(&mut cx, "result-0");
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.session.current.hit.name, "bearing")
+        });
+        cx.simulate_keystrokes("backspace");
+        click(&mut cx, "outline-1");
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.session.current.hit.name, "rotateAxis")
+        });
+        click(&mut cx, "search");
+        view.read_with(&cx, |r, _| {
+            assert!(!r.session.picker.as_ref().unwrap().scoped)
+        });
     }
 
     #[gpui::test]
