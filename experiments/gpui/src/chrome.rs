@@ -155,7 +155,8 @@ impl Reader {
             .when(!reading, |d| {
                 d.child(div().font_weight(FontWeight::SEMIBOLD).child("QuickRef"))
             })
-            .when(reading, |bar| {
+            .when_some(self.find.as_ref(), |d, f| d.child(self.find_field(f, cx)))
+            .when(reading && self.find.is_none(), |bar| {
                 bar.child(
                     field_width()
                         .id("search")
@@ -271,29 +272,52 @@ impl Reader {
                     .text_color(rgb(MUTED))
                     .child("ON THIS PAGE"),
             )
-            .children(page.outline.iter().enumerate().map(|(i, h)| {
-                let hit = h.clone();
-                let active = hit.id == page.hit.id;
-                div()
-                    .id(("outline", i))
-                    .debug_selector(|| format!("outline-{i}"))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .pl_2()
-                    .h(px(32.))
-                    .rounded_sm()
-                    .border_l_2()
-                    .border_color(rgb(if active { BLUE } else { SIDEBAR }))
-                    .when(active, |d| d.bg(rgb(ACTIVE)))
-                    .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
-                    .child(symbol(h))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.error = this.session.open(hit.clone()).err().map(|e| e.to_string());
-                        cx.notify();
-                    }))
-            }))
+            .children(
+                page.outline
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, h)| {
+                        self.find
+                            .as_ref()
+                            .and_then(|f| f.pattern.as_ref())
+                            .is_none_or(|p| p.is_match(&h.name))
+                    })
+                    .map(|(i, h)| {
+                        let hit = h.clone();
+                        let active = hit.id == page.hit.id;
+                        div()
+                            .id(("outline", i))
+                            .debug_selector(|| format!("outline-{i}"))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .pl_2()
+                            .h(px(32.))
+                            .rounded_sm()
+                            .border_l_2()
+                            .border_color(rgb(if active { BLUE } else { SIDEBAR }))
+                            .when(active, |d| d.bg(rgb(ACTIVE)))
+                            .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
+                            .child(symbol(h))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.error =
+                                    this.session.open(hit.clone()).err().map(|e| e.to_string());
+                                cx.notify();
+                            }))
+                    }),
+            )
             .child(div().flex_1())
+            .child(
+                div()
+                    .id("find-page")
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .p_2()
+                    .hover(|d| d.bg(rgb(ACTIVE)))
+                    .child("Find on page")
+                    .on_click(cx.listener(|this, _, window, cx| this.start_find(cx, window))),
+            )
             .child(
                 div()
                     .id("jump")

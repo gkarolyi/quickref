@@ -8,6 +8,7 @@ mod article;
 mod collection;
 use collection::{Collection, Screen};
 mod chrome;
+mod find;
 mod theme;
 use gpui_base::input::{self, InputEvent, InputState};
 use theme::*;
@@ -18,6 +19,8 @@ struct Reader {
     show_outline: bool,
     input: gpui::Entity<InputState>,
     editing: bool,
+    find: Option<find::Find>,
+    find_input: gpui::Entity<InputState>,
     focus: FocusHandle,
     session: Session,
     error: Option<String>,
@@ -75,6 +78,15 @@ impl Reader {
 impl Render for Reader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editing = self.session.picker.is_some();
+        if editing
+            || self.library.screen != Screen::Reader
+            || self
+                .find
+                .as_ref()
+                .is_some_and(|f| f.page != self.session.current.hit.id)
+        {
+            self.stop_find();
+        }
         if self.library.reset_focus {
             self.library.reset_focus = false;
             window.focus(&self.focus, cx);
@@ -99,7 +111,7 @@ impl Render for Reader {
                 .flex_1()
                 .min_h_0()
                 .when(self.show_outline, |d| d.child(self.outline(cx)))
-                .child(article::article(page))
+                .child(article::article(page, self.find.as_ref()))
         } else {
             self.collection_content(cx)
         };
@@ -134,8 +146,36 @@ impl Render for Reader {
                     cx.notify();
                 }))
             })
-            .on_key_down(cx.listener(|this, event, _, cx| {
-                this.error = this.key(event).err().map(|e| e.to_string());
+            .when(self.find.is_some(), |d| {
+                d.capture_action(cx.listener(|this, _: &input::Escape, _, cx| {
+                    cx.stop_propagation();
+                    this.stop_find();
+                    cx.notify();
+                }))
+                .capture_action(cx.listener(
+                    |this, action: &input::Enter, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(find) = &mut this.find {
+                            find.advance(action.shift, &this.session.current);
+                        }
+                        cx.notify();
+                    },
+                ))
+            })
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let k = &event.keystroke;
+                if this.library.screen == Screen::Reader
+                    && (k.modifiers.control || k.modifiers.platform)
+                    && k.key == "f"
+                {
+                    this.start_find(cx, window);
+                    return;
+                }
+                if this.find.is_some() && k.key == "escape" {
+                    this.stop_find();
+                } else {
+                    this.error = this.key(event).err().map(|e| e.to_string());
+                }
                 cx.notify();
             }))
             .child(toolbar)
@@ -186,6 +226,8 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             show_outline: true,
             input,
             editing: false,
+            find: None,
+            find_input: Reader::make_find_input(window, cx),
             unified_titlebar: cfg!(target_os = "macos"),
             session,
             focus,
@@ -293,6 +335,8 @@ mod tests {
             restored == back,
             "Closing Library must restore the entire frame"
         );
+        capture("find", "ctrl-f r o t");
+        capture("find-closed", "escape");
 
         for (name, screen) in [
             ("onboarding", Screen::Welcome),
@@ -436,6 +480,16 @@ mod tests {
             .unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let reader = window.root(&mut cx).unwrap();
+        cx.simulate_keystrokes("ctrl-f r o t");
+        reader.read_with(&cx, |r, cx| {
+            assert_eq!(r.find_input.read(cx).value().as_ref(), "rot")
+        });
+        cx.simulate_keystrokes("enter");
+        reader.read_with(&cx, |r, _| assert_eq!(r.find.as_ref().unwrap().selected, 1));
+        cx.simulate_keystrokes("shift-enter");
+        reader.read_with(&cx, |r, _| assert_eq!(r.find.as_ref().unwrap().selected, 0));
+        cx.simulate_keystrokes("escape");
+        reader.read_with(&cx, |r, _| assert!(r.find.is_none()));
         cx.simulate_keystrokes("ctrl-k");
         cx.simulate_input("rotπte");
         cx.simulate_keystrokes("left left backspace a down");

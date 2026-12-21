@@ -35,7 +35,7 @@ fn highlights(code: &str) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
         .collect()
 }
 
-pub fn article(page: &Page) -> impl IntoElement {
+pub fn article(page: &Page, find: Option<&super::find::Find>) -> impl IntoElement {
     let style = TextViewStyle::default()
         .with_dark(true)
         .with_foreground(rgb(TEXT).into())
@@ -83,7 +83,7 @@ pub fn article(page: &Page) -> impl IntoElement {
                     div()
                         .w_full()
                         .pb_4()
-                        .child(render_block(i, b, i == page.target, &style))
+                        .child(render_block(i, b, i == page.target, &style, find))
                 }))
                 .child(
                     div()
@@ -99,7 +99,17 @@ pub fn article(page: &Page) -> impl IntoElement {
         )
 }
 
-fn render_block(i: usize, b: &Block, active: bool, style: &TextViewStyle) -> Div {
+fn render_block(
+    i: usize,
+    b: &Block,
+    active: bool,
+    style: &TextViewStyle,
+    find: Option<&super::find::Find>,
+) -> Div {
+    let marks = find.map(|f| f.marks(i)).unwrap_or_default();
+    let marked = !marks.is_empty();
+    let text = || StyledText::new(b.text.clone()).with_highlights(marks.clone());
+    let pattern = find.and_then(|f| f.pattern.clone());
     let block = div()
         .w_full()
         .when(active, |d| d.border_l_2().border_color(rgb(BLUE)).pl_3());
@@ -108,35 +118,55 @@ fn render_block(i: usize, b: &Block, active: bool, style: &TextViewStyle) -> Div
             .font_family(MONO)
             .font_weight(FontWeight::SEMIBOLD)
             .text_2xl()
-            .child(b.text.clone()),
+            .child(text()),
         "h3" | "h4" | "h5" | "h6" | "dt" => block
             .text_lg()
             .font_weight(FontWeight::SEMIBOLD)
-            .child(b.text.clone()),
-        "figcaption" => block.text_sm().text_color(rgb(MUTED)).child(b.text.clone()),
-        "text" => block.child(b.text.clone()),
-        _ => block.child(
-            TextView::html(("rich", i), b.html.clone())
-                .style(style.clone())
-                .scrollable(false)
-                .selectable(true)
-                .code_block_highlighter(|code| highlights(&code.code()))
-                .code_block_actions(move |code, _, _| {
-                    let text = code.code();
-                    div()
-                        .id(("copy", i))
-                        .debug_selector(|| format!("copy-{i}"))
-                        .cursor_pointer()
-                        .rounded_sm()
-                        .px_2()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .hover(|d| d.bg(rgb(ACTIVE)))
-                        .child("Copy")
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()))
-                        })
-                }),
-        ),
+            .child(text()),
+        "figcaption" => block.text_sm().text_color(rgb(MUTED)).child(text()),
+        "text" => block.child(text()),
+        "p" if marked && !b.html.contains("<img") => block.child(text()),
+        _ => block
+            .when(marked && b.tag != "pre", |d| d.bg(rgb(ACTIVE)))
+            .child(
+                TextView::html(("rich", i), b.html.clone())
+                    .style(style.clone())
+                    .scrollable(false)
+                    .selectable(true)
+                    .code_block_highlighter(move |code| {
+                        let source = code.code();
+                        let mut spans = highlights(&source);
+                        if marked && let Some(pattern) = &pattern {
+                            let matches: Vec<_> = pattern
+                                .find_iter(&source)
+                                .zip(&marks)
+                                .map(|(m, (_, style))| (m.range(), *style))
+                                .collect();
+                            spans.retain(|(r, _)| {
+                                let next = matches.partition_point(|(m, _)| m.end <= r.start);
+                                matches.get(next).is_none_or(|(m, _)| m.start >= r.end)
+                            });
+                            spans.extend(matches);
+                            spans.sort_by_key(|(range, _)| range.start);
+                        }
+                        spans
+                    })
+                    .code_block_actions(move |code, _, _| {
+                        let text = code.code();
+                        div()
+                            .id(("copy", i))
+                            .debug_selector(|| format!("copy-{i}"))
+                            .cursor_pointer()
+                            .rounded_sm()
+                            .px_2()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .hover(|d| d.bg(rgb(ACTIVE)))
+                            .child("Copy")
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()))
+                            })
+                    }),
+            ),
     }
 }
