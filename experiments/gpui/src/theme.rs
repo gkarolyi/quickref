@@ -29,3 +29,45 @@ pub const SYMBOL_KEY: &str = if cfg!(target_os = "macos") {
 } else {
     "Ctrl K"
 };
+
+// QuickRef has a single window; like GPUI Base's theme this is shared by
+// every view, including lazy list rows created after the parent renders.
+thread_local! {static SCHEME:std::cell::Cell<usize>=const {std::cell::Cell::new(0)};}
+pub const SCHEMES: [&str; 3] = ["Tokyo Night", "Nord", "Catppuccin Mocha"];
+const ROLES: [u32; 13] = [
+    BG, SIDEBAR, PANEL, RULE, ACTIVE, TEXT, MUTED, BLUE, CYAN, VIOLET, GREEN, ORANGE, ERROR,
+];
+const COLORS: [[u32; 13]; 3] = [
+    ROLES,
+    [
+        0x2e3440, 0x333b49, 0x3b4252, 0x4c566a, 0x465875, 0xeceff4, 0xc1cce0, 0x88c0d0, 0x8fbcbb,
+        0xb48ead, 0xa3be8c, 0xd08770, 0xbf616a,
+    ],
+    [
+        0x1e1e2e, 0x181825, 0x313244, 0x45475a, 0x454568, 0xcdd6f4, 0xa6adc8, 0x89b4fa, 0x94e2d5,
+        0xcba6f7, 0xa6e3a1, 0xfab387, 0xf38ba8,
+    ],
+];
+pub fn scheme() -> usize {
+    SCHEME.get()
+}
+pub fn rgb(role: u32) -> gpui::Rgba {
+    gpui::rgb(
+        ROLES
+            .iter()
+            .position(|r| *r == role)
+            .map_or(role, |i| COLORS[scheme()][i]),
+    )
+}
+pub fn apply(index: usize, cx: &mut gpui::App) {
+    SCHEME.set(index);
+    let colors = &mut gpui_base::Theme::global_mut(cx).tokens.colors;
+    colors.foreground = rgb(TEXT).into();
+    colors.muted_foreground = rgb(MUTED).into();
+    colors.selection = rgb(ACTIVE).into();
+}
+pub fn preview(index: usize) -> impl Iterator<Item = gpui::Rgba> {
+    [0, 7, 9, 10, 11]
+        .into_iter()
+        .map(move |i| gpui::rgb(COLORS[index][i]))
+}

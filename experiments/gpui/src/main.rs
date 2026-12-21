@@ -1,6 +1,6 @@
 use gpui::{
     App, Bounds, Context, FocusHandle, KeyDownEvent, Window, WindowBounds, WindowOptions, div,
-    prelude::*, px, rgb, size,
+    prelude::*, px, size,
 };
 use quickref_gpui::{Result, Session};
 
@@ -8,12 +8,15 @@ mod article;
 mod collection;
 use collection::{Collection, Screen};
 mod chrome;
+mod commands;
 mod find;
 mod theme;
 use gpui_base::input::{self, InputEvent, InputState};
 use theme::*;
 
 struct Reader {
+    command: Option<usize>,
+    command_input: gpui::Entity<InputState>,
     unified_titlebar: bool,
     library: Collection,
     show_outline: bool,
@@ -185,6 +188,16 @@ impl Render for Reader {
             })
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let k = &event.keystroke;
+                if (k.modifiers.control || k.modifiers.platform)
+                    && k.modifiers.shift
+                    && k.key == "p"
+                {
+                    this.toggle_commands(window, cx);
+                    return;
+                }
+                if this.command.is_some() {
+                    return;
+                }
                 if this.library.screen == Screen::Reader
                     && (k.modifiers.control || k.modifiers.platform)
                     && k.key == "f"
@@ -207,6 +220,7 @@ impl Render for Reader {
             .when(self.session.picker.is_some(), |d| {
                 d.child(self.dropdown(cx))
             })
+            .when_some(self.command, |d, i| d.child(self.palette(i, cx)))
     }
 }
 
@@ -216,10 +230,12 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
         let theme = gpui_base::Theme::global_mut(cx);
         theme.appearance = gpui_base::ThemeAppearance::Dark;
         theme.tokens.colors = gpui_base::ColorTokens::dark();
-        theme.tokens.colors.foreground = rgb(TEXT).into();
-        theme.tokens.colors.muted_foreground = rgb(MUTED).into();
-        theme.tokens.colors.selection = rgb(ACTIVE).into();
     }
+    let saved = std::fs::read_to_string(session.root.join("scheme")).unwrap_or_default();
+    apply(
+        SCHEMES.iter().position(|name| *name == saved).unwrap_or(0),
+        cx,
+    );
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
     cx.new(|cx| {
@@ -243,6 +259,8 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
         )
         .detach();
         Reader {
+            command: None,
+            command_input: Reader::command_input(window, cx),
             library: Collection::new(&session, window, cx),
             show_outline: true,
             input,
@@ -358,6 +376,8 @@ mod tests {
         );
         capture("find", "ctrl-f r o t");
         capture("find-closed", "escape");
+        capture("commands", "ctrl-shift-p");
+        capture("appearance", "a p p e a r enter");
 
         for (name, screen) in [
             ("onboarding", Screen::Welcome),
@@ -543,6 +563,13 @@ mod tests {
             .unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let reader = window.root(&mut cx).unwrap();
+        cx.simulate_keystrokes("ctrl-shift-p n o r d enter");
+        reader.read_with(&cx, |r, _| {
+            assert_eq!(
+                std::fs::read_to_string(r.session.root.join("scheme")).unwrap(),
+                "Nord"
+            )
+        });
         cx.simulate_keystrokes("ctrl-l s u r v e y tab b e a r");
         reader.read_with(&cx, |r, _| {
             let picker = r.session.picker.as_ref().unwrap();

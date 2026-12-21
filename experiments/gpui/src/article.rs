@@ -3,6 +3,7 @@ use gpui::{prelude::*, *};
 use gpui_base::text::{TextView, TextViewStyle};
 use quickref_gpui::{Block, Page};
 
+use super::theme::rgb;
 // The passive core strips class names. Use conservative token colors without
 // guessing a language or changing the copied source.
 fn highlights(code: &str) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {

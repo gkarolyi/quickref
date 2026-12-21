@@ -1,3 +1,4 @@
+use super::theme::rgb;
 use super::{Reader, Session, theme::*};
 use gpui::{prelude::*, *};
 use gpui_base::input::{Input, InputEvent, InputState};
@@ -13,6 +14,7 @@ pub enum Screen {
     Welcome,
     Discover,
     Import,
+    Appearance,
 }
 
 pub struct Collection {
@@ -122,13 +124,14 @@ impl Reader {
                     .mb_3()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_2xl()
-                    .child("Library"),
+                    .child("Settings"),
             )
             .children(
                 [
                     ("installed", "Installed", Screen::Installed),
                     ("discover", "Discover", Screen::Discover),
                     ("import", "Import…", Screen::Import),
+                    ("appearance", "Appearance", Screen::Appearance),
                 ]
                 .into_iter()
                 .map(|(id, title, tab)| {
@@ -174,6 +177,41 @@ impl Reader {
                         cx.notify();
                     })),
             );
+        if screen == Screen::Appearance {
+            return div().flex().flex_1().child(sidebar).child(
+                div()
+                    .p_8()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Appearance"),
+                    )
+                    .child(label("Colour scheme"))
+                    .children(SCHEMES.iter().enumerate().map(|(i, name)| {
+                        button(("scheme", i), *name)
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .p_4()
+                            .border_1()
+                            .border_color(rgb(if i == scheme() { BLUE } else { RULE }))
+                            .child(div().flex().gap_2().children(
+                                preview(i).map(|color| div().size_4().rounded_full().bg(color)),
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_scheme(i, cx)))
+                    }))
+                    .child(label(if cfg!(target_os = "macos") {
+                        "⌘⇧P   Command palette"
+                    } else {
+                        "Ctrl+Shift+P   Command palette"
+                    })),
+            );
+        }
         if screen == Screen::Discover {
             return div()
                 .flex()

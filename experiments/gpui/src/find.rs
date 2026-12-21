@@ -1,3 +1,4 @@
+use super::theme::rgb;
 use super::{Reader, theme::*};
 use gpui::{prelude::*, *};
 use gpui_base::input::{Input, InputEvent, InputState};

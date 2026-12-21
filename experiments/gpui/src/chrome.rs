@@ -1,3 +1,4 @@
+use super::theme::rgb;
 use super::{Reader, theme::*};
 use gpui::{prelude::*, *};
 use quickref_core::Hit;
@@ -142,7 +143,7 @@ impl Reader {
                     .text_sm()
                     .text_color(rgb(BLUE))
                     .hover(|d| d.bg(rgb(ACTIVE)))
-                    .child(if reading { "Library" } else { "← Reader" })
+                    .child(if reading { "Settings" } else { "← Reader" })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.switch(if reading {
                             super::Screen::Installed
