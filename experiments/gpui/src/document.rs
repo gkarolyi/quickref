@@ -9,6 +9,7 @@ pub struct Block {
     pub text: String,
     pub html: String,
     pub has_links: bool,
+    pub language: Option<String>,
 }
 
 pub fn decode(url: &str) -> Result<(Vec<Block>, usize)> {
@@ -78,6 +79,7 @@ fn collect(
                     text: text.into(),
                     html: String::new(),
                     has_links: false,
+                    language: None,
                 });
             }
         }
@@ -95,6 +97,7 @@ fn collect(
                 text: alt.into(),
                 html: String::new(),
                 has_links: false,
+                language: None,
             });
         }
         return;
@@ -112,6 +115,15 @@ fn collect(
         tag: tag.into(),
         text,
         html: node.html(),
+        language: if tag == "pre" {
+            node.descendent_elements()
+                .filter(|el| el.value().name() == "code")
+                .chain(std::iter::once(node))
+                .chain(node.ancestors().filter_map(ElementRef::wrap))
+                .find_map(|el| el.attr("data-language").map(str::to_owned))
+        } else {
+            None
+        },
         has_links: node
             .descendent_elements()
             .chain(std::iter::once(node))
@@ -122,6 +134,14 @@ fn collect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn code_language_prefers_the_innermost_hint() {
+        let (blocks, _) = parse(r#"<div data-language="rust"><pre data-language="js"><code data-language="sh">echo hello</code></pre><pre>fn main() {}</pre></div><pre>plain</pre>"#, "").unwrap();
+        assert_eq!(blocks[0].language.as_deref(), Some("sh"));
+        assert_eq!(blocks[1].language.as_deref(), Some("rust"));
+        assert_eq!(blocks[2].language, None);
+    }
+
     #[test]
     fn wrapper_and_named_anchor_keep_adjacent_content() {
         let html = "<h1>Reference</h1><section id='one'><a name='legacy'></a><h2>API</h2><ul><li>entry</li></ul><table><tr><td>x</td></tr></table></section>";

@@ -3,14 +3,80 @@ use super::{Reader, theme::*};
 use gpui::{prelude::*, *};
 use quickref_core::Hit;
 
-pub(super) const BAR_HEIGHT: f32 = 52.;
+pub(super) const BAR_HEIGHT: f32 = 44.;
+
+// A shared 16px grid keeps toolbar icons aligned across platform fonts.
+macro_rules! icon {
+    ($path:literal) => {
+        svg().size(px(16.)).flex_none().text_color(rgb(MUTED)).data(concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" stroke="black" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d=""#,
+            $path, r#""/></svg>"#
+        ).as_bytes())
+    };
+}
+
+struct Hint(SharedString);
+
+impl Render for Hint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded_md()
+            .shadow_md()
+            .border_1()
+            .border_color(rgb(RULE))
+            .bg(rgb(PANEL))
+            .text_color(rgb(TEXT))
+            .text_xs()
+            .px_2()
+            .py_1()
+            .max_w(px(440.))
+            .child(self.0.clone())
+    }
+}
+
+fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Hint(text.clone())).into()
+}
+
+fn tool(id: &'static str, label: &'static str, icon: Svg) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(|| id.into())
+        .tooltip(hint(label))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_md()
+        .text_color(rgb(MUTED))
+        .child(icon)
+}
+
+fn shortcut(label: &'static str, key: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .h(px(32.))
+        .px_2()
+        .rounded_sm()
+        .text_size(px(13.))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(PANEL)))
+        .child(label)
+        .child(keycap(key))
+}
 
 fn keycap(text: &'static str) -> Div {
     div()
+        .flex_none()
         .px_1()
         .rounded_sm()
-        .bg(rgb(PANEL))
-        .text_xs()
+        .border_1()
+        .border_color(rgb(RULE))
+        .bg(rgb(SIDEBAR))
+        .text_size(px(11.))
         .text_color(rgb(MUTED))
         .child(text)
 }
@@ -20,19 +86,29 @@ fn field_width() -> Div {
 }
 
 fn symbol(hit: &Hit, ranges: &[std::ops::Range<usize>]) -> Div {
-    let glyph = match hit.kind.to_ascii_lowercase().as_str() {
-        "function" | "method" => "ƒ",
-        "class" | "type" => "T",
-        _ => "·",
+    let (glyph, color) = match hit.kind.to_ascii_lowercase().as_str() {
+        "function" | "method" => ("ƒ", CYAN),
+        "class" | "type" | "struct" | "interface" => ("T", VIOLET),
+        "constant" | "enum" => ("#", ORANGE),
+        "property" | "field" => ("·", GREEN),
+        _ => ("·", MUTED),
     };
     div()
         .flex()
         .items_center()
         .gap_2()
         .min_w_0()
+        .flex_1()
         .font_family(MONO)
-        .text_sm()
-        .child(div().text_color(rgb(CYAN)).child(glyph))
+        .text_size(px(13.))
+        .child(
+            div()
+                .flex_none()
+                .w(px(12.))
+                .text_center()
+                .text_color(rgb(color))
+                .child(glyph),
+        )
         .child(div().min_w_0().flex_1().truncate().when_else(
             ranges.is_empty(),
             |d| d.child(hit.name.clone()),
@@ -81,6 +157,30 @@ impl Reader {
     pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> Div {
         let picker = self.session.picker.as_ref();
         let reading = self.library.screen == super::Screen::Reader;
+        let has_page = reading && self.session.current.is_some();
+        let outline_visible = has_page && self.show_outline;
+        let outline_icon =
+            icon!("M2 2.5H14V13.5H2Z M6 3V13").when(outline_visible, |d| d.text_color(rgb(BLUE)));
+        let commands = if cfg!(target_os = "macos") {
+            "Command palette   ⇧⌘P"
+        } else {
+            "Command palette   Ctrl Shift P"
+        };
+        let library = if reading {
+            tool(
+                "library",
+                "Settings",
+                icon!(
+                    "M2 5H4 M8 5H14 M2 11H8 M12 11H14 M4 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M8 11a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"
+                ),
+            )
+        } else {
+            tool(
+                "library",
+                "Back to reader",
+                icon!("M8 4Q5 2 1.5 3V12Q5 11 8 13Q11 11 14.5 12V3Q11 2 8 4V13"),
+            )
+        };
         div()
             .flex()
             .items_center()
@@ -89,7 +189,7 @@ impl Reader {
             .px(self.search_gutter())
             .flex_none()
             .h(px(BAR_HEIGHT))
-            .bg(rgb(PANEL))
+            .bg(rgb(SIDEBAR))
             .border_b_1()
             .border_color(rgb(RULE))
             .when(self.unified_titlebar, |bar| {
@@ -109,64 +209,79 @@ impl Reader {
                     .items_center()
                     .gap_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        tool("outline-toggle", "Toggle outline", outline_icon)
+                            .when(outline_visible, |d| d.bg(rgb(PANEL)))
+                            .when_else(
+                                has_page,
+                                |d| {
+                                    d.cursor_pointer().hover(|d| d.bg(rgb(ACTIVE))).on_click(
+                                        cx.listener(|this, _, _, cx| {
+                                            this.show_outline = !this.show_outline;
+                                            cx.notify();
+                                        }),
+                                    )
+                                },
+                                |d| d.opacity(0.4),
+                            ),
+                    )
                     .children(
-                        [("outline-toggle", "◫"), ("back", "‹"), ("forward", "›")]
-                            .into_iter()
-                            .map(|(id, label)| {
-                                let enabled = match id {
-                                    "back" => self.session.can_go_back(),
-                                    "forward" => self.session.can_go_forward(),
-                                    _ => reading && self.session.current.is_some(),
-                                };
-                                div()
-                                    .id(id)
-                                    .debug_selector(|| id.into())
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(28.))
-                                    .rounded_md()
-                                    .text_xl()
-                                    .text_color(rgb(if enabled { TEXT } else { MUTED }))
-                                    .child(label)
-                                    .when(enabled, |d| {
-                                        d.cursor_pointer().hover(|d| d.bg(rgb(ACTIVE))).on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                match id {
-                                                    "back" => this.history(false),
-                                                    "forward" => this.history(true),
-                                                    _ => this.show_outline = !this.show_outline,
-                                                }
-                                                cx.notify();
-                                            }),
-                                        )
-                                    })
-                            }),
+                        [
+                            (
+                                tool("back", "Back", icon!("M10 3L5 8L10 13")),
+                                self.session.can_go_back(),
+                                false,
+                            ),
+                            (
+                                tool("forward", "Forward", icon!("M6 3L11 8L6 13")),
+                                self.session.can_go_forward(),
+                                true,
+                            ),
+                        ]
+                        .into_iter()
+                        .map(|(button, enabled, forward)| {
+                            button.when_else(
+                                enabled,
+                                |d| {
+                                    d.cursor_pointer().hover(|d| d.bg(rgb(ACTIVE))).on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.history(forward);
+                                            cx.notify();
+                                        }),
+                                    )
+                                },
+                                |d| d.opacity(0.4),
+                            )
+                        }),
                     ),
             )
             .child(
                 div()
                     .absolute()
-                    .right(px(16.))
-                    .id("library")
-                    .debug_selector(|| "library".into())
+                    .right(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap_1()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .cursor_pointer()
-                    .rounded_md()
-                    .px_2()
-                    .py_1()
-                    .text_sm()
-                    .text_color(rgb(BLUE))
-                    .hover(|d| d.bg(rgb(ACTIVE)))
-                    .child(if reading { "Settings" } else { "← Reader" })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.switch(if reading {
-                            super::Screen::Installed
-                        } else {
-                            super::Screen::Reader
-                        });
-                        cx.notify();
-                    })),
+                    .child(
+                        tool("palette", commands, icon!("M2 4L6 8L2 12 M8 12H14"))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(ACTIVE)))
+                            .on_click(cx.listener(|this, _, w, cx| this.toggle_commands(w, cx))),
+                    )
+                    .child(
+                        library
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(ACTIVE)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.switch(if reading {
+                                    super::Screen::Installed
+                                } else {
+                                    super::Screen::Reader
+                                });
+                                cx.notify();
+                            })),
+                    ),
             )
             .child(
                 field_width()
@@ -183,12 +298,18 @@ impl Reader {
                     .items_center()
                     .px_2()
                     .gap_2()
-                    .h(px(34.))
+                    .h(px(30.))
                     .rounded_md()
                     .bg(rgb(BG))
                     .border_1()
                     .border_color(rgb(if picker.is_some() { BLUE } else { RULE }))
-                    .child(div().text_color(rgb(MUTED)).child("⌕"))
+                    .when(picker.is_none(), |d| {
+                        d.hover(|d| d.border_color(rgb(MUTED)))
+                    })
+                    .child(
+                        icon!("M11 6.5a4.5 4.5 0 1 0 -9 0a4.5 4.5 0 1 0 9 0 M10 10L14 14")
+                            .text_color(rgb(MUTED)),
+                    )
                     .when_some(picker, |d, p| {
                         d.child(
                             div()
@@ -213,9 +334,7 @@ impl Reader {
                             .overflow_hidden()
                             .text_sm()
                             .when(picker.is_none(), |d| {
-                                d.truncate()
-                                    .text_color(rgb(MUTED))
-                                    .child("Search all documentation")
+                                d.truncate().text_color(rgb(MUTED)).child("Search all docs")
                             })
                             .when(picker.is_some(), |d| {
                                 d.child(gpui_base::input::Input::new(&self.input))
@@ -260,38 +379,49 @@ impl Reader {
                 div()
                     .id("source")
                     .debug_selector(|| "source".into())
+                    .tooltip(hint(format!("{} {}", page.hit.source, page.hit.version)))
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(PANEL)))
                     .flex()
                     .items_center()
                     .gap_2()
                     .px_2()
-                    .h(px(52.))
+                    .h(px(38.))
                     .border_b_1()
                     .border_color(rgb(RULE))
                     .child(
                         div()
-                            .text_sm()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(page.hit.source.clone()),
                     )
                     .child(
                         div()
+                            .flex_none()
+                            .max_w(relative(0.35))
+                            .truncate()
                             .text_xs()
                             .text_color(rgb(MUTED))
                             .child(page.hit.version.clone()),
                     )
-                    .child(div().text_color(rgb(BLUE)).child("⌄"))
+                    .child(icon!("M4 6L8 10L12 6").text_color(rgb(MUTED)))
                     .on_click(cx.listener(|this, _, _, cx| this.scope(true, cx))),
             )
             .child(
                 div()
-                    .mt_4()
-                    .mb_2()
+                    .mt_3()
+                    .mb_1()
+                    .flex()
+                    .items_center()
+                    .justify_between()
                     .px_2()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("ON THIS PAGE"),
+                    .child("On this page")
+                    .child(rows.len().to_string()),
             )
             .child(
                 uniform_list(
@@ -313,8 +443,10 @@ impl Reader {
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
-                                    .pl_2()
-                                    .h(px(32.))
+                                    .w_full()
+                                    .px_2()
+                                    .tooltip(hint(h.name.clone()))
+                                    .h(px(28.))
                                     .rounded_sm()
                                     .border_l_2()
                                     .border_color(rgb(if active { BLUE } else { SIDEBAR }))
@@ -333,34 +465,28 @@ impl Reader {
                             .collect::<Vec<_>>()
                     }),
                 )
+                .w_full()
                 .flex_1()
                 .min_h_0(),
             )
             .child(
-                div()
+                div().border_t_1().border_color(rgb(RULE)).pt_1().child(
+                    shortcut(
+                        "Find on page",
+                        if cfg!(target_os = "macos") {
+                            "⌘ F"
+                        } else {
+                            "Ctrl F"
+                        },
+                    )
                     .id("find-page")
-                    .cursor_pointer()
-                    .text_sm()
-                    .text_color(rgb(MUTED))
-                    .p_2()
-                    .hover(|d| d.bg(rgb(ACTIVE)))
-                    .child("Find on page")
                     .on_click(cx.listener(|this, _, window, cx| this.start_find(cx, window))),
+                ),
             )
             .child(
-                div()
+                shortcut("Jump to symbol", SYMBOL_KEY)
                     .id("jump")
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| this.scope(true, cx)))
-                    .border_t_1()
-                    .border_color(rgb(RULE))
-                    .p_2()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_sm()
-                    .child("Jump to symbol")
-                    .child(keycap(SYMBOL_KEY)),
+                    .on_click(cx.listener(|this, _, _, cx| this.scope(true, cx))),
             )
     }
 
@@ -431,7 +557,8 @@ impl Reader {
                                     .cursor_pointer()
                                     .flex()
                                     .items_center()
-                                    .justify_between()
+                                    .gap_2()
+                                    .tooltip(hint(hit.name.clone()))
                                     .px_2()
                                     .h(px(32.))
                                     .rounded_sm()
@@ -498,7 +625,16 @@ impl Reader {
                             .justify_between()
                             .text_xs()
                             .text_color(rgb(MUTED))
-                            .child("↑ ↓  Select     ↵  Open")
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(keycap("↑ ↓"))
+                                    .child("Select")
+                                    .child(keycap("↵"))
+                                    .child("Open"),
+                            )
                             .when(p.scoped, |d| {
                                 d.child(
                                     div()
@@ -506,7 +642,7 @@ impl Reader {
                                         .debug_selector(|| "widen".into())
                                         .cursor_pointer()
                                         .text_color(rgb(BLUE))
-                                        .child("Search all docs →")
+                                        .child("All docs →")
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.scope(false, cx)),
                                         ),

@@ -10,6 +10,7 @@ use collection::{Collection, Screen};
 mod chrome;
 mod commands;
 mod find;
+mod syntax;
 mod theme;
 use gpui_base::input::{self, InputEvent, InputState};
 use theme::*;
@@ -357,7 +358,7 @@ mod tests {
             std::sync::Arc::new(()),
             gpui_platform::current_headless_renderer,
         );
-        let session = Session::fixtures().unwrap();
+        let session = Session::reference_fixture().unwrap();
         let window = cx
             .open_window(size(px(1140.), px(724.)), move |window, cx| {
                 open_reader(session, window, cx)
@@ -381,7 +382,7 @@ mod tests {
             image
         };
         let reader = capture("reader", "");
-        let picker = capture("picker", "ctrl-k r o t a t e down");
+        let picker = capture("picker", "ctrl-k g e t down");
         let anchor = capture("anchor", "enter");
         let back = capture("back", "backspace");
         // Opening the overlay must not move or repaint the lower document.
@@ -418,8 +419,9 @@ mod tests {
             restored == back,
             "Closing Library must restore the entire frame"
         );
-        capture("find", "ctrl-f r o t");
+        capture("find", "ctrl-f e n t r y");
         capture("find-closed", "escape");
+        capture("mixed-languages", "ctrl-l m o d i f y enter");
         capture("recent", "ctrl-l");
         capture("recent-closed", "escape");
         capture("commands", "ctrl-shift-p");
@@ -463,9 +465,7 @@ mod tests {
             .unwrap();
 
         // Exercise the macOS content inset without drawing fake native controls.
-        let mut session = Session::fixtures().unwrap();
-        session.search(true, "axis".into()).unwrap();
-        session.commit().unwrap();
+        let session = Session::reference_fixture().unwrap();
         let window = cx
             .open_window(size(px(760.), px(724.)), move |window, cx| {
                 let view = open_reader(session, window, cx);
@@ -501,6 +501,7 @@ mod tests {
             html: format!("<pre>{text}</pre>"),
             text,
             has_links: false,
+            language: Some("rust".into()),
         }]
         .into();
         page.scroll.reset(2);
@@ -562,6 +563,15 @@ mod tests {
         let search = cx.debug_bounds("search").unwrap();
         assert!(back.left() >= px(84.) && back.right() < search.left());
         assert!((back.center().y - search.center().y).abs() < px(1.));
+        assert!(cx.debug_bounds("palette").unwrap().left() > search.right());
+        assert_eq!(
+            cx.debug_bounds("outline-0").unwrap().size.width,
+            cx.debug_bounds("source").unwrap().size.width
+        );
+        click(&mut cx, "palette");
+        view.read_with(&cx, |r, _| assert_eq!(r.command, Some(0)));
+        cx.simulate_keystrokes("escape");
+        view.read_with(&cx, |r, _| assert!(r.command.is_none()));
         click(&mut cx, "copy-5");
         view.read_with(&cx, |r, cx| {
             assert_eq!(

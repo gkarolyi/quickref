@@ -138,6 +138,29 @@ impl Render<'_> {
                             self.out.push('"');
                         }
                     }
+                    // Preserve a single inert language hint, never arbitrary CSS classes.
+                    if self.native_links && matches!(tag, "pre" | "code" | "div") {
+                        let hint = el
+                            .attr("data-language")
+                            .or_else(|| el.attr("data-lang"))
+                            .or_else(|| {
+                                el.attr("class")?
+                                    .split_ascii_whitespace()
+                                    .find_map(|class| {
+                                        class
+                                            .strip_prefix("language-")
+                                            .or_else(|| class.strip_prefix("lang-"))
+                                            .or_else(|| class.strip_prefix("highlight-source-"))
+                                    })
+                            });
+                        if let Some(lang) = hint.filter(|s| {
+                            (1..=40).contains(&s.len())
+                                && s.bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || b"_+-#.".contains(&b))
+                        }) {
+                            let _ = write!(self.out, " data-language=\"{lang}\"");
+                        }
+                    }
                     if self.native_links
                         && tag == "a"
                         && let Some(href) = el.attr("href")
@@ -220,6 +243,8 @@ mod tests {
             <a href="javascript:call()">Script</a>
             <a href="file:///local" data-href="https://wrong.example/">File</a>
             <img src="https://wrong.example/image.png"></p>
+            <pre class="other language-python"><code data-lang="js">x</code></pre>
+            <pre data-language="bad&quot; onclick=call()">y</pre>
         "#,
         )
         .unwrap();
@@ -234,6 +259,9 @@ mod tests {
                     && !html.contains("call()")
                     && !html.contains("file:")
             );
+            assert_eq!(html.contains("data-language=\"python\""), native);
+            assert_eq!(html.contains("data-language=\"js\""), native);
+            assert!(!html.contains("class=\"other"));
             assert_eq!(html.matches(" href=").count(), if native { 2 } else { 0 });
             assert_eq!(html.contains("href=\"guide.html#part\""), native);
             assert_eq!(

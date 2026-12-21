@@ -3,37 +3,50 @@ use gpui::{prelude::*, *};
 use gpui_base::text::{TextView, TextViewStyle};
 use quickref_gpui::{Block, Page};
 
+use super::syntax::{Spans, highlights, language};
 use super::theme::rgb;
-// The passive core strips class names. Use conservative token colors without
-// guessing a language or changing the copied source.
-fn highlights(code: &str) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
-    static TOKENS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\b(?:let|mut|const|fn|def|pub|struct|class|function|import|from|return|if|else|for|in|async|await|var|true|false)\b|\b[A-Z]\w*|\b\d+(?:\.\d+)?\b|\b[a-z_]\w*\("#).unwrap()
+
+fn with_matches(mut spans: Spans, matches: Spans) -> Spans {
+    spans.retain(|(r, _)| {
+        let next = matches.partition_point(|(m, _)| m.end <= r.start);
+        matches.get(next).is_none_or(|(m, _)| m.start >= r.end)
     });
-    TOKENS
-        .find_iter(code)
-        .map(|m| {
-            let mut range = m.range();
-            let color = match m.as_str().as_bytes()[0] {
-                b'/' => MUTED,
-                b'"' | b'\'' => GREEN,
-                b'0'..=b'9' => ORANGE,
-                b'A'..=b'Z' => CYAN,
-                _ if m.as_str().ends_with('(') => {
-                    range.end -= 1;
-                    BLUE
-                }
-                _ => VIOLET,
-            };
-            (
-                range,
-                HighlightStyle {
-                    color: Some(rgb(color).into()),
-                    ..Default::default()
-                },
-            )
-        })
-        .collect()
+    spans.extend(matches);
+    spans.sort_by_key(|(range, _)| range.start);
+    spans
+}
+
+// Inferred links and line-level Find use styled text instead of TextView.
+// Reserve the same action gutter even when long signatures wrap.
+fn code_panel<T: Styled + ParentElement>(block: T, i: usize, source: String) -> T {
+    block
+        .relative()
+        .font_family(MONO)
+        .text_size(px(13.))
+        .line_height(px(21.))
+        .bg(rgb(PANEL))
+        .border_1()
+        .border_color(rgb(RULE))
+        .p_4()
+        .pr(px(68.))
+        .child(
+            div()
+                .absolute()
+                .top_2()
+                .right_2()
+                .id(("copy", i))
+                .debug_selector(|| format!("copy-{i}"))
+                .cursor_pointer()
+                .rounded_sm()
+                .px_2()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .hover(|d| d.bg(rgb(ACTIVE)))
+                .child("Copy")
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(source.clone()))
+                }),
+        )
 }
 
 pub fn article(
@@ -41,6 +54,19 @@ pub fn article(
     find: Option<&super::find::Find>,
     view: WeakEntity<super::Reader>,
 ) -> impl IntoElement {
+    let default_language = page
+        .source
+        .name
+        .split_whitespace()
+        .next()
+        .and_then(language)
+        .or_else(|| {
+            page.source
+                .id
+                .split(['-', '~', ':'])
+                .next()
+                .and_then(language)
+        });
     let references = page.references.clone();
     let blocks = page.blocks.clone();
     let target = page.target;
@@ -59,22 +85,27 @@ pub fn article(
             color: Some(rgb(CYAN).into()),
             ..Default::default()
         });
+    let context = BlockContext {
+        style,
+        find,
+        scroll: scroll.clone(),
+        view,
+    };
     div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
-        .px_8()
-        .pb_6()
+        .px_6()
         .child(
             div()
-                .py_4()
+                .py_3()
                 .flex_none()
-                .text_sm()
+                .text_xs()
                 .text_color(rgb(MUTED))
                 .truncate()
                 .child(format!(
-                    "{} {}   /   {}",
+                    "{} {}   ›   {}",
                     page.hit.source,
                     page.hit.version,
                     page.blocks
@@ -96,13 +127,14 @@ pub fn article(
                         .child(attribution.clone())
                         .into_any_element();
                 };
+                let lang = b.language.as_deref().map_or(default_language, language);
                 if let Some(links) = references.get(&i)
-                    && find.as_ref().is_none_or(|f| f.pattern.is_none())
+                    && context.find.as_ref().is_none_or(|f| f.pattern.is_none())
                 {
-                    let view = view.clone();
+                    let view = context.view.clone();
                     let (ranges, hits): (Vec<_>, Vec<_>) = links.iter().cloned().unzip();
                     let mut spans = if b.tag == "pre" {
-                        highlights(&b.text)
+                        highlights(lang, &b.text)
                     } else {
                         vec![]
                     };
@@ -140,7 +172,7 @@ pub fn article(
                     );
                     return div()
                         .w_full()
-                        .pb_4()
+                        .pb_3()
                         .child(
                             div()
                                 .id(("linked", i))
@@ -148,38 +180,15 @@ pub fn article(
                                 .when(i == target, |d| {
                                     d.border_l_2().border_color(rgb(BLUE)).pl_3()
                                 })
-                                .when(b.tag == "pre", |d| {
-                                    let code = b.text.clone();
-                                    d.font_family(MONO).p_3().bg(rgb(PANEL)).child(
-                                        div()
-                                            .id(("copy", i))
-                                            .cursor_pointer()
-                                            .text_xs()
-                                            .text_color(rgb(MUTED))
-                                            .child("Copy")
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    code.clone(),
-                                                ))
-                                            }),
-                                    )
-                                })
+                                .when(b.tag == "pre", |d| code_panel(d, i, b.text.clone()))
                                 .child(link),
                         )
                         .into_any_element();
                 }
                 div()
                     .w_full()
-                    .pb_4()
-                    .child(render_block(
-                        i,
-                        b,
-                        i == target,
-                        &style,
-                        find.as_ref(),
-                        &scroll,
-                        view.clone(),
-                    ))
+                    .pb_3()
+                    .child(render_block(i, b, lang, i == target, &context))
                     .into_any_element()
             })
             .flex_1()
@@ -188,15 +197,28 @@ pub fn article(
         )
 }
 
+struct BlockContext {
+    style: TextViewStyle,
+    find: Option<super::find::Find>,
+    scroll: ListState,
+    view: WeakEntity<super::Reader>,
+}
+
 fn render_block(
     i: usize,
     b: &Block,
+    lang: Option<&'static str>,
     active: bool,
-    style: &TextViewStyle,
-    find: Option<&super::find::Find>,
-    scroll: &ListState,
-    view: WeakEntity<super::Reader>,
+    context: &BlockContext,
 ) -> Div {
+    let BlockContext {
+        style,
+        find,
+        scroll,
+        view,
+    } = context;
+    let find = find.as_ref();
+    let view = view.clone();
     let marks = find.map(|f| f.marks(i)).unwrap_or_default();
     let marked = !marks.is_empty();
     let text = || StyledText::new(b.text.clone()).with_highlights(marks.clone());
@@ -207,24 +229,18 @@ fn render_block(
     // TextView has no HTML range reveal API. Measure the same styled text we
     // paint, including soft wraps, then adjust the list once after layout.
     if marked && (b.text.lines().count() > 6 || b.text.len() > 400) && !b.html.contains("<img") {
-        let content = text();
+        let content = if b.tag == "pre" {
+            StyledText::new(b.text.clone())
+                .with_highlights(with_matches(highlights(lang, &b.text), marks.clone()))
+        } else {
+            text()
+        };
         let layout = content.layout().clone();
         let pending = find.unwrap().pending.clone();
         let scroll = scroll.clone();
         let mut block = block;
         if b.tag == "pre" {
-            let source = b.text.clone();
-            block = block.font_family(MONO).bg(rgb(PANEL)).p_3().child(
-                div()
-                    .id(("copy", i))
-                    .cursor_pointer()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Copy")
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(source.clone()))
-                    }),
-            );
+            block = code_panel(block, i, b.text.clone());
         }
         return block
             .child(content)
@@ -252,10 +268,10 @@ fn render_block(
         "h1" | "h2" if !b.has_links => block
             .font_family(MONO)
             .font_weight(FontWeight::SEMIBOLD)
-            .text_2xl()
+            .text_size(px(if b.tag == "h1" { 24. } else { 21. }))
             .child(text()),
         "h3" | "h4" | "h5" | "h6" | "dt" if !b.has_links => block
-            .text_lg()
+            .text_base()
             .font_weight(FontWeight::SEMIBOLD)
             .child(text()),
         "figcaption" if !b.has_links => block.text_sm().text_color(rgb(MUTED)).child(text()),
@@ -297,19 +313,14 @@ fn render_block(
                     })
                     .code_block_highlighter(move |code| {
                         let source = code.code();
-                        let mut spans = highlights(&source);
+                        let spans = highlights(lang, &source);
                         if marked && let Some(pattern) = &pattern {
                             let matches: Vec<_> = pattern
                                 .find_iter(&source)
                                 .zip(&marks)
                                 .map(|(m, (_, style))| (m.range(), *style))
                                 .collect();
-                            spans.retain(|(r, _)| {
-                                let next = matches.partition_point(|(m, _)| m.end <= r.start);
-                                matches.get(next).is_none_or(|(m, _)| m.start >= r.end)
-                            });
-                            spans.extend(matches);
-                            spans.sort_by_key(|(range, _)| range.start);
+                            return with_matches(spans, matches);
                         }
                         spans
                     })

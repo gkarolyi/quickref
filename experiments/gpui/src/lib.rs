@@ -119,16 +119,24 @@ impl Session {
     }
 
     pub fn fixtures() -> Result<Self> {
+        Self::fixture_library(&["orbit.quickref", "Survey.docset"], "rotate")
+    }
+
+    pub fn reference_fixture() -> Result<Self> {
+        Self::fixture_library(
+            &["rust.quickref", "orbit.quickref", "Survey.docset"],
+            "HashMap::entry",
+        )
+    }
+
+    fn fixture_library(files: &[&str], initial: &str) -> Result<Self> {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
         let mut session = Self::empty_fixture()?;
-        for file in ["orbit.quickref", "Survey.docset"] {
+        for file in files {
             session.db.import(&fixtures.join(file))?;
         }
         session.refresh()?;
-        session.search_in(
-            session.sources.iter().find(|s| s.id == "orbit").cloned(),
-            "rotate".into(),
-        )?;
+        session.search(false, initial.into())?;
         session.commit()?;
         Ok(session)
     }
@@ -437,6 +445,34 @@ mod tests {
         assert!(picker.source.is_none());
         assert!(picker.results.is_empty());
         assert_eq!(picker.recent_count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn reference_fixture_anchors_and_cross_page_history() -> Result<()> {
+        let mut s = Session::reference_fixture()?;
+        let map = s.current.as_ref().unwrap();
+        assert_eq!(map.hit.name, "HashMap::entry");
+        assert_eq!(map.outline.len(), 26);
+        assert!(map.blocks.iter().any(|b| b.tag == "table"));
+        let hits = s.db.search("", Some("rust-collections"))?;
+        assert_eq!(hits.len(), 30);
+        for hit in hits {
+            let target = page(&s.db, hit, None)?;
+            assert_eq!(target.blocks[target.target].text, target.hit.name);
+        }
+        s.follow_link("entry.html#or_insert_with")?;
+        let entry = s.current.as_ref().unwrap();
+        assert_eq!(entry.blocks[entry.target].text, "Entry::or_insert_with");
+        assert!(
+            entry
+                .blocks
+                .iter()
+                .any(|b| b.language.as_deref() == Some("bash")
+                    && b.text.starts_with("# Create a local sandbox"))
+        );
+        s.back();
+        assert_eq!(s.current.unwrap().hit.name, "HashMap::entry");
         Ok(())
     }
 
