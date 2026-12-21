@@ -166,6 +166,41 @@ impl Session {
         Ok(())
     }
 
+    pub fn suggested_scope(&self) -> Option<&Source> {
+        let picker = self.picker.as_ref().filter(|p| !p.scoped)?;
+        let key = picker.query.trim().to_lowercase();
+        if key.is_empty() {
+            return None;
+        }
+        self.sources
+            .iter()
+            .filter_map(|source| {
+                let name = source.name.to_lowercase();
+                let id = source.id.to_lowercase();
+                let rank = if name == key || id == key {
+                    0
+                } else if name.split_whitespace().next() == Some(&key)
+                    || id.rsplit([':', '/']).next() == Some(&key)
+                {
+                    1
+                } else if name.starts_with(&key) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((
+                    (
+                        rank,
+                        source.id != self.current.source.id
+                            || source.version != self.current.source.version,
+                    ),
+                    source,
+                ))
+            })
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, s)| s)
+    }
+
     pub fn cancel(&mut self) {
         self.picker = None;
     }

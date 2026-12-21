@@ -357,6 +357,23 @@ impl Reader {
                     .border_1()
                     .border_color(rgb(RULE))
                     .p_1()
+                    .when_some(self.session.suggested_scope(), |d, s| {
+                        d.child(
+                            div()
+                                .id("scope-suggestion")
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .p_2()
+                                .text_sm()
+                                .text_color(rgb(BLUE))
+                                .hover(|d| d.bg(rgb(ACTIVE)))
+                                .child(format!("Search in {} {}", s.name, s.version))
+                                .child(keycap("Tab"))
+                                .on_click(cx.listener(|this, _, _, cx| this.accept_scope(cx))),
+                        )
+                    })
                     .when(p.results.is_empty(), |d| {
                         d.child(div().p_3().text_sm().child("No matching symbols"))
                     })

@@ -27,6 +27,18 @@ struct Reader {
 }
 
 impl Reader {
+    fn accept_scope(&mut self, cx: &mut Context<Self>) {
+        if let Some(source) = self.session.suggested_scope().cloned() {
+            self.editing = false;
+            self.error = self
+                .session
+                .search_in(Some(source), String::new())
+                .err()
+                .map(|e| e.to_string());
+            cx.notify();
+        }
+    }
+
     fn key(&mut self, event: &KeyDownEvent) -> Result<()> {
         let key = &event.keystroke;
         if (key.modifiers.control || key.modifiers.platform) && key.key == "," {
@@ -124,7 +136,13 @@ impl Render for Reader {
             .text_color(rgb(TEXT))
             .track_focus(&self.focus)
             .when(editing, |d| {
-                d.capture_action(cx.listener(|this, _: &input::MoveDown, _, cx| {
+                d.capture_action(cx.listener(|this, _: &input::IndentInline, _, cx| {
+                    if this.session.suggested_scope().is_some() {
+                        cx.stop_propagation();
+                        this.accept_scope(cx);
+                    }
+                }))
+                .capture_action(cx.listener(|this, _: &input::MoveDown, _, cx| {
                     cx.stop_propagation();
                     if let Some(p) = this.session.picker.as_mut() {
                         p.selected = (p.selected + 1).min(p.results.len().saturating_sub(1));
@@ -480,6 +498,14 @@ mod tests {
             .unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let reader = window.root(&mut cx).unwrap();
+        cx.simulate_keystrokes("ctrl-l s u r v e y tab b e a r");
+        reader.read_with(&cx, |r, _| {
+            let picker = r.session.picker.as_ref().unwrap();
+            assert_eq!(picker.source.as_ref().unwrap().name, "Survey Field Guide");
+            assert_eq!(picker.query, "bear");
+            assert_eq!(picker.results[0].name, "bearing");
+        });
+        cx.simulate_keystrokes("escape");
         cx.simulate_keystrokes("ctrl-f r o t");
         reader.read_with(&cx, |r, cx| {
             assert_eq!(r.find_input.read(cx).value().as_ref(), "rot")
