@@ -145,13 +145,17 @@ impl Reader {
                     .child(
                         div()
                             .flex_1()
-                            .truncate()
+                            .min_w_0()
+                            .overflow_hidden()
                             .text_sm()
-                            .text_color(rgb(if picker.is_some() { TEXT } else { MUTED }))
-                            .child(picker.map_or_else(
-                                || "Search all documentation".into(),
-                                |p| format!("{}│", p.query),
-                            )),
+                            .when(picker.is_none(), |d| {
+                                d.truncate()
+                                    .text_color(rgb(MUTED))
+                                    .child("Search all documentation")
+                            })
+                            .when(picker.is_some(), |d| {
+                                d.child(gpui_base::input::Input::new(&self.input))
+                            }),
                     )
                     .when(picker.is_none(), |d| d.child(keycap(SEARCH_KEY)))
                     .when(picker.is_some(), |d| {

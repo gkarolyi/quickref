@@ -7,10 +7,13 @@ use quickref_gpui::{Result, Session};
 mod article;
 mod chrome;
 mod theme;
+use gpui_base::input::{self, InputEvent, InputState};
 use theme::*;
 
 struct Reader {
     unified_titlebar: bool,
+    input: gpui::Entity<InputState>,
+    editing: bool,
     focus: FocusHandle,
     session: Session,
     error: Option<String>,
@@ -40,20 +43,7 @@ impl Reader {
                 "enter" => s.commit()?,
                 "up" => p.selected = p.selected.saturating_sub(1),
                 "down" => p.selected = (p.selected + 1).min(p.results.len().saturating_sub(1)),
-                _ => {
-                    let mut q = p.query.clone();
-                    if key.key == "backspace" {
-                        q.pop();
-                    } else if let Some(ch) = &key.key_char {
-                        q.push_str(ch);
-                    } else if key.key.len() == 1 {
-                        q.push_str(&key.key);
-                    } else {
-                        return Ok(());
-                    }
-                    let scoped = p.scoped;
-                    s.search(scoped, q)?;
-                }
+                _ => (),
             }
         } else if key.key == "backspace" {
             s.back();
@@ -63,7 +53,20 @@ impl Reader {
 }
 
 impl Render for Reader {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let editing = self.session.picker.is_some();
+        if self.editing != editing {
+            self.editing = editing;
+            if editing {
+                let query = self.session.picker.as_ref().unwrap().query.clone();
+                self.input.update(cx, |state, cx| {
+                    state.set_value(query, window, cx);
+                    state.focus(window, cx);
+                });
+            } else {
+                window.focus(&self.focus, cx);
+            }
+        }
         let page = &self.session.current;
         let toolbar = self.toolbar(cx);
         let outline = self.outline(cx);
@@ -76,6 +79,27 @@ impl Render for Reader {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .track_focus(&self.focus)
+            .when(editing, |d| {
+                d.capture_action(cx.listener(|this, _: &input::MoveDown, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(p) = this.session.picker.as_mut() {
+                        p.selected = (p.selected + 1).min(p.results.len().saturating_sub(1));
+                    }
+                    cx.notify();
+                }))
+                .capture_action(cx.listener(|this, _: &input::MoveUp, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(p) = this.session.picker.as_mut() {
+                        p.selected = p.selected.saturating_sub(1);
+                    }
+                    cx.notify();
+                }))
+                .capture_action(cx.listener(|this, _: &input::Escape, _, cx| {
+                    cx.stop_propagation();
+                    this.session.cancel();
+                    cx.notify();
+                }))
+            })
             .on_key_down(cx.listener(|this, event, _, cx| {
                 this.error = this.key(event).err().map(|e| e.to_string());
                 cx.notify();
@@ -104,11 +128,34 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
     }
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
-    cx.new(|_| Reader {
-        unified_titlebar: cfg!(target_os = "macos"),
-        session,
-        focus,
-        error: None,
+    cx.new(|cx| {
+        let input = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe(
+            &input,
+            |this: &mut Reader, input, event: &InputEvent, cx| {
+                let Some(p) = &this.session.picker else {
+                    return;
+                };
+                let result = match event {
+                    InputEvent::Change => this
+                        .session
+                        .search(p.scoped, input.read(cx).value().to_string()),
+                    InputEvent::PressEnter { .. } => this.session.commit(),
+                    _ => return,
+                };
+                this.error = result.err().map(|e| e.to_string());
+                cx.notify();
+            },
+        )
+        .detach();
+        Reader {
+            input,
+            editing: false,
+            unified_titlebar: cfg!(target_os = "macos"),
+            session,
+            focus,
+            error: None,
+        }
     })
 }
 
@@ -164,12 +211,15 @@ mod tests {
             })
             .unwrap();
         let mut capture = |name: &str, keys: &'static str| {
-            cx.update_window(window.into(), |_, window, cx| {
-                for key in keys.split_whitespace() {
+            for key in keys.split_whitespace() {
+                cx.update_window(window.into(), |_, window, cx| {
                     window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
-                }
-            })
-            .unwrap();
+                })
+                .unwrap();
+                cx.run_until_parked();
+                cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+                    .unwrap();
+            }
             cx.run_until_parked();
             cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
                 .unwrap();
@@ -287,7 +337,9 @@ mod tests {
             .unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let reader = window.root(&mut cx).unwrap();
-        cx.simulate_keystrokes("ctrl-k r o t a t e down");
+        cx.simulate_keystrokes("ctrl-k");
+        cx.simulate_input("rotπte");
+        cx.simulate_keystrokes("left left backspace a down");
         reader.read_with(&cx, |r, _| {
             let p = r.session.picker.as_ref().unwrap();
             assert!(p.scoped);
@@ -300,7 +352,13 @@ mod tests {
             assert!(r.session.picker.is_none());
             assert_eq!(r.session.current.hit.name, "rotate");
         });
-        cx.simulate_keystrokes("ctrl-k a x i s enter");
+        cx.simulate_keystrokes("ctrl-k a x i s ctrl-l");
+        reader.read_with(&cx, |r, _| {
+            let p = r.session.picker.as_ref().unwrap();
+            assert!(!p.scoped);
+            assert_eq!(p.query, "axis");
+        });
+        cx.simulate_keystrokes("ctrl-k enter");
         reader.read_with(&cx, |r, _| {
             assert!(r.session.picker.is_none());
             assert_eq!(
