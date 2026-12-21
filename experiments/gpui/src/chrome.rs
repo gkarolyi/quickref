@@ -84,51 +84,49 @@ impl Reader {
                     }
                 })
             })
-            .when(reading, |bar| {
-                bar.child(
-                    div()
-                        .absolute()
-                        .left(px(self.back_left()))
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .children(
-                            [("outline-toggle", "◫"), ("back", "‹"), ("forward", "›")]
-                                .into_iter()
-                                .map(|(id, label)| {
-                                    let enabled = match id {
-                                        "back" => self.session.can_go_back(),
-                                        "forward" => self.session.can_go_forward(),
-                                        _ => true,
-                                    };
-                                    div()
-                                        .id(id)
-                                        .debug_selector(|| id.into())
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .size(px(28.))
-                                        .rounded_md()
-                                        .text_xl()
-                                        .text_color(rgb(if enabled { TEXT } else { MUTED }))
-                                        .child(label)
-                                        .when(enabled, |d| {
-                                            d.cursor_pointer()
-                                                .hover(|d| d.bg(rgb(ACTIVE)))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    match id {
-                                                        "back" => this.session.back(),
-                                                        "forward" => this.session.forward(),
-                                                        _ => this.show_outline = !this.show_outline,
-                                                    }
-                                                    cx.notify();
-                                                }))
-                                        })
-                                }),
-                        ),
-                )
-            })
+            .child(
+                div()
+                    .absolute()
+                    .left(px(self.back_left()))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .children(
+                        [("outline-toggle", "◫"), ("back", "‹"), ("forward", "›")]
+                            .into_iter()
+                            .map(|(id, label)| {
+                                let enabled = match id {
+                                    "back" => self.session.can_go_back(),
+                                    "forward" => self.session.can_go_forward(),
+                                    _ => reading && self.session.current.is_some(),
+                                };
+                                div()
+                                    .id(id)
+                                    .debug_selector(|| id.into())
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(28.))
+                                    .rounded_md()
+                                    .text_xl()
+                                    .text_color(rgb(if enabled { TEXT } else { MUTED }))
+                                    .child(label)
+                                    .when(enabled, |d| {
+                                        d.cursor_pointer().hover(|d| d.bg(rgb(ACTIVE))).on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                match id {
+                                                    "back" => this.history(false),
+                                                    "forward" => this.history(true),
+                                                    _ => this.show_outline = !this.show_outline,
+                                                }
+                                                cx.notify();
+                                            }),
+                                        )
+                                    })
+                            }),
+                    ),
+            )
             .child(
                 div()
                     .absolute()
@@ -153,80 +151,73 @@ impl Reader {
                         cx.notify();
                     })),
             )
-            .when(!reading, |d| {
-                d.child(div().font_weight(FontWeight::SEMIBOLD).child("QuickRef"))
-            })
-            .when_some(self.find.as_ref(), |d, f| d.child(self.find_field(f, cx)))
-            .when(reading && self.find.is_none(), |bar| {
-                bar.child(
-                    field_width()
-                        .id("search")
-                        .debug_selector(|| "search".into())
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.session.picker.is_none() {
-                                this.scope(false, cx);
-                            }
-                        }))
-                        .flex()
-                        .items_center()
-                        .px_2()
-                        .gap_2()
-                        .h(px(34.))
-                        .rounded_md()
-                        .bg(rgb(BG))
-                        .border_1()
-                        .border_color(rgb(if picker.is_some() { BLUE } else { RULE }))
-                        .child(div().text_color(rgb(MUTED)).child("⌕"))
-                        .when_some(picker, |d, p| {
-                            d.child(
-                                div()
-                                    .px_2()
-                                    .rounded_sm()
-                                    .bg(rgb(ACTIVE))
-                                    .text_color(rgb(CYAN))
-                                    .text_xs()
-                                    .max_w(relative(0.55))
-                                    .truncate()
-                                    .child(if let Some(source) = &p.source {
-                                        format!("{} {}", source.name, source.version)
-                                    } else {
-                                        "All docs".into()
-                                    }),
-                            )
-                        })
-                        .child(
+            .child(
+                field_width()
+                    .id("search")
+                    .debug_selector(|| "search".into())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.session.picker.is_none() {
+                            this.scope(false, cx);
+                        }
+                    }))
+                    .flex()
+                    .items_center()
+                    .px_2()
+                    .gap_2()
+                    .h(px(34.))
+                    .rounded_md()
+                    .bg(rgb(BG))
+                    .border_1()
+                    .border_color(rgb(if picker.is_some() { BLUE } else { RULE }))
+                    .child(div().text_color(rgb(MUTED)).child("⌕"))
+                    .when_some(picker, |d, p| {
+                        d.child(
                             div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_sm()
-                                .when(picker.is_none(), |d| {
-                                    d.truncate()
-                                        .text_color(rgb(MUTED))
-                                        .child("Search all documentation")
-                                })
-                                .when(picker.is_some(), |d| {
-                                    d.child(gpui_base::input::Input::new(&self.input))
+                                .px_2()
+                                .rounded_sm()
+                                .bg(rgb(ACTIVE))
+                                .text_color(rgb(CYAN))
+                                .text_xs()
+                                .max_w(relative(0.55))
+                                .truncate()
+                                .child(if let Some(source) = &p.source {
+                                    format!("{} {}", source.name, source.version)
+                                } else {
+                                    "All docs".into()
                                 }),
                         )
-                        .when(picker.is_none(), |d| d.child(keycap(SEARCH_KEY)))
-                        .when(picker.is_some(), |d| {
-                            d.child(keycap("Esc").id("cancel").on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.session.cancel();
-                                    cx.notify();
-                                },
-                            )))
-                        }),
-                )
-            })
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_sm()
+                            .when(picker.is_none(), |d| {
+                                d.truncate()
+                                    .text_color(rgb(MUTED))
+                                    .child("Search all documentation")
+                            })
+                            .when(picker.is_some(), |d| {
+                                d.child(gpui_base::input::Input::new(&self.input))
+                            }),
+                    )
+                    .when(picker.is_none(), |d| d.child(keycap(SEARCH_KEY)))
+                    .when(picker.is_some(), |d| {
+                        d.child(keycap("Esc").id("cancel").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.session.cancel();
+                                cx.notify();
+                            },
+                        )))
+                    }),
+            )
     }
 
-    pub(super) fn outline(&self, cx: &mut Context<Self>) -> Div {
-        let page = &self.session.current;
+    pub(super) fn outline(&self, page: &quickref_gpui::Page, cx: &mut Context<Self>) -> Div {
         let rows: Vec<_> = page
             .outline
             .iter()
@@ -290,7 +281,9 @@ impl Reader {
                     "outline-list",
                     rows.len(),
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        let page = &this.session.current;
+                        let Some(page) = &this.session.current else {
+                            return Vec::new();
+                        };
                         rows[range]
                             .iter()
                             .map(|&i| {
@@ -394,7 +387,16 @@ impl Reader {
                         )
                     })
                     .when(p.results.is_empty(), |d| {
-                        d.child(div().p_3().text_sm().child("No matching symbols"))
+                        d.child(
+                            div()
+                                .p_3()
+                                .text_sm()
+                                .child(if self.session.sources.is_empty() {
+                                    "No documentation installed"
+                                } else {
+                                    "No matching symbols"
+                                }),
+                        )
                     })
                     .child(
                         div()
@@ -434,6 +436,9 @@ impl Reader {
                                             .open(hit.clone())
                                             .err()
                                             .map(|e| e.to_string());
+                                        if this.error.is_none() {
+                                            this.switch(super::Screen::Reader);
+                                        }
                                         cx.notify();
                                     }))
                             })),

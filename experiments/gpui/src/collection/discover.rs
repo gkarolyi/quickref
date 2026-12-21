@@ -273,14 +273,14 @@ impl Reader {
                         )))
                         .child(
                             button(
-                                "samples",
+                                "continue-reader",
                                 if self.library.discovery.batch.ready.is_empty() {
-                                    "Try sample docs →"
+                                    "Skip for now →"
                                 } else {
                                     "Continue to reader →"
                                 },
                             )
-                            .debug_selector(|| "samples".into())
+                            .debug_selector(|| "continue-reader".into())
                             .text_color(rgb(BLUE))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.switch(Screen::Reader);

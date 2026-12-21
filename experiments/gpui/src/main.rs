@@ -52,41 +52,59 @@ impl Reader {
             });
             return Ok(());
         }
-        if self.library.screen != Screen::Reader {
-            if key.key == "escape" {
-                self.switch(Screen::Reader);
-            }
-            return Ok(());
-        }
-        let s = &mut self.session;
         if key.modifiers.platform || key.modifiers.control {
             match key.key.as_str() {
                 "k" | "l" => {
-                    return s.search(
-                        key.key == "k",
-                        s.picker
+                    return self.session.search(
+                        key.key == "k" && self.library.screen == Screen::Reader,
+                        self.session
+                            .picker
                             .as_ref()
                             .map(|p| p.query.clone())
                             .unwrap_or_default(),
                     );
                 }
-                "[" => s.back(),
-                "]" => s.forward(),
-                "b" => self.show_outline = !self.show_outline,
+                "[" => self.history(false),
+                "]" => self.history(true),
+                "b" if self.library.screen == Screen::Reader => {
+                    self.show_outline = !self.show_outline
+                }
                 _ => (),
             }
-        } else if let Some(p) = &mut s.picker {
+        } else if let Some(p) = &mut self.session.picker {
             match key.key.as_str() {
-                "escape" => s.cancel(),
-                "enter" => s.commit()?,
+                "escape" => self.session.cancel(),
+                "enter" => self.commit_search()?,
                 "up" => p.selected = p.selected.saturating_sub(1),
                 "down" => p.selected = (p.selected + 1).min(p.results.len().saturating_sub(1)),
                 _ => (),
             }
+        } else if self.library.screen != Screen::Reader {
+            if key.key == "escape" {
+                self.switch(Screen::Reader);
+            }
         } else if key.key == "backspace" {
-            s.back();
+            self.history(false);
         }
         Ok(())
+    }
+
+    fn commit_search(&mut self) -> Result<()> {
+        self.session.commit()?;
+        if self.session.picker.is_none() {
+            self.switch(Screen::Reader);
+        }
+        Ok(())
+    }
+
+    fn history(&mut self, forward: bool) {
+        if forward && self.session.can_go_forward() {
+            self.session.forward();
+            self.switch(Screen::Reader);
+        } else if !forward && self.session.can_go_back() {
+            self.session.back();
+            self.switch(Screen::Reader);
+        }
     }
 }
 
@@ -98,10 +116,12 @@ impl Render for Reader {
         let editing = self.session.picker.is_some();
         if editing
             || self.library.screen != Screen::Reader
-            || self
-                .find
-                .as_ref()
-                .is_some_and(|f| f.page != self.session.current.hit.id)
+            || self.find.as_ref().is_some_and(|f| {
+                self.session
+                    .current
+                    .as_ref()
+                    .is_none_or(|p| f.page != p.hit.id)
+            })
         {
             self.stop_find();
         }
@@ -121,15 +141,18 @@ impl Render for Reader {
                 window.focus(&self.focus, cx);
             }
         }
-        let page = &self.session.current;
         let toolbar = self.toolbar(cx);
         let content = if self.library.screen == Screen::Reader {
-            div()
-                .flex()
-                .flex_1()
-                .min_h_0()
-                .when(self.show_outline, |d| d.child(self.outline(cx)))
-                .child(article::article(page, self.find.as_ref(), cx.weak_entity()))
+            if let Some(page) = &self.session.current {
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.show_outline, |d| d.child(self.outline(page, cx)))
+                    .child(article::article(page, self.find.as_ref(), cx.weak_entity()))
+            } else {
+                self.empty_reader(cx)
+            }
         } else {
             self.collection_content(cx)
         };
@@ -179,8 +202,8 @@ impl Render for Reader {
                 .capture_action(cx.listener(
                     |this, action: &input::Enter, _, cx| {
                         cx.stop_propagation();
-                        if let Some(find) = &mut this.find {
-                            find.advance(action.shift, &this.session.current);
+                        if let (Some(find), Some(page)) = (&mut this.find, &this.session.current) {
+                            find.advance(action.shift, page);
                         }
                         cx.notify();
                     },
@@ -213,6 +236,17 @@ impl Render for Reader {
                 cx.notify();
             }))
             .child(toolbar)
+            .when_some(self.find.as_ref(), |d, find| {
+                d.child(
+                    div()
+                        .flex()
+                        .justify_center()
+                        .flex_none()
+                        .p_2()
+                        .bg(rgb(PANEL))
+                        .child(self.find_field(find, cx)),
+                )
+            })
             .child(content)
             .when_some(self.error.clone(), |d, e| {
                 d.child(div().text_color(rgb(ERROR)).child(e))
@@ -250,7 +284,7 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
                     InputEvent::Change => this
                         .session
                         .search_in(p.source.clone(), input.read(cx).value().to_string()),
-                    InputEvent::PressEnter { .. } => this.session.commit(),
+                    InputEvent::PressEnter { .. } => this.commit_search(),
                     _ => return,
                 };
                 this.error = result.err().map(|e| e.to_string());
@@ -403,6 +437,19 @@ mod tests {
                 .unwrap();
         }
 
+        let empty = cx
+            .open_window(size(px(1140.), px(724.)), |window, cx| {
+                open_reader(Session::empty_fixture().unwrap(), window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(empty.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        cx.capture_screenshot(empty.into())
+            .unwrap()
+            .save(output.join("empty.png"))
+            .unwrap();
+
         // Exercise the macOS content inset without drawing fake native controls.
         let mut session = Session::fixtures().unwrap();
         session.search(true, "axis".into()).unwrap();
@@ -430,7 +477,7 @@ mod tests {
     #[gpui::test]
     async fn large_page(cx: &mut TestAppContext) {
         let mut session = Session::fixtures().unwrap();
-        let page = &mut session.current;
+        let page = session.current.as_mut().unwrap();
         page.outline.resize(2000, page.hit.clone());
         let text = format!(
             "needle\n{}needle\n{}",
@@ -465,7 +512,16 @@ mod tests {
         cx.simulate_keystrokes("ctrl-f n e e d l e enter");
         cx.run_until_parked();
         view.read_with(&cx, |r, _| {
-            assert!(r.session.current.scroll.logical_scroll_top().offset_in_item > px(1000.))
+            assert!(
+                r.session
+                    .current
+                    .as_ref()
+                    .unwrap()
+                    .scroll
+                    .logical_scroll_top()
+                    .offset_in_item
+                    > px(1000.)
+            )
         });
     }
 
@@ -497,7 +553,7 @@ mod tests {
         view.read_with(&cx, |r, cx| {
             assert_eq!(
                 cx.read_from_clipboard().unwrap().text().unwrap(),
-                r.session.current.blocks[5].text
+                r.session.current.as_ref().unwrap().blocks[5].text
             );
         });
         click(&mut cx, "source");
@@ -507,32 +563,36 @@ mod tests {
         });
         click(&mut cx, "widen");
         view.read_with(&cx, |r, _| {
-            assert_eq!(r.session.current.hit.name, "rotate");
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotate");
             assert_eq!(r.session.picker.as_ref().unwrap().query, "bearing");
         });
         click(&mut cx, "result-0");
         view.read_with(&cx, |r, _| {
-            assert_eq!(r.session.current.hit.name, "bearing")
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "bearing")
         });
         click(&mut cx, "back");
-        view.read_with(&cx, |r, _| assert_eq!(r.session.current.hit.name, "rotate"));
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotate")
+        });
         click(&mut cx, "outline-1");
         view.read_with(&cx, |r, _| {
-            assert_eq!(r.session.current.hit.name, "rotateAxis")
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotateAxis")
         });
         click(&mut cx, "library");
-        click(&mut cx, "search-install-1");
-        cx.simulate_input("rotate");
-        view.read_with(&cx, |r, _| {
-            let p = r.session.picker.as_ref().unwrap();
-            assert_eq!(p.source.as_ref().unwrap().id, "survey");
-            assert_eq!(p.results.len(), 1);
-            assert_eq!(p.results[0].version, "2.4");
-        });
-        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("search"), Some(search));
+        assert_eq!(cx.debug_bounds("back"), Some(back));
         click(&mut cx, "search");
+        cx.simulate_keystrokes("s u r v e y tab b e a r enter");
         view.read_with(&cx, |r, _| {
-            assert!(!r.session.picker.as_ref().unwrap().scoped)
+            assert_eq!(r.library.screen, Screen::Reader);
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "bearing");
+        });
+        click(&mut cx, "library");
+        click(&mut cx, "back");
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.library.screen, Screen::Reader);
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotateAxis");
         });
         view.update(&mut cx, |r, cx| {
             r.session.welcome = true;
@@ -544,7 +604,7 @@ mod tests {
         view.read_with(&cx, |r, _| assert_eq!(r.selected_count(), 2));
         click(&mut cx, "popular-Rust");
         view.read_with(&cx, |r, _| assert_eq!(r.selected_count(), 1));
-        click(&mut cx, "samples");
+        click(&mut cx, "continue-reader");
         view.read_with(&cx, |r, _| {
             assert!(r.session.root.join("onboarded").is_file())
         });
@@ -596,12 +656,12 @@ mod tests {
             assert!(p.scoped);
             assert_eq!(p.query, "rotate");
             assert_eq!(p.results[p.selected].name, "rotateAxis");
-            assert_eq!(r.session.current.hit.name, "rotate");
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotate");
         });
         cx.simulate_keystrokes("escape");
         reader.read_with(&cx, |r, _| {
             assert!(r.session.picker.is_none());
-            assert_eq!(r.session.current.hit.name, "rotate");
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotate");
         });
         cx.simulate_keystrokes("ctrl-k a x i s ctrl-l");
         reader.read_with(&cx, |r, _| {
@@ -613,14 +673,18 @@ mod tests {
         reader.read_with(&cx, |r, _| {
             assert!(r.session.picker.is_none());
             assert_eq!(
-                r.session.current.blocks[r.session.current.target].text,
+                r.session.current.as_ref().unwrap().blocks
+                    [r.session.current.as_ref().unwrap().target]
+                    .text,
                 "rotateAxis"
             );
         });
         cx.simulate_keystrokes("backspace ctrl-l b e a r i n g");
         reader.read_with(&cx, |r, _| {
             assert_eq!(
-                r.session.current.blocks[r.session.current.target].text,
+                r.session.current.as_ref().unwrap().blocks
+                    [r.session.current.as_ref().unwrap().target]
+                    .text,
                 "rotate"
             );
             assert!(!r.session.picker.as_ref().unwrap().scoped);
@@ -629,7 +693,9 @@ mod tests {
         reader.read_with(&cx, |r, _| {
             assert!(r.error.is_none());
             assert_eq!(
-                r.session.current.blocks[r.session.current.target].text,
+                r.session.current.as_ref().unwrap().blocks
+                    [r.session.current.as_ref().unwrap().target]
+                    .text,
                 "bearing"
             );
         });

@@ -1,14 +1,14 @@
 # QuickRef GPUI spike
 
-This independent workspace uses `quickref-core` with a separate persistent desktop library in `~/.quickref-gpui` (override with `QUICKREF_GPUI_HOME`). Do not point it at the production app's profile. The Orbit and Survey samples are bundled. Tests use disposable, offline profiles.
+This independent workspace uses `quickref-core` with a separate persistent desktop library in `~/.quickref-gpui` (override with `QUICKREF_GPUI_HOME`). Do not point it at the production app's profile. New libraries start empty. Orbit and Survey are used only by offline tests and captures; existing copies can be removed in Settings.
 
-First run offers popular DevDocs sets, local import and **Try sample docs**. Downloads start only on confirmation, with up to two installs at a time. **Continue to reader** opens scoped search on the first completed set while the rest install. Keep QuickRef running until the queue finishes. Settings → Discover loads both catalogs on entry, with All, DevDocs and Dash/Zeal filters. Refresh requests fresh catalogs. Startup and headless fixtures do not fetch catalogs. Discover → Popular reopens the chooser.
+First run offers popular DevDocs sets, local import and **Skip for now**. Downloads start only on confirmation, with up to two installs at a time. **Continue to reader** opens scoped search on the first completed set while the rest install. Keep QuickRef running until the queue finishes. Settings → Discover loads both catalogs on entry, with All, DevDocs and Dash/Zeal filters. Refresh requests fresh catalogs. Startup and headless fixtures do not fetch catalogs. Discover → Popular reopens the chooser.
 
-Use ⌘/Ctrl+, for Settings. Installed offers version-specific search and copyable source IDs. Import uses the native file/folder chooser. Appearance persists the colour scheme in the experiment profile. ⌘/Ctrl+Shift+P opens the command palette. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate history.
+Use ⌘/Ctrl+, for Settings. The toolbar keeps global search and document Back/Forward available in Settings; opening a search result or using document history returns to the reader. Installed offers copyable source IDs. Import uses the native file/folder chooser. Appearance persists the colour scheme in the experiment profile. ⌘/Ctrl+Shift+P opens the command palette. ⌘/Ctrl+B toggles the outline. ⌘/Ctrl+[ and ] navigate document history.
 
 In global search, type an installed language name such as `go`, check the suggested version and press Tab to scope the next query. Qualified names such as `io.Writer` in signatures and paragraphs link to unambiguous local symbols in the same installation. These are index-based references, not arbitrary HTML links. Find highlighting takes precedence over links.
 
-In Discover, choose **Versions** on a Dash result to request published releases and install a particular one. In Installed, **×** asks for confirmation before removing that version's offline copy. Bundled examples stay installed. Offline tests exercise local import and removal, not live provider downloads.
+In Discover, choose **Versions** on a Dash result to request published releases and install a particular one. In Installed, **×** asks for confirmation before removing that version's offline copy. Offline tests exercise local import and removal, not live provider downloads.
 
 Use ⌘/Ctrl+F or **Find on page** to search the open document and filter its outline. Enter and Shift+Enter wrap in either direction; Escape dismisses Find. Search is literal and case-insensitive within blocks, with a 10,000-match limit. Long matching text blocks use measured styled text to reveal the selected line, temporarily simplifying rich formatting. Image-bearing blocks and short tables may still highlight as a unit.
 
@@ -26,7 +26,7 @@ mise exec -- cargo run --locked
 
 If GPUI fails with E0658 for `slice_as_array` or `trim_prefix_suffix`, check the compiler used by Cargo (`mise exec -- cargo build -vv --locked`). An older compiler can report these standard-library APIs as unstable. Check for `RUSTC` or Cargo configuration overriding mise's compiler before changing dependencies; nightly is not required for these two APIs.
 
-Start on `rotate`. Press ⌘K (Ctrl+K on Linux), type `axis`, then Escape. The reader should not change. Repeat and press Enter to open `rotateAxis`, then Backspace to go back. Try ⌘L / Ctrl+L and `rotate`, then use arrows and Enter to choose Survey's namesake. Check for the paragraph about true north. Switching K/L while searching preserves the query.
+For a manual check, import a docset and open a symbol. Press ⌘K (Ctrl+K on Linux) to search within that docset, then Escape; the reader should not change. Repeat and press Enter to open a result, then Backspace to go back. ⌘L / Ctrl+L searches the whole library and preserves the active query.
 
 ```sh
 # After dependency setup, no desktop needed
@@ -49,12 +49,12 @@ env -u DISPLAY -u WAYLAND_DISPLAY VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_ic
 
 Install the build prerequisites before compiling. On other Linux distributions adjust the Lavapipe ICD filename. On macOS try the same `mise exec` command without the Linux environment settings (Metal; not verified here).
 
-The capture test writes reader, picker, anchor, history, Library, onboarding, discovery, import and Find frames under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow `unified.png` layout reserves room for native controls; it cannot verify AppKit.
+The capture test writes empty reader, reader, picker, anchor, history, Library, onboarding, discovery, import and Find frames under `artifacts/gpui/`. Back restores the document and sidebar pixel for pixel (Forward becomes enabled). Returning from Library restores the entire frame. The narrow `unified.png` layout reserves room for native controls; it cannot verify AppKit.
 
 ## Evidence and limits
 
 Verified on ARM64 Linux with no display server or hardware GPU: session and document tests, keyboard and mouse interaction (including clipboard copy), and offscreen capture via Mesa Lavapipe. Opening the picker leaves the lower half of the rendered frame unchanged. The pointer test locates controls by GPUI debug selectors, not hard-coded coordinates or accessibility names. These checks do not exercise native OS input, accessibility, packaging or GPU performance.
 
-Click the centered search field for all docs, or the sidebar source/version for its symbols. From Orbit, search for `bearing`: the scoped picker has no matches. Click **Search all docs →** to keep the query, then click the Survey result and go Back. Outline rows also open their exact anchors. The shell components live in `src/chrome.rs`, with shared Tokyo Night roles in `src/theme.rs`.
+Click the centered search field for all docs, or the sidebar source/version for its symbols. Use **Search all docs →** in the picker to widen a scoped query. Outline rows open their exact anchors. The shell components live in `src/chrome.rs`, with shared Tokyo Night roles in `src/theme.rs`.
 
 The reader is native GPUI. `src/document.rs` consumes only the core's sanitized HTML and resolves wrapper, heading, and legacy named anchors to scrollable blocks. `src/article.rs` uses [GPUI Base TextView](https://gpui-kit.com/base/text-view/) for rich blocks, including embedded images, lists, tables, inline code and selectable text. There is no webview or general HTML/CSS engine. The core strips link destinations and non-local image sources. Selection across blocks, very large documents, nested table anchors and arbitrary docset fidelity are not established. Syntax colors are heuristic, not language-aware. Compare representative Dash and DevDocs pages before drawing conclusions about compatibility.

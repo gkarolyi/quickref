@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 mod discover;
 use discover::Discovery;
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Reader,
     Installed,
@@ -89,6 +89,59 @@ fn button(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<D
 }
 
 impl Reader {
+    pub(super) fn empty_reader(&self, cx: &mut Context<Self>) -> Div {
+        let empty = self.session.sources.is_empty();
+        div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .p_6()
+            .child(
+                div()
+                    .id("empty-reader")
+                    .debug_selector(|| "empty-reader".into())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(if empty {
+                                "No documentation installed"
+                            } else {
+                                "Open documentation"
+                            }),
+                    )
+                    .child(label(if empty {
+                        "Download a docset or import local files to read offline."
+                    } else {
+                        "Use the toolbar to search your offline library."
+                    }))
+                    .when(empty, |d| {
+                        d.child(
+                            div().flex().gap_2().children(
+                                [
+                                    ("empty-discover", "Discover docsets", Screen::Discover),
+                                    ("empty-import", "Import local files…", Screen::Import),
+                                ]
+                                .into_iter()
+                                .map(|(id, title, screen)| {
+                                    button(id, title).on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.switch(screen);
+                                            cx.notify();
+                                        },
+                                    ))
+                                }),
+                            ),
+                        )
+                    }),
+            )
+    }
+
     pub(super) fn switch(&mut self, screen: Screen) {
         self.session.cancel();
         if screen == Screen::Reader && self.session.welcome {
@@ -225,10 +278,10 @@ impl Reader {
             .when(screen==Screen::Installed,|d| {
                 let query = self.library.filter.read(cx).value().trim().to_lowercase();
                 let rows = self.session.sources.iter().filter(|s| format!("{} {} {}",s.name,s.id,s.version).to_lowercase().contains(&query)).collect::<Vec<_>>();
-                d.child(div().text_sm().text_color(rgb(MUTED)).child("Search a specific version or manage your offline copies."))
+                d.child(div().text_sm().text_color(rgb(MUTED)).child("Manage offline copies here. Use the toolbar to search documentation."))
                     .child(div().mt_2().bg(rgb(SIDEBAR)).border_1().border_color(rgb(RULE)).rounded_md().p_2().child(Input::new(&self.library.filter)))
-                    .child(div().mt_4().flex().gap_3().items_center().child(label("DOCSET").flex_1()).child(label("VERSION").w(px(84.))).child(label("SOURCE ID").w(px(106.))).child(div().w(px(124.))))
-                    .child(div().id("installed-rows").flex_1().min_h_0().overflow_y_scroll().when(rows.is_empty(),|d|d.child(label("No installed documentation matches.").mt_4())).children(rows.into_iter().enumerate().map(|(i,s)|self.installed_row(i,s,cx))))
+                    .child(div().mt_4().flex().gap_3().items_center().child(label("DOCSET").flex_1()).child(label("VERSION").w(px(84.))).child(label("SOURCE ID").w(px(106.))).child(div().w(px(32.))))
+                    .child(div().id("installed-rows").flex_1().min_h_0().overflow_y_scroll().when(rows.is_empty(),|d|d.child(label(if self.session.sources.is_empty() {"No documentation installed."} else {"No installed documentation matches."}).mt_4())).children(rows.into_iter().enumerate().map(|(i,s)|self.installed_row(i,s,cx))))
                     .when_some(self.library.pending_removal.clone(), |d,source|d.child(self.removal_prompt(source,cx)))
                     .child(div().flex().justify_end().child(button("add-docs","+ Add documentation").on_click(cx.listener(|this,_,_,cx| {this.switch(Screen::Discover);cx.notify();}))))
             })
@@ -239,13 +292,8 @@ impl Reader {
     }
 
     fn installed_row(&self, i: usize, s: &Source, cx: &mut Context<Self>) -> Div {
-        let source = s.clone();
         let removal = s.clone();
         let id = s.id.clone();
-        let bundled = matches!(
-            (s.id.as_str(), s.version.as_str()),
-            ("orbit", "1.2.0") | ("survey", "2.4")
-        );
         div()
             .flex()
             .items_center()
@@ -262,16 +310,13 @@ impl Reader {
                     .gap_3()
                     .child(badge(&s.name))
                     .child(
-                        div()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(s.name.clone()),
-                            )
-                            .when(bundled, |d| d.child(label("Bundled sample"))),
+                        div().min_w_0().child(
+                            div()
+                                .truncate()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(s.name.clone()),
+                        ),
                     ),
             )
             .child(
@@ -299,20 +344,7 @@ impl Reader {
                     })),
             )
             .child(
-                button(("search-install", i), "Search")
-                    .debug_selector(|| format!("search-install-{i}"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.switch(Screen::Reader);
-                        this.error = this
-                            .session
-                            .search_in(Some(source.clone()), String::new())
-                            .err()
-                            .map(|e| e.to_string());
-                        cx.notify();
-                    })),
-            )
-            .child(div().w(px(32.)).when(!bundled, |d| {
-                d.child(
+                div().w(px(32.)).child(
                     div()
                         .id(("remove", i))
                         .debug_selector(|| format!("remove-{i}"))
@@ -328,8 +360,8 @@ impl Reader {
                                     cx.notify();
                                 }))
                         }),
-                )
-            }))
+                ),
+            )
     }
 
     fn removal_prompt(&self, source: Source, cx: &mut Context<Self>) -> Div {
@@ -492,20 +524,22 @@ mod tests {
         let window = cx
             .update(|cx| {
                 cx.open_window(Default::default(), |w, cx| {
-                    crate::open_reader(Session::fixtures().unwrap(), w, cx)
+                    crate::open_reader(Session::empty_fixture().unwrap(), w, cx)
                 })
             })
             .await
             .unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let view = window.root(&mut cx).unwrap();
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("empty-reader").is_some());
         view.update(&mut cx, |this, cx| {
             this.switch(Screen::Import);
             this.import(root.into(), cx);
         });
         cx.run_until_parked();
         view.read_with(&cx, |this, _| {
-            assert_eq!(this.session.sources.len(), 3, "{:?}", this.error)
+            assert_eq!(this.session.sources.len(), 1, "{:?}", this.error)
         });
         view.update(&mut cx, |this, cx| {
             this.switch(Screen::Reader);
@@ -521,9 +555,9 @@ mod tests {
         );
         cx.run_until_parked();
         view.update(&mut cx, |this, cx| {
-            assert_eq!(this.session.current.hit.name, "Writer");
+            assert_eq!(this.session.current.as_ref().unwrap().hit.name, "Writer");
             this.session.back();
-            assert_eq!(this.session.current.hit.name, "Atlas");
+            assert_eq!(this.session.current.as_ref().unwrap().hit.name, "Atlas");
             this.switch(Screen::Installed);
             cx.notify();
         });
@@ -534,7 +568,9 @@ mod tests {
             cx.run_until_parked();
         }
         view.read_with(&cx, |this, _| {
-            assert_eq!(this.session.sources.len(), 2, "{:?}", this.error)
+            assert!(this.session.sources.is_empty(), "{:?}", this.error);
+            assert!(this.session.current.is_none());
+            assert!(!this.session.can_go_forward());
         });
         assert!(root.join("pages/index.html").exists());
     }

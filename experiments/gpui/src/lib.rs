@@ -90,7 +90,7 @@ pub struct Session {
     pub root: PathBuf,
     pub welcome: bool,
     pub sources: Vec<Source>,
-    pub current: Page,
+    pub current: Option<Page>,
     pub picker: Option<Picker>,
     back: Vec<Page>,
     forward: Vec<Page>,
@@ -101,10 +101,25 @@ impl Session {
         self._profile.is_some()
     }
 
-    pub fn fixtures() -> Result<Self> {
+    pub fn empty_fixture() -> Result<Self> {
         let profile = tempfile::tempdir()?;
         let mut session = Self::load(profile.path().to_owned())?;
         session._profile = Some(profile);
+        Ok(session)
+    }
+
+    pub fn fixtures() -> Result<Self> {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let mut session = Self::empty_fixture()?;
+        for file in ["orbit.quickref", "Survey.docset"] {
+            session.db.import(&fixtures.join(file))?;
+        }
+        session.refresh()?;
+        session.search_in(
+            session.sources.iter().find(|s| s.id == "orbit").cloned(),
+            "rotate".into(),
+        )?;
+        session.commit()?;
         Ok(session)
     }
 
@@ -127,26 +142,7 @@ impl Session {
     }
 
     fn load(root: PathBuf) -> Result<Self> {
-        let mut db = Library::open(&root)?;
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-        let installed = db.sources()?;
-        for (slug, version, file) in [
-            ("orbit", "1.2.0", "orbit.quickref"),
-            ("survey", "2.4", "Survey.docset"),
-        ] {
-            if !installed
-                .iter()
-                .any(|s| s.id == slug && s.version == version)
-            {
-                db.import(&fixtures.join(file))?;
-            }
-        }
-        let first = db
-            .search_version("rotate", "orbit", "1.2.0")?
-            .into_iter()
-            .next()
-            .ok_or("Missing rotate")?;
-        let current = page(&db, first)?;
+        let db = Library::open(&root)?;
         let sources = db.sources()?;
         Ok(Self {
             db,
@@ -155,7 +151,7 @@ impl Session {
             root,
             welcome: false,
             forward: vec![],
-            current,
+            current: None,
             picker: None,
             back: vec![],
         })
@@ -170,23 +166,27 @@ impl Session {
         };
         self.back.retain(installed);
         self.forward.retain(installed);
-        if !installed(&self.current) {
-            let sample = self
-                .db
-                .search_version("rotate", "orbit", "1.2.0")?
-                .into_iter()
-                .next()
-                .ok_or("Missing sample")?;
-            self.current = page(&self.db, sample)?;
+        if self.current.as_ref().is_some_and(|p| !installed(p)) {
+            self.current = self.back.pop().or_else(|| self.forward.pop());
         }
         if let Some(p) = &self.picker {
-            self.search_in(p.source.clone(), p.query.clone())?;
+            let source = p.source.clone().filter(|source| {
+                self.sources
+                    .iter()
+                    .any(|s| s.id == source.id && s.version == source.version)
+            });
+            self.search_in(source, p.query.clone())?;
         }
         Ok(())
     }
 
     pub fn search(&mut self, scoped: bool, query: String) -> Result<()> {
-        self.search_in(scoped.then(|| self.current.source.clone()), query)
+        let source = self
+            .current
+            .as_ref()
+            .filter(|_| scoped)
+            .map(|p| p.source.clone());
+        self.search_in(source, query)
     }
 
     pub fn search_in(&mut self, source: Option<Source>, query: String) -> Result<()> {
@@ -231,8 +231,9 @@ impl Session {
                 Some((
                     (
                         rank,
-                        source.id != self.current.source.id
-                            || source.version != self.current.source.version,
+                        self.current.as_ref().is_none_or(|p| {
+                            source.id != p.source.id || source.version != p.source.version
+                        }),
                     ),
                     source,
                 ))
@@ -258,16 +259,22 @@ impl Session {
     }
 
     pub fn open(&mut self, hit: Hit) -> Result<()> {
-        if hit.id != self.current.hit.id {
+        if self.current.as_ref().is_none_or(|p| p.hit.id != hit.id) {
             let next = page(&self.db, hit)?;
-            self.back.push(std::mem::replace(&mut self.current, next));
-            self.forward.clear();
-            if self.back.len() > 32 {
-                self.back.remove(0);
-            }
+            self.set_page(next);
         }
         self.cancel();
         Ok(())
+    }
+
+    fn set_page(&mut self, next: Page) {
+        if let Some(prev) = self.current.replace(next) {
+            self.back.push(prev);
+        }
+        self.forward.clear();
+        if self.back.len() > 32 {
+            self.back.remove(0);
+        }
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -277,8 +284,7 @@ impl Session {
     pub fn back(&mut self) {
         self.cancel();
         if let Some(prev) = self.back.pop() {
-            self.forward
-                .push(std::mem::replace(&mut self.current, prev));
+            self.forward.extend(self.current.replace(prev));
         }
     }
     pub fn can_go_forward(&self) -> bool {
@@ -288,7 +294,7 @@ impl Session {
     pub fn forward(&mut self) {
         self.cancel();
         if let Some(next) = self.forward.pop() {
-            self.back.push(std::mem::replace(&mut self.current, next));
+            self.back.extend(self.current.replace(next));
         }
     }
 }
@@ -297,24 +303,27 @@ impl Session {
 mod tests {
     use super::*;
     #[test]
-    fn reopen_and_search_another_installation() -> Result<()> {
+    fn empty_and_legacy_samples_stay_removed_on_reopen() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        drop(Session::load(temp.path().into())?);
         let mut session = Session::load(temp.path().into())?;
-        assert_eq!(session.sources.len(), 2);
-        let survey = session
-            .sources
-            .iter()
-            .find(|s| s.id == "survey")
-            .unwrap()
-            .clone();
-        session.search_in(Some(survey), "rotate".into())?;
+        assert!(session.sources.is_empty());
+        session.search(true, "rotate".into())?;
+        assert!(session.picker.as_ref().unwrap().results.is_empty());
         session.commit()?;
-        assert_eq!(session.current.source.id, "survey");
-        session.back();
-        assert_eq!(session.current.source.id, "orbit");
-        session.forward();
-        assert_eq!(session.current.source.id, "survey");
+        assert!(session.current.is_none());
+        session
+            .db
+            .import(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/orbit.quickref"))?;
+        drop(session);
+        let mut session = Session::load(temp.path().into())?;
+        assert_eq!(session.sources.len(), 1);
+        session.search(false, "rotate".into())?;
+        session.commit()?;
+        assert!(session.current.is_some());
+        session.db.remove_version("orbit", "1.2.0")?;
+        session.refresh()?;
+        assert!(session.current.is_none());
+        assert!(Session::load(temp.path().into())?.sources.is_empty());
         Ok(())
     }
 
@@ -333,15 +342,16 @@ mod tests {
     #[test]
     fn scoped_cancel_commit_back() -> Result<()> {
         let mut s = Session::fixtures()?;
-        let original = s.current.hit.id.clone();
-        assert_eq!(s.current.blocks[s.current.target].text, "rotate");
+        let current = s.current.as_ref().unwrap();
+        let original = current.hit.id.clone();
+        assert_eq!(current.blocks[current.target].text, "rotate");
         assert!(
-            s.current
+            current
                 .blocks
                 .iter()
                 .any(|b| b.html.contains("data:image/png;base64,"))
         );
-        assert!(s.current.blocks.iter().any(|b| b.text == "rotateAxis"));
+        assert!(current.blocks.iter().any(|b| b.text == "rotateAxis"));
         s.search(true, "rotate".into())?;
         assert_eq!(
             s.picker
@@ -354,14 +364,15 @@ mod tests {
             1
         );
         s.cancel();
-        assert_eq!(s.current.hit.id, original);
+        assert_eq!(s.current.as_ref().unwrap().hit.id, original);
         assert!(s.back.is_empty());
         s.search(true, "rotateAxis".into())?;
         s.commit()?;
-        assert_eq!(s.current.blocks[s.current.target].text, "rotateAxis");
-        assert!(s.current.blocks.iter().any(|b| b.text.contains("UnitVec3")));
+        let current = s.current.as_ref().unwrap();
+        assert_eq!(current.blocks[current.target].text, "rotateAxis");
+        assert!(current.blocks.iter().any(|b| b.text.contains("UnitVec3")));
         s.back();
-        assert_eq!(s.current.hit.id, original);
+        assert_eq!(s.current.as_ref().unwrap().hit.id, original);
         Ok(())
     }
     #[test]
@@ -372,16 +383,17 @@ mod tests {
         p.selected = p
             .results
             .iter()
-            .position(|h| h.name == "rotate" && h.source != s.current.hit.source)
+            .position(|h| h.name == "rotate" && h.source != s.current.as_ref().unwrap().hit.source)
             .unwrap();
         s.commit()?;
+        let current = s.current.as_ref().unwrap();
         assert!(
-            s.current.blocks[s.current.target + 1]
+            current.blocks[current.target + 1]
                 .text
                 .contains("true north")
         );
         assert!(
-            !s.current
+            !current
                 .blocks
                 .iter()
                 .any(|b| b.html.contains("127.0.0.1") || b.tag == "img")

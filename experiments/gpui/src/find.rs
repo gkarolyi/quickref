@@ -97,11 +97,19 @@ impl Find {
 
 impl Reader {
     pub(super) fn start_find(&mut self, cx: &mut Context<Self>, window: &mut Window) {
+        let Some(id) = self
+            .session
+            .current
+            .as_ref()
+            .map(|page| page.hit.id.clone())
+        else {
+            return;
+        };
         self.session.cancel();
         self.editing = false;
         if self.find.is_none() {
             self.find = Some(Find {
-                page: self.session.current.hit.id.clone(),
+                page: id,
                 ..Default::default()
             });
             self.find_input
@@ -124,12 +132,12 @@ impl Reader {
     ) -> Entity<InputState> {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find on this page"));
         cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
-            let Some(find) = &mut this.find else { return };
+            let (Some(find), Some(page)) = (&mut this.find, &this.session.current) else {
+                return;
+            };
             match event {
-                InputEvent::Change => {
-                    find.update(input.read(cx).value().as_ref(), &this.session.current)
-                }
-                InputEvent::PressEnter { shift, .. } => find.advance(*shift, &this.session.current),
+                InputEvent::Change => find.update(input.read(cx).value().as_ref(), page),
+                InputEvent::PressEnter { shift, .. } => find.advance(*shift, page),
                 _ => return,
             }
             cx.notify();
@@ -179,8 +187,10 @@ impl Reader {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if id == "close-find" {
                                     this.stop_find();
-                                } else if let Some(find) = &mut this.find {
-                                    find.advance(id == "previous", &this.session.current);
+                                } else if let (Some(find), Some(page)) =
+                                    (&mut this.find, &this.session.current)
+                                {
+                                    find.advance(id == "previous", page);
                                 }
                                 cx.notify();
                             }))
@@ -195,14 +205,15 @@ mod tests {
     fn literal_matches_and_wraparound() {
         let session = quickref_gpui::Session::fixtures().unwrap();
         let mut find = super::Find::default();
-        find.update("Vec2(", &session.current);
+        let page = session.current.as_ref().unwrap();
+        find.update("Vec2(", page);
         assert_eq!(find.hits.len(), 2);
-        find.advance(true, &session.current);
+        find.advance(true, page);
         assert_eq!(find.selected, 1);
-        find.update("π", &session.current);
+        find.update("π", page);
         let (index, range) = &find.hits[0];
-        assert_eq!(&session.current.blocks[*index].text[range.clone()], "π");
-        find.update("", &session.current);
+        assert_eq!(&page.blocks[*index].text[range.clone()], "π");
+        find.update("", page);
         assert!(find.pattern.is_none());
     }
 }
