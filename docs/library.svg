@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="724"><title>QuickRef | Library</title>
+<rect x="0" y="0" width="1140" height="724" rx="0" fill="#1a1b26" stroke="none"/>
+<rect x="0" y="0" width="1140" height="54" rx="0" fill="#24283b" stroke="none"/>
+<rect x="0" y="53" width="1140" height="1" rx="0" fill="#363b54" stroke="none"/>
+<circle cx="22" cy="27" r="6" fill="#ff665f" stroke="none" stroke-width="1.7"/>
+<circle cx="42" cy="27" r="6" fill="#ffc04c" stroke="none" stroke-width="1.7"/>
+<circle cx="62" cy="27" r="6" fill="#54ca61" stroke="none" stroke-width="1.7"/>
+<path d="M102 20h18v14h-18z M108 20v14 M161 21l-6 6 6 6" fill="none" stroke="#a9b1d6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M190 21l6 6-6 6" fill="none" stroke="#676e91" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1040 18v15l8 2 8-2v-15l-8 2z M1048 20v15" fill="none" stroke="#7aa2f7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1065" y="32" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#7aa2f7">Library</text>
+<rect x="327" y="9" width="486" height="36" rx="8" fill="#1a1b26" stroke="#363b54"/>
+<circle cx="348" cy="26" r="6" fill="none" stroke="#a9b1d6" stroke-width="1.7"/>
+<path d="M353 31l5 5" fill="none" stroke="#a9b1d6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="368" y="32" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">Search all documentation</text>
+<rect x="764" y="16" width="38" height="21" rx="4" fill="#24283b" stroke="#363b54"/>
+<text x="783.0" y="31" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="12" font-weight="400" fill="#a9b1d6">⌘ L</text>
+<rect x="0" y="54" width="236" height="670" rx="0" fill="#1f2030" stroke="none"/>
+<rect x="235" y="54" width="1" height="670" rx="0" fill="#363b54" stroke="none"/>
+<text x="21" y="107" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="26" font-weight="700" fill="#c0caf5">Library</text>
+<rect x="12" y="135" width="212" height="40" rx="7" fill="#283b63" stroke="none"/>
+<path d="M26 145v15l8 2 8-2v-15l-8 2z M34 147v15" fill="none" stroke="#7aa2f7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="160" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#7aa2f7">Installed</text>
+<text x="196" y="160" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#7aa2f7">5</text>
+<circle cx="34" cy="198" r="6" fill="none" stroke="#a9b1d6" stroke-width="1.7"/>
+<path d="M39 203l5 5" fill="none" stroke="#a9b1d6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="204" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="400" fill="#c0caf5">Discover</text>
+<path d="M34 250v-17m-6 6 6-6 6 6 M25 247v6h18v-6" fill="none" stroke="#a9b1d6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="249" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="400" fill="#c0caf5">Import…</text>
+<rect x="20" y="286" width="195" height="1" rx="0" fill="#363b54" stroke="none"/>
+<text x="22" y="325" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="12" font-weight="700" fill="#a9b1d6">STORAGE</text>
+<text x="22" y="357" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">428 MB on disk</text>
+<text x="22" y="382" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">5 versions · 4 docsets</text>
+<path d="M34 679l-6 6 6 6m-6-6h16" fill="none" stroke="#7aa2f7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="690" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#7aa2f7">Back to reader</text>
+<text x="277" y="111" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="29" font-weight="700" fill="#c0caf5">Installed</text>
+<rect x="917" y="82" width="180" height="36" rx="7" fill="#24283b" stroke="#454c69"/>
+<text x="1007.0" y="105" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#c0caf5">Check for updates</text>
+<text x="278" y="144" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="400" fill="#a9b1d6">Search a specific version or manage your offline copies.</text>
+<rect x="278" y="180" width="819" height="40" rx="7" fill="#1f2030" stroke="#363b54"/>
+<circle cx="299" cy="199" r="6" fill="none" stroke="#a9b1d6" stroke-width="1.7"/>
+<path d="M304 204l5 5" fill="none" stroke="#a9b1d6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="320" y="205" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">Filter installed docsets</text>
+<text x="282" y="263" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="12" font-weight="700" fill="#a9b1d6">DOCSET</text>
+<text x="526" y="263" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="12" font-weight="700" fill="#a9b1d6">VERSION</text>
+<text x="657" y="263" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="12" font-weight="700" fill="#a9b1d6">SOURCE</text>
+<text x="800" y="263" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="12" font-weight="700" fill="#a9b1d6">SIZE</text>
+<rect x="278" y="280" width="819" height="1" rx="0" fill="#363b54" stroke="none"/>
+<rect x="282" y="297" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="300" y="321" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#7aa2f7">Py</text>
+<text x="333" y="320" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Python</text>
+<text x="526" y="320" font-family="Liberation Mono, monospace" text-anchor="start" font-size="15" font-weight="400" fill="#c0caf5">3.14</text>
+<text x="657" y="320" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">DevDocs</text>
+<text x="800" y="320" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">74 MB</text>
+<rect x="913" y="297" width="114" height="36" rx="7" fill="#24283b" stroke="#454c69"/>
+<text x="970.0" y="320" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#c0caf5">Search  ↗</text>
+<text x="1073" y="319" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="15" font-weight="700" fill="#c0caf5">•••</text>
+<rect x="278" y="350" width="819" height="1" rx="0" fill="#363b54" stroke="none"/>
+<rect x="282" y="367" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="300" y="391" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#7aa2f7">Py</text>
+<text x="333" y="390" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Python</text>
+<text x="526" y="390" font-family="Liberation Mono, monospace" text-anchor="start" font-size="15" font-weight="400" fill="#c0caf5">3.13</text>
+<text x="657" y="390" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">DevDocs</text>
+<text x="800" y="390" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">68 MB</text>
+<rect x="913" y="367" width="114" height="36" rx="7" fill="#24283b" stroke="#454c69"/>
+<text x="970.0" y="390" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#c0caf5">Search  ↗</text>
+<text x="1073" y="389" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="15" font-weight="700" fill="#c0caf5">•••</text>
+<rect x="278" y="420" width="819" height="1" rx="0" fill="#363b54" stroke="none"/>
+<rect x="282" y="437" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="300" y="461" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#ff9e64">Rs</text>
+<text x="333" y="460" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Rust</text>
+<text x="526" y="460" font-family="Liberation Mono, monospace" text-anchor="start" font-size="15" font-weight="400" fill="#c0caf5">1.85</text>
+<text x="657" y="460" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">Dash</text>
+<text x="800" y="460" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">152 MB</text>
+<rect x="913" y="437" width="114" height="36" rx="7" fill="#24283b" stroke="#454c69"/>
+<text x="970.0" y="460" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#c0caf5">Search  ↗</text>
+<text x="1073" y="459" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="15" font-weight="700" fill="#c0caf5">•••</text>
+<rect x="399" y="443" width="96" height="24" rx="5" fill="#36312d" stroke="none"/>
+<text x="447" y="460" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#ff9e64">1.86 ready</text>
+<rect x="278" y="490" width="819" height="1" rx="0" fill="#363b54" stroke="none"/>
+<rect x="282" y="507" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="300" y="531" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#7dcfff">Go</text>
+<text x="333" y="530" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Go</text>
+<text x="526" y="530" font-family="Liberation Mono, monospace" text-anchor="start" font-size="15" font-weight="400" fill="#c0caf5">1.24</text>
+<text x="657" y="530" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">DevDocs</text>
+<text x="800" y="530" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">94 MB</text>
+<rect x="913" y="507" width="114" height="36" rx="7" fill="#24283b" stroke="#454c69"/>
+<text x="970.0" y="530" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#c0caf5">Search  ↗</text>
+<text x="1073" y="529" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="15" font-weight="700" fill="#c0caf5">•••</text>
+<rect x="278" y="560" width="819" height="1" rx="0" fill="#363b54" stroke="none"/>
+<rect x="282" y="577" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="300" y="601" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#bb9af7">Or</text>
+<text x="333" y="600" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Orbit Toolkit</text>
+<text x="526" y="600" font-family="Liberation Mono, monospace" text-anchor="start" font-size="15" font-weight="400" fill="#c0caf5">1.2.0</text>
+<text x="657" y="600" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">Local</text>
+<text x="800" y="600" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">40 MB</text>
+<rect x="913" y="577" width="114" height="36" rx="7" fill="#24283b" stroke="#454c69"/>
+<text x="970.0" y="600" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#c0caf5">Search  ↗</text>
+<text x="1073" y="599" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="15" font-weight="700" fill="#c0caf5">•••</text>
+<rect x="278" y="630" width="819" height="1" rx="0" fill="#363b54" stroke="none"/>
+<text x="278" y="678" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">Last checked just now</text>
+<text x="1094" y="678" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="15" font-weight="700" fill="#7aa2f7">+  Add documentation</text>
+<rect x="1052" y="437" width="42" height="36" rx="7" fill="#283b63" stroke="none"/>
+<text x="1073" y="459" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="15" font-weight="700" fill="#7aa2f7">•••</text>
+<rect x="877" y="481" width="224" height="134" rx="10" fill="#10111b" stroke="none"/>
+<rect x="873" y="476" width="224" height="134" rx="10" fill="#24283b" stroke="#505779"/>
+<text x="890" y="502" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="700" fill="#7aa2f7">Update to 1.86</text>
+<text x="890" y="538" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#c0caf5">Copy source ID</text>
+<rect x="887" y="554" width="195" height="1" rx="0" fill="#363b54" stroke="none"/>
+<text x="890" y="587" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#f7768e">Remove Rust 1.85…</text>
+</svg>

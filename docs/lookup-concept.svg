@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="540" viewBox="0 0 1080 540" font-family="Liberation Sans, sans-serif" font-size="15" fill="#e8edf2">
+  <title>QuickRef concept: finding rotateAxis without covering the current rotate documentation</title>
+  <rect width="1080" height="540" fill="#191c21"/>
+  <rect width="342" height="540" fill="#22262d"/>
+  <path d="M342 0V540 M342 60H1080 M0 487H342" stroke="#383e47"/>
+  <rect x="15" y="14" width="312" height="38" rx="7" fill="#171a1e" stroke="#87caff" stroke-width="2"/>
+  <g stroke="#b6c3d0" stroke-width="1.7" fill="none"><circle cx="35" cy="31" r="6"/><path d="M39 35l6 6 M376 23l-7 7 7 7 M401 23l7 7-7 7"/></g>
+  <text x="56" y="39" font-size="17">rotate</text><path d="M101 23v20" stroke="#94cdff"/>
+  <rect x="16" y="66" width="154" height="28" rx="6" fill="#32495f"/>
+  <text x="28" y="85" fill="#c0e2ff">Orbit Toolkit 1.2.0    ×</text>
+  <text x="310" y="85" text-anchor="end" fill="#b6c3d0">All docs</text>
+  <text x="23" y="132" fill="#aeb9c7" font-size="12" font-weight="bold" letter-spacing="1">3 MATCHES</text>
+  <rect x="11" y="190" width="320" height="42" rx="6" fill="#304d68" stroke="#80bdf4"/>
+  <g font-family="Liberation Mono, monospace" font-size="15">
+    <g fill="#89dec6"><text x="24" y="172">ƒ</text><text x="24" y="216">ƒ</text><text x="24" y="260">ƒ</text></g>
+    <text x="49" y="172">rotate</text><text x="49" y="216" font-weight="bold">rotateAxis</text><text x="49" y="260">reorganizeTiltAngleToEast</text>
+    <text x="304" y="172" text-anchor="end" font-family="Liberation Sans, sans-serif" fill="#b6c3d0" font-size="13">Reading</text>
+  </g>
+  <g fill="#bcc7d3" font-size="13"><text x="24" y="518">↑ ↓  Select</text><text x="130" y="518">Enter  Open</text><text x="251" y="518">Esc  Exit</text></g>
+  <text x="438" y="36">Orbit Toolkit <tspan fill="#b3bfcb">  1.2.0   /   Functions</tspan></text><text x="1048" y="36" fill="#b6dfff" text-anchor="end">Library</text>
+  <text x="389" y="120" font-weight="bold" font-size="30">rotate</text>
+  <text x="390" y="156" font-size="17">Rotate a two-dimensional vector around the origin.</text>
+  <rect x="390" y="182" width="642" height="62" rx="7" fill="#252b33"/>
+  <text x="409" y="219" font-family="Liberation Mono, monospace" font-size="16">rotate(vector: Vec2, angle: Radians) → Vec2</text>
+  <text x="390" y="282" font-size="17">The input is not modified. The returned vector has the same length as the input.</text>
+  <text x="390" y="344" font-weight="bold" font-size="20">Example</text>
+  <rect x="390" y="364" width="642" height="90" rx="7" fill="#252b33"/>
+  <g font-family="Liberation Mono, monospace" font-size="16"><text x="409" y="399">let east = Vec2(1, 0)</text><text x="409" y="427">let north = rotate(east, π / 2)</text></g>
+  <text x="390" y="517" font-weight="bold" font-size="25">rotateAxis</text>
+</svg>

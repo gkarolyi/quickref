@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="724" font-family="Liberation Sans, sans-serif">
+<rect x="0" y="0" width="1140" height="724" rx="0" fill="#19191f" stroke="none" opacity="1"/>
+<rect x="0" y="0" width="1140" height="54" rx="0" fill="#25252d" stroke="none" opacity="1"/>
+<rect x="0" y="54" width="236" height="670" rx="0" fill="#202027" stroke="none" opacity="1"/>
+<rect x="235" y="54" width="1" height="670" rx="0" fill="#353540" stroke="none" opacity="1"/>
+<rect x="0" y="53" width="1140" height="1" rx="0" fill="#353540" stroke="none" opacity="1"/>
+<circle cx="22" cy="27" r="6" fill="#ff665f" stroke="none" stroke-width="1.7"/>
+<circle cx="42" cy="27" r="6" fill="#ffc04c" stroke="none" stroke-width="1.7"/>
+<circle cx="62" cy="27" r="6" fill="#54ca61" stroke="none" stroke-width="1.7"/>
+<path d="M102 20h18v14h-18z M108 20v14 M161 21l-6 6 6 6" fill="none" stroke="#b1afc1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M190 21l6 6-6 6" fill="none" stroke="#626a76" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1040 18v15l8 2 8-2v-15l-8 2z M1048 20v15" fill="none" stroke="#b1afc1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1065" y="32" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#f2f1f8">Library</text>
+<rect x="327" y="9" width="486" height="36" rx="8" fill="#19191f" stroke="#353540" opacity="1"/>
+<circle cx="348" cy="26" r="6" fill="none" stroke="#b1afc1" stroke-width="1.7"/>
+<path d="M353 31l5 5" fill="none" stroke="#b1afc1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="368" y="32" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">Search all documentation</text>
+<rect x="764" y="16" width="38" height="21" rx="4" fill="#25252d" stroke="#353540" opacity="1"/>
+<text x="783.0" y="31" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="12" font-weight="400" fill="#b1afc1">⌘ L</text>
+<rect x="14" y="72" width="31" height="31" rx="8" fill="#3f365b" stroke="none" opacity="1"/>
+<text x="29" y="93" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="15" font-weight="700" fill="#c4b1ff">Py</text>
+<text x="55" y="93" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#f2f1f8">Python</text>
+<text x="119" y="93" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#b1afc1">3.14</text>
+<path d="M202 86l5 5 5-5" fill="none" stroke="#b1afc1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="16" y="121" width="202" height="1" rx="0" fill="#353540" stroke="none" opacity="1"/>
+<text x="17" y="150" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="11" font-weight="700" fill="#b1afc1">ON THIS PAGE</text>
+<text x="17" y="184" font-family="Liberation Mono, monospace" text-anchor="start" font-size="15" font-weight="700" fill="#f2f1f8">pathlib</text>
+<text x="30" y="219" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">Pure paths</text>
+<text x="30" y="254" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">Concrete paths</text>
+<text x="30" y="289" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">Path objects</text>
+<rect x="9" y="302" width="217" height="32" rx="6" fill="#3f365b" stroke="none" opacity="1"/>
+<rect x="9" y="308" width="3" height="20" rx="2" fill="#c4b1ff" stroke="none" opacity="1"/>
+<text x="30" y="324" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="700" fill="#c4b1ff">Reading and writing</text>
+<text x="30" y="359" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">Directory contents</text>
+<text x="30" y="394" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">File properties</text>
+<text x="30" y="429" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">Permissions</text>
+<text x="30" y="464" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#b1afc1">Moving and deleting</text>
+<rect x="16" y="652" width="202" height="1" rx="0" fill="#353540" stroke="none" opacity="1"/>
+<circle cx="26" cy="686" r="6" fill="none" stroke="#b1afc1" stroke-width="1.7"/>
+<path d="M31 691l5 5" fill="none" stroke="#b1afc1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="45" y="692" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#f2f1f8">Jump to symbol</text>
+<rect x="168" y="676" width="49" height="21" rx="4" fill="#25252d" stroke="#353540" opacity="1"/>
+<text x="192.5" y="691" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="12" font-weight="400" fill="#b1afc1">⌘ K</text>
+<text x="281" y="90" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#b1afc1">Python 3.14    /    Standard library    /    pathlib</text>
+<text x="1087" y="91" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#b1afc1">Aa</text>
+<text x="281" y="150" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="31" font-weight="700" fill="#f2f1f8">Reading and writing files</text>
+<text x="281" y="188" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="17" font-weight="400" fill="#b1afc1">Use these methods to read or write a file without managing a file handle.</text>
+<rect x="264" y="236" width="3" height="33" rx="1" fill="#c4b1ff" stroke="none" opacity="1"/>
+<text x="281" y="261" font-family="Liberation Mono, monospace" text-anchor="start" font-size="24" font-weight="700" fill="#f2f1f8">Path.read_text</text>
+<text x="1090" y="259" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="19" font-weight="400" fill="#b1afc1">#</text>
+<rect x="281" y="284" width="815" height="54" rx="8" fill="#23232b" stroke="none" opacity="1"/>
+<text x="299" y="317" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">Path.read_text(encoding=None, errors=None, newline=None)</text>
+<text x="281" y="377" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="17" font-weight="400" fill="#f2f1f8">Return the decoded contents of the pointed-to file as a string. The file is opened and</text>
+<text x="281" y="403" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="17" font-weight="400" fill="#f2f1f8">then closed.</text>
+<text x="281" y="453" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="19" font-weight="700" fill="#f2f1f8">Example</text>
+<rect x="281" y="472" width="815" height="118" rx="8" fill="#23232b" stroke="none" opacity="1"/>
+<text x="300" y="504" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#c4b1ff">from </text>
+<text x="348.0" y="504" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">pathlib </text>
+<text x="424.8" y="504" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#c4b1ff">import </text>
+<text x="492.0" y="504" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#81d9be">Path</text>
+<text x="300" y="531" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">path = </text>
+<text x="367.2" y="531" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#81d9be">Path</text>
+<text x="405.59999999999997" y="531" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">(</text>
+<text x="415.2" y="531" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2b68e">&quot;notes.txt&quot;</text>
+<text x="520.8" y="531" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">)</text>
+<text x="300" y="558" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">text = path.</text>
+<text x="415.2" y="558" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#81d9be">read_text</text>
+<text x="501.59999999999997" y="558" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">(</text>
+<text x="511.2" y="558" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#c4b1ff">encoding</text>
+<text x="588.0" y="558" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#b1afc1">=</text>
+<text x="597.6" y="558" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2b68e">&quot;utf-8&quot;</text>
+<text x="664.8000000000001" y="558" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">)</text>
+<path d="M1059 495h12v14h-12z M1055 505v-14h12" fill="none" stroke="#b1afc1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="281" y="626" width="815" height="1" rx="0" fill="#353540" stroke="none" opacity="1"/>
+<text x="281" y="681" font-family="Liberation Mono, monospace" text-anchor="start" font-size="23" font-weight="700" fill="#f2f1f8">Path.read_bytes</text>
+<text x="1090" y="681" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="19" font-weight="400" fill="#b1afc1">#</text>
+<rect x="0" y="0" width="1140" height="724" rx="0" fill="#090810" stroke="none" opacity="0.32"/>
+<rect x="225" y="111.0" width="690" height="373" rx="35" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="227" y="112.0" width="686" height="371" rx="33" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="229" y="113.0" width="682" height="369" rx="31" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="231" y="114.0" width="678" height="367" rx="29" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="233" y="115.0" width="674" height="365" rx="27" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="235" y="116.0" width="670" height="363" rx="25" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="237" y="117.0" width="666" height="361" rx="23" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="239" y="118.0" width="662" height="359" rx="21" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="241" y="119.0" width="658" height="357" rx="19" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="243" y="120.0" width="654" height="355" rx="17" fill="#000000" stroke="none" opacity="0.047"/>
+<rect x="245" y="116" width="650" height="348" rx="15" fill="#292832" stroke="#535462" opacity="1"/>
+<circle cx="273" cy="146" r="6" fill="none" stroke="#b1afc1" stroke-width="1.7"/>
+<path d="M278 151l5 5" fill="none" stroke="#b1afc1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="298" y="155" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="21" font-weight="400" fill="#f2f1f8">read</text>
+<rect x="343" y="135" width="1" height="25" rx="0" fill="#c4b1ff" stroke="none" opacity="1"/>
+<rect x="721" y="131" width="149" height="32" rx="7" fill="#3f365b" stroke="none" opacity="1"/>
+<text x="738" y="152" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="700" fill="#c4b1ff">Python 3.14</text>
+<path d="M846 144l5 5 5-5" fill="none" stroke="#c4b1ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="245" y="177" width="650" height="1" rx="0" fill="#353540" stroke="none" opacity="1"/>
+<rect x="269" y="189" width="22" height="22" rx="5" fill="#243e3b" stroke="none" opacity="1"/>
+<text x="280" y="206" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="16" font-weight="700" fill="#81d9be">ƒ</text>
+<text x="305" y="206" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">Path.read_text</text>
+<text x="861" y="206" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="15" font-weight="400" fill="#b1afc1">pathlib</text>
+<rect x="255" y="220" width="630" height="36" rx="7" fill="#3f365b" stroke="none" opacity="1"/>
+<rect x="269" y="227" width="22" height="22" rx="5" fill="#243e3b" stroke="none" opacity="1"/>
+<text x="280" y="244" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="16" font-weight="700" fill="#81d9be">ƒ</text>
+<text x="305" y="244" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="700" fill="#f2f1f8">Path.read_bytes</text>
+<text x="861" y="244" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="15" font-weight="400" fill="#c4b1ff">pathlib</text>
+<rect x="269" y="265" width="22" height="22" rx="5" fill="#243e3b" stroke="none" opacity="1"/>
+<text x="280" y="282" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="16" font-weight="700" fill="#81d9be">ƒ</text>
+<text x="305" y="282" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">Path.readlink</text>
+<text x="861" y="282" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="15" font-weight="400" fill="#b1afc1">pathlib</text>
+<rect x="269" y="303" width="22" height="22" rx="5" fill="#243e3b" stroke="none" opacity="1"/>
+<text x="280" y="320" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="16" font-weight="700" fill="#81d9be">ƒ</text>
+<text x="305" y="320" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#f2f1f8">TextIOBase.read</text>
+<text x="861" y="320" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="15" font-weight="400" fill="#b1afc1">io</text>
+<rect x="257" y="339" width="626" height="76" rx="8" fill="#202027" stroke="none" opacity="1"/>
+<text x="275" y="368" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="700" fill="#81d9be">Path.read_bytes()</text>
+<text x="446" y="368" font-family="Liberation Mono, monospace" text-anchor="start" font-size="16" font-weight="400" fill="#c4b1ff">→ bytes</text>
+<text x="275" y="397" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#f2f1f8">Read the entire file as raw bytes, then close it.</text>
+<text x="269" y="445" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#c4b1ff">Search all docs  →</text>
+<rect x="675" y="430" width="36" height="21" rx="4" fill="#25252d" stroke="#353540" opacity="1"/>
+<text x="693.0" y="445" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="12" font-weight="400" fill="#b1afc1">Esc</text>
+<text x="720" y="445" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#b1afc1">Cancel</text>
+<rect x="787" y="430" width="29" height="21" rx="4" fill="#25252d" stroke="#353540" opacity="1"/>
+<text x="801.5" y="445" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="12" font-weight="400" fill="#b1afc1">↵</text>
+<text x="826" y="445" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="700" fill="#f2f1f8">Open</text>
+</svg>
