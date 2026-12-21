@@ -1,4 +1,6 @@
-use crate::{Result, archive, at, format, invalid, render};
+use crate::{
+    LocalTarget, Result, SymbolMatch, archive, at, format, invalid, render, symbol_search,
+};
 use cap_std::{ambient_authority, fs::Dir};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, functions::FunctionFlags, params};
 use serde::Serialize;
@@ -16,7 +18,7 @@ pub struct Source {
     pub attribution: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Hit {
     pub id: String,
     pub source: String,
@@ -37,6 +39,13 @@ pub struct Document {
     pub url: String,
     pub attribution: String,
     pub outline: Vec<Hit>,
+}
+
+/// A sanitized document with links enabled for a native client that owns navigation.
+pub struct NativeDocument {
+    pub document: Document,
+    pub path: String,
+    pub linked_symbol: Option<Hit>,
 }
 
 pub struct Library {
@@ -76,6 +85,13 @@ fn rank(name: &str, term: &str) -> Option<u8> {
         .then_some(3)
 }
 
+fn installed_id(symbol: &str) -> Result<i64> {
+    symbol
+        .strip_prefix("installed-")
+        .and_then(|v| v.parse::<i64>().ok())
+        .ok_or_else(|| invalid("Invalid installed symbol id"))
+}
+
 impl Library {
     pub fn open(root: &Path) -> Result<Self> {
         let content = root.join("content");
@@ -95,7 +111,16 @@ impl Library {
                 page TEXT NOT NULL, fragment TEXT
             );
             CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);
-            CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);",
+            CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);
+            CREATE INDEX IF NOT EXISTS symbols_picker_browse ON symbols(folded);
+            CREATE TABLE IF NOT EXISTS picker_scope (
+                slot INTEGER PRIMARY KEY CHECK (slot=1),
+                source_key INTEGER NOT NULL REFERENCES sources(key) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS picker_recent (
+                symbol_id INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
+                opened INTEGER NOT NULL
+            );",
         )?;
         Self::with_connection(root, db)
     }
@@ -119,6 +144,19 @@ impl Library {
             2,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
             |ctx| Ok(rank(ctx.get_raw(0).as_str()?, ctx.get_raw(1).as_str()?)),
+        )?;
+        db.create_scalar_function(
+            "picker_rank",
+            4,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                Ok(symbol_search::score(
+                    ctx.get_raw(0).as_str()?,
+                    ctx.get_raw(1).as_str()?,
+                    ctx.get_raw(2).as_str()?,
+                    ctx.get_raw(3).as_str()?,
+                ))
+            },
         )?;
         Ok(Self {
             root: root.to_path_buf(),
@@ -211,6 +249,41 @@ impl Library {
         Ok(source)
     }
 
+    /// Unpublish one installed copy, never the original import path. Commit the
+    /// index first: a failed transaction must not destroy a readable docset.
+    pub fn remove_version(&mut self, slug: &str, version: &str) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let (key, folder): (i64, String) = tx
+            .query_row(
+                "SELECT key,folder FROM sources WHERE slug=?1 AND version=?2",
+                params![slug, version],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| invalid("This version is not installed"))?;
+        if !folder.strip_prefix("pack-").is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+        }) {
+            return Err(invalid("Unexpected installed folder name"));
+        }
+        let dir = at(
+            &self.content,
+            Dir::open_ambient_dir(&self.content, ambient_authority()),
+        )?;
+        tx.execute("DELETE FROM symbols WHERE source_key=?1", [key])?;
+        tx.execute("DELETE FROM sources WHERE key=?1", [key])?;
+        tx.commit()?;
+        match dir.remove_dir_all(&folder) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(invalid(format!(
+                "Uninstalled, but could not clean up {folder}: {e}"
+            ))),
+        }
+    }
+
     pub fn sources(&self) -> Result<Vec<Source>> {
         let mut stmt = self.db.prepare("SELECT slug,name,version,attribution FROM sources ORDER BY name COLLATE NOCASE,slug,version")?;
         let rows = stmt.query_map([], |r| {
@@ -250,11 +323,225 @@ impl Library {
         // takes precedence over a matching display name in the source selector.
         let exact = scope.filter(|value| slugs.contains(value));
         let scoped = scope.map(|_| exact.map(str::to_owned).unwrap_or_else(|| slugs.join(",")));
-        let mut stmt = self.db.prepare("SELECT i.id,s.name,s.version,i.name,i.kind,symbol_rank(i.folded,?1) AS rank
+        self.ranked(term, scoped.as_deref(), None)
+    }
+
+    /// Search one exact installation before ranking and limiting. A colon here
+    /// belongs to the symbol, not a directive to switch installations.
+    pub fn search_version(&self, query: &str, slug: &str, version: &str) -> Result<Vec<Hit>> {
+        if query.len() > 4096 || slug.contains(',') {
+            return Ok(vec![]);
+        }
+        self.ranked(&query.trim().to_lowercase(), Some(slug), Some(version))
+    }
+
+    /// Ranked picker results. An explicit scope selects one installation and
+    /// treats colons literally; otherwise a known `source:query` prefix can scope
+    /// all versions of a source without interfering with `Type::method`.
+    pub fn search_picker(&self, query: &str, scope: Option<&Source>) -> Result<Vec<SymbolMatch>> {
+        if query.len() > 4096 {
+            return Ok(vec![]);
+        }
+        let mut query = query.trim();
+        let mut slug = scope.map(|s| s.id.as_str());
+        let version = scope.map(|s| s.version.as_str());
+        let sources;
+        let mut slugs = None;
+        if scope.is_none()
+            && let Some((prefix, term)) = query.split_once(':')
+            && !term.starts_with(':')
+        {
+            sources = self.sources()?;
+            let key = prefix.to_lowercase();
+            if let Some(source) = sources.iter().find(|s| s.id == key) {
+                slug = Some(source.id.as_str());
+                query = term.trim();
+            } else {
+                let matching: Vec<_> = sources
+                    .iter()
+                    .filter(|s| s.name.to_lowercase() == key)
+                    .map(|s| s.id.as_str())
+                    .collect();
+                if !matching.is_empty() {
+                    slugs = Some(matching.join(","));
+                    query = term.trim();
+                }
+            }
+        }
+        let term = query.to_lowercase();
+        let filter = match (slug, version, slugs.as_ref()) {
+            (Some(_), Some(_), _) => "s.slug=:slug AND s.version=:version AND",
+            (Some(_), None, _) => "s.slug=:slug AND",
+            (_, _, Some(_)) => "instr(',' || :slugs || ',', ',' || s.slug || ',') > 0 AND",
+            _ => "",
+        };
+        let (ranking, eligible, order) = if term.is_empty() {
+            // Browse directly in index order instead of scoring and sorting the library.
+            ("", "1", "i.folded,i.id")
+        } else {
+            (
+                ",picker_rank(i.name,i.folded,:query,:term) AS rank",
+                // Let SQLite cheaply skip names that can't contain a subsequence.
+                "instr(i.folded,substr(:term,1,1)) > 0 AND rank IS NOT NULL",
+                "rank,length(i.name),i.folded,s.slug,s.version,i.id",
+            )
+        };
+        let mut stmt = self.db.prepare_cached(&format!(
+            "SELECT i.id,s.name,s.version,i.name,i.kind{ranking}
+             FROM sources s JOIN symbols i ON s.key=i.source_key
+             WHERE {filter} {eligible} ORDER BY {order} LIMIT 40"
+        ))?;
+        let mut bindings: Vec<(&str, &dyn rusqlite::ToSql)> = Vec::with_capacity(4);
+        if !term.is_empty() {
+            bindings.extend([(":query", &query as &dyn rusqlite::ToSql), (":term", &term)]);
+        }
+        if let Some(slug) = slug.as_ref() {
+            bindings.push((":slug", slug));
+        }
+        if let Some(version) = version.as_ref() {
+            bindings.push((":version", version));
+        }
+        if let Some(slugs) = slugs.as_ref() {
+            bindings.push((":slugs", slugs));
+        }
+        let rows = stmt.query_map(bindings.as_slice(), hit)?;
+        Ok(rows
+            .map(|row| {
+                let hit = row?;
+                let ranges = if term.is_empty() {
+                    vec![]
+                } else {
+                    symbol_search::ranges(&hit.name, query, &term)
+                };
+                Ok(SymbolMatch { hit, ranges })
+            })
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn picker_scope(&self) -> Result<Option<Source>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT s.slug,s.name,s.version,s.attribution FROM sources s
+             JOIN picker_scope p ON p.source_key=s.key WHERE p.slot=1",
+                [],
+                |r| {
+                    Ok(Source {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        version: r.get(2)?,
+                        attribution: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn remember_picker_scope(&self, source: &Source) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO picker_scope(slot, source_key)
+             SELECT 1,key FROM sources WHERE slug=?1 AND version=?2",
+            params![source.id, source.version],
+        )?;
+        Ok(())
+    }
+
+    /// Show at most four recent symbols for the active scope. Foreign keys tie
+    /// these rows to the installation so removal cannot leave stale symbol IDs.
+    pub fn picker_recents(&self, scope: Option<&Source>) -> Result<Vec<SymbolMatch>> {
+        let (slug, version) = scope
+            .map(|s| (Some(&s.id), Some(&s.version)))
+            .unwrap_or_default();
+        let mut stmt = self.db.prepare_cached(
+            "SELECT i.id,s.name,s.version,i.name,i.kind FROM picker_recent r
+             JOIN symbols i ON i.id=r.symbol_id JOIN sources s ON s.key=i.source_key
+             WHERE (?1 IS NULL OR (s.slug=?1 AND s.version=?2)) ORDER BY r.opened DESC LIMIT 4",
+        )?;
+        let rows = stmt.query_map(params![slug, version], hit)?;
+        Ok(rows
+            .map(|row| {
+                Ok(SymbolMatch {
+                    hit: row?,
+                    ranges: vec![],
+                })
+            })
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn remember_picker_symbol(&mut self, symbol: &str) -> Result<()> {
+        let id = installed_id(symbol)?;
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO picker_recent(symbol_id, opened)
+             SELECT ?1,coalesce(max(opened),0)+1 FROM picker_recent",
+            [id],
+        )?;
+        tx.execute(
+            "DELETE FROM picker_recent WHERE symbol_id IN
+             (SELECT symbol_id FROM picker_recent ORDER BY opened DESC LIMIT -1 OFFSET 32)",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Resolve by symbol ID rather than a possibly ambiguous display name.
+    pub fn symbol_source(&self, symbol: &str) -> Result<Source> {
+        let id = installed_id(symbol)?;
+        Ok(self.db.query_row("SELECT s.slug,s.name,s.version,s.attribution FROM sources s JOIN symbols i ON i.source_key=s.key WHERE i.id=?1", [id], |r| Ok(Source { id:r.get(0)?,name:r.get(1)?,version:r.get(2)?,attribution:r.get(3)? }))?)
+    }
+
+    /// Resolve a qualified reference only in the installation containing `from`.
+    /// Some indexes record `io.Writer`, others `Writer` on the `io` page.
+    pub fn reference(&self, from: &str, name: &str) -> Result<Option<Hit>> {
+        let split = name.rsplit_once('.').or_else(|| name.rsplit_once("::"));
+        let Some((prefix, member)) = split else {
+            return Ok(None);
+        };
+        let mut stmt = self.db.prepare_cached(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,i.page FROM symbols origin
+             JOIN symbols i ON i.source_key=origin.source_key JOIN sources s ON s.key=i.source_key
+             WHERE origin.id=?1 AND i.folded IN (?2,?3) AND i.name IN (?4,?5)
+             ORDER BY i.name=?4 DESC, i.id",
+        )?;
+        let mut rows = stmt.query(params![
+            from.strip_prefix("installed-")
+                .and_then(|id| id.parse::<i64>().ok())
+                .ok_or_else(|| invalid("Invalid installed symbol id"))?,
+            name.to_lowercase(),
+            member.to_lowercase(),
+            name,
+            member
+        ])?;
+        let mut found = None;
+        while let Some(row) = rows.next()? {
+            let candidate = hit(row)?;
+            if candidate.name != name {
+                if found.as_ref().is_some_and(|h: &Hit| h.name == name) {
+                    break;
+                }
+                let path: String = row.get(5)?;
+                if Path::new(&path).file_stem().and_then(|s| s.to_str()) != Some(prefix) {
+                    continue;
+                }
+            }
+            if found.is_some() {
+                return Ok(None);
+            }
+            found = Some(candidate);
+        }
+        Ok(found.filter(|h| h.id != from))
+    }
+
+    fn ranked(&self, term: &str, scoped: Option<&str>, version: Option<&str>) -> Result<Vec<Hit>> {
+        let mut stmt = self.db.prepare(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,symbol_rank(i.folded,?1) AS rank
             FROM symbols i JOIN sources s ON s.key=i.source_key
-            WHERE (?2 IS NULL OR instr(',' || ?2 || ',', ',' || s.slug || ',') > 0) AND rank IS NOT NULL
-            ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT 40")?;
-        let rows = stmt.query_map(params![term, scoped], hit)?;
+            WHERE (?2 IS NULL OR instr(',' || ?2 || ',', ',' || s.slug || ',') > 0)
+              AND (?3 IS NULL OR s.version=?3) AND rank IS NOT NULL
+            ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT 40",
+        )?;
+        let rows = stmt.query_map(params![term, scoped, version], hit)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -288,6 +575,20 @@ impl Library {
     }
 
     pub fn document(&self, id: &str) -> Result<Document> {
+        Ok(self.render_document(id, None, false)?.document)
+    }
+
+    /// Open an index entry or a normalized link within the very same installation.
+    pub fn native_document(&self, id: &str, target: Option<LocalTarget>) -> Result<NativeDocument> {
+        self.render_document(id, target, true)
+    }
+
+    fn render_document(
+        &self,
+        id: &str,
+        target: Option<LocalTarget>,
+        native_links: bool,
+    ) -> Result<NativeDocument> {
         let id = id
             .strip_prefix("installed-")
             .and_then(|s| s.parse::<i64>().ok())
@@ -295,24 +596,52 @@ impl Library {
         let (key, folder, page, fragment, attribution): (i64, String, String, Option<String>, String) = self.db.query_row(
             "SELECT s.key,s.folder,i.page,i.fragment,s.attribution FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
             [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?.ok_or_else(|| invalid("Installed symbol not found"))?;
+        let (page, fragment, active) = if let Some(target) = target {
+            let path = if Path::new(&target.path)
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm")
+                }) {
+                target.path
+            } else {
+                // DevDocs exports extensionless page keys and installs them as .html files.
+                format!("{}.html", target.path)
+            };
+            let active = self.db.query_row(
+                "SELECT id FROM symbols WHERE source_key=?1 AND page=?2 AND fragment IS ?3 ORDER BY id LIMIT 1",
+                params![key, path, target.fragment], |r| r.get(0),
+            ).optional()?;
+            (path, target.fragment, active)
+        } else {
+            (page, fragment, Some(id))
+        };
         // Include the current symbol even on very large pages, but display
         // the resulting outline in index order.
         let mut stmt = self.db.prepare("SELECT id,name,version,symbol,kind FROM (
             SELECT i.id,s.name,s.version,i.name AS symbol,i.kind FROM symbols i JOIN sources s ON s.key=i.source_key
             WHERE i.source_key=?1 AND i.page=?2 ORDER BY (i.id=?3) DESC,i.id LIMIT 500
         ) ORDER BY id")?;
-        let rows = stmt.query_map(params![key, page, id], hit)?;
+        let rows = stmt.query_map(params![key, page, active.unwrap_or(-1)], hit)?;
         let outline = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         let root = at(
             &self.content,
             Dir::open_ambient_dir(&self.content, ambient_authority()),
         )?;
         let dir = at(&folder, root.open_dir(Path::new(&folder).join("pages")))?;
-        let url = render::page(&dir, &page, fragment.as_deref())?;
-        Ok(Document {
-            url,
-            attribution,
-            outline,
+        let url = render::page(&dir, &page, fragment.as_deref(), native_links)?;
+        let linked_symbol = active.and_then(|id| {
+            let id = format!("installed-{id}");
+            outline.iter().find(|hit| hit.id == id).cloned()
+        });
+        Ok(NativeDocument {
+            document: Document {
+                url,
+                attribution,
+                outline,
+            },
+            path: page,
+            linked_symbol,
         })
     }
 }

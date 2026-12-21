@@ -1,0 +1,7 @@
+{
+  "format_version": 1,
+  "id": "rust-collections",
+  "name": "Rust Standard Library",
+  "version": "1.85.0",
+  "attribution": "QuickRef contributors · Original examples for a subset of the Rust collections API · CC0 1.0"
+}

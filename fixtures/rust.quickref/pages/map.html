@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>HashMap in std::collections</title></head><body>
+<h1>std::collections</h1>
+<h2 id="map">HashMap</h2>
+<pre><code>pub struct HashMap&lt;K, V, S = RandomState&gt; { /* private fields */ }</code></pre>
+<p>A collection of unique keys and their associated values. Keys must implement <code>Eq</code> and <code>Hash</code>. Iteration order is unspecified.</p>
+<ul><li>Read a value with <a href="#get">get</a>.</li><li>Replace a value with <a href="#insert">insert</a>.</li><li>Update or initialize a value with <a href="#entry">entry</a>.</li></ul>
+<h2 id="new">HashMap::new</h2>
+<pre><code>pub fn new() -&gt; HashMap&lt;K, V&gt;</code></pre>
+<p>Creates an empty map. Storage for entries is allocated on the first insertion.</p>
+<h2 id="with_capacity">HashMap::with_capacity</h2>
+<pre><code>pub fn with_capacity(capacity: usize) -&gt; HashMap&lt;K, V&gt;</code></pre>
+<p>Reserves room for at least <code>capacity</code> entries. Use this when an input size is known in advance.</p>
+<h2 id="with_hasher">HashMap::with_hasher</h2>
+<pre><code>pub fn with_hasher(hash_builder: S) -&gt; HashMap&lt;K, V, S&gt;</code></pre>
+<p>Uses the supplied builder instead of the default randomized builder.</p>
+<h2 id="with_capacity_and_hasher">HashMap::with_capacity_and_hasher</h2>
+<pre><code>pub fn with_capacity_and_hasher(
+    capacity: usize,
+    hash_builder: S,
+) -&gt; HashMap&lt;K, V, S&gt;</code></pre>
+<p>Sets both the initial capacity and the builder used to hash keys.</p>
+<h2 id="capacity">HashMap::capacity</h2>
+<p>Returns the number of entries the map can hold without reallocating.</p>
+<h2 id="len">HashMap::len</h2>
+<p>Counts occupied entries, not reserved slots.</p>
+<h2 id="is_empty">HashMap::is_empty</h2>
+<p>Returns <code>true</code> when the map contains no entries.</p>
+<h2 id="entry">HashMap::entry</h2>
+<pre><code>pub fn entry(&amp;mut self, key: K) -&gt; Entry&lt;'_, K, V&gt;</code></pre>
+<p>Looks up a key and returns an <a href="entry.html#entry">Entry</a> that holds the map’s mutable borrow. Use it to update an existing value or insert a default without a second lookup.</p>
+<h3>Example: count requests by route</h3>
+<pre><code>use std::collections::HashMap;
+
+let mut hits = HashMap::new();
+for route in ["/docs", "/api", "/docs"] {
+    *hits.entry(route).or_insert(0) += 1;
+}
+
+assert_eq!(hits.get("/docs"), Some(&amp;2));</code></pre>
+<h3>Choosing an update strategy</h3>
+<table><thead><tr><th>Method</th><th>Existing key</th><th>Missing key</th></tr></thead>
+<tbody><tr><td>or_insert</td><td>Keep value</td><td>Insert default</td></tr>
+<tr><td>or_insert_with</td><td>Skip closure</td><td>Compute default</td></tr>
+<tr><td>and_modify</td><td>Update in place</td><td>Leave vacant</td></tr></tbody></table>
+<p>For expensive defaults, use <a href="entry.html#or_insert_with">Entry::or_insert_with</a>. For a borrowed key, see <a href="#get_mut">HashMap::get_mut</a>.</p>
+<h2 id="get">HashMap::get</h2>
+<pre><code>pub fn get&lt;Q&gt;(&amp;self, k: &amp;Q) -&gt; Option&lt;&amp;V&gt;
+where
+    K: Borrow&lt;Q&gt;,
+    Q: Hash + Eq + ?Sized,</code></pre>
+<p>Returns a shared reference to the value, or <code>None</code> if the key is absent. A map keyed by <code>String</code> can be queried with a string slice.</p>
+<pre><code>let ports = std::collections::HashMap::from([
+    (String::from("http"), 80),
+    (String::from("https"), 443),
+]);
+assert_eq!(ports.get("https"), Some(&amp;443));
+assert_eq!(ports.get("ssh"), None);</code></pre>
+<h2 id="get_key_value">HashMap::get_key_value</h2>
+<pre><code>pub fn get_key_value&lt;Q&gt;(&amp;self, k: &amp;Q) -&gt; Option&lt;(&amp;K, &amp;V)&gt;
+where K: Borrow&lt;Q&gt;, Q: Hash + Eq + ?Sized,</code></pre>
+<p>Returns the stored key alongside its value. The returned key borrows from the map rather than the query.</p>
+<h2 id="get_mut">HashMap::get_mut</h2>
+<p>Provides exclusive access to an existing value. Unlike <a href="#entry">entry</a>, this does not take ownership of the lookup key.</p>
+<h2 id="contains_key">HashMap::contains_key</h2>
+<p>Tests membership without returning a value.</p>
+<h2 id="insert">HashMap::insert</h2>
+<pre><code>pub fn insert(&amp;mut self, k: K, v: V) -&gt; Option&lt;V&gt;</code></pre>
+<p>Associates a value with the key and returns the previous value, if any. An equal key already in the map is retained.</p>
+<h2 id="remove">HashMap::remove</h2>
+<p>Takes the value out of the map, returning <code>None</code> for an absent key.</p>
+<h2 id="remove_entry">HashMap::remove_entry</h2>
+<p>Removes and returns both the stored key and its value.</p>
+<h2 id="iter">HashMap::iter</h2>
+<p>Visits shared references to key-value pairs in arbitrary order.</p>
+<h2 id="iter_mut">HashMap::iter_mut</h2>
+<p>Visits shared keys and mutable values. Keys cannot be reassigned through the iterator.</p>
+<h2 id="keys">HashMap::keys</h2>
+<p>Iterates over the keys by reference.</p>
+<h2 id="values">HashMap::values</h2>
+<p>Iterates over values, including duplicates.</p>
+<h2 id="values_mut">HashMap::values_mut</h2>
+<p>Yields a mutable reference to each value in turn.</p>
+<h2 id="retain">HashMap::retain</h2>
+<p>Runs a predicate on each pair and removes entries for which it returns <code>false</code>.</p>
+<h2 id="drain">HashMap::drain</h2>
+<p>Empties the map and yields owned pairs. Dropping the iterator drops any remaining pairs.</p>
+<h2 id="clear">HashMap::clear</h2>
+<p>Drops all entries but keeps the allocation for reuse.</p>
+<h2 id="reserve">HashMap::reserve</h2>
+<p>Ensures room for a requested number of additional entries.</p>
+<h2 id="shrink_to_fit">HashMap::shrink_to_fit</h2>
+<p>Releases excess capacity where possible. The map may retain unused slots.</p>
+</body></html>

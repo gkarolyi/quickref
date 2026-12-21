@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="724"><title>QuickRef | Welcome</title>
+<rect x="0" y="0" width="1140" height="724" rx="0" fill="#1a1b26" stroke="none"/>
+<rect x="0" y="0" width="1140" height="54" rx="0" fill="#24283b" stroke="none"/>
+<rect x="0" y="53" width="1140" height="1" rx="0" fill="#363b54" stroke="none"/>
+<circle cx="22" cy="27" r="6" fill="#ff665f" stroke="none" stroke-width="1.7"/>
+<circle cx="42" cy="27" r="6" fill="#ffc04c" stroke="none" stroke-width="1.7"/>
+<circle cx="62" cy="27" r="6" fill="#54ca61" stroke="none" stroke-width="1.7"/>
+<path d="M518 18v15l8 2 8-2v-15l-8 2z M526 20v15" fill="none" stroke="#7aa2f7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="545" y="33" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="17" font-weight="700" fill="#c0caf5">QuickRef</text>
+<text x="1108" y="32" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="14" font-weight="700" fill="#7aa2f7">Try sample docs  →</text>
+<text x="167" y="133" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="34" font-weight="700" fill="#c0caf5">What do you work with?</text>
+<text x="168" y="169" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="17" font-weight="400" fill="#a9b1d6">Choose the documentation you want to search offline. You can add more later in Library.</text>
+<rect x="168" y="204" width="804" height="46" rx="8" fill="#1f2030" stroke="#7aa2f7"/>
+<circle cx="192" cy="226" r="6" fill="none" stroke="#a9b1d6" stroke-width="1.7"/>
+<path d="M197 231l5 5" fill="none" stroke="#a9b1d6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="212" y="217" width="1" height="20" rx="0" fill="#7aa2f7" stroke="none"/>
+<text x="219" y="233" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="400" fill="#a9b1d6">Find a language, framework or tool…</text>
+<text x="168" y="297" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="18" font-weight="700" fill="#c0caf5">Popular docsets</text>
+<text x="970" y="297" font-family="Liberation Sans, sans-serif" text-anchor="end" font-size="15" font-weight="700" fill="#7aa2f7">Browse all  →</text>
+<rect x="168" y="318" width="258" height="68" rx="9" fill="#283b63" stroke="#7aa2f7"/>
+<rect x="182" y="334" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="200" y="358" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#7aa2f7">Py</text>
+<text x="232" y="347" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Python</text>
+<text x="232" y="368" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">3.14</text>
+<rect x="390" y="343" width="18" height="18" rx="5" fill="#7aa2f7" stroke="#7aa2f7"/>
+<path d="M394 352l4 4 6-8" fill="none" stroke="#1a1b26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="441" y="318" width="258" height="68" rx="9" fill="#283b63" stroke="#7aa2f7"/>
+<rect x="455" y="334" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="473" y="358" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#ff9e64">Rs</text>
+<text x="505" y="347" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Rust</text>
+<text x="505" y="368" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">1.85</text>
+<rect x="663" y="343" width="18" height="18" rx="5" fill="#7aa2f7" stroke="#7aa2f7"/>
+<path d="M667 352l4 4 6-8" fill="none" stroke="#1a1b26" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="714" y="318" width="258" height="68" rx="9" fill="#202335" stroke="#363b54"/>
+<rect x="728" y="334" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="746" y="358" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#7dcfff">Go</text>
+<text x="778" y="347" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Go</text>
+<text x="778" y="368" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">1.24</text>
+<rect x="936" y="343" width="18" height="18" rx="5" fill="#1a1b26" stroke="#646e94"/>
+<rect x="168" y="400" width="258" height="68" rx="9" fill="#202335" stroke="#363b54"/>
+<rect x="182" y="416" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="200" y="440" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#e0af68">JS</text>
+<text x="232" y="429" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">JavaScript</text>
+<text x="232" y="450" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">MDN</text>
+<rect x="390" y="425" width="18" height="18" rx="5" fill="#1a1b26" stroke="#646e94"/>
+<rect x="441" y="400" width="258" height="68" rx="9" fill="#202335" stroke="#363b54"/>
+<rect x="455" y="416" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="473" y="440" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#7aa2f7">TS</text>
+<text x="505" y="429" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">TypeScript</text>
+<text x="505" y="450" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">5.8</text>
+<rect x="663" y="425" width="18" height="18" rx="5" fill="#1a1b26" stroke="#646e94"/>
+<rect x="714" y="400" width="258" height="68" rx="9" fill="#202335" stroke="#363b54"/>
+<rect x="728" y="416" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="746" y="440" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#f7768e">Rb</text>
+<text x="778" y="429" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Ruby</text>
+<text x="778" y="450" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">3.4</text>
+<rect x="936" y="425" width="18" height="18" rx="5" fill="#1a1b26" stroke="#646e94"/>
+<rect x="168" y="482" width="258" height="68" rx="9" fill="#202335" stroke="#363b54"/>
+<rect x="182" y="498" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="200" y="522" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#7dcfff">Re</text>
+<text x="232" y="511" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">React</text>
+<text x="232" y="532" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">19</text>
+<rect x="390" y="507" width="18" height="18" rx="5" fill="#1a1b26" stroke="#646e94"/>
+<rect x="441" y="482" width="258" height="68" rx="9" fill="#202335" stroke="#363b54"/>
+<rect x="455" y="498" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="473" y="522" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#bb9af7">Pg</text>
+<text x="505" y="511" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">PostgreSQL</text>
+<text x="505" y="532" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">17</text>
+<rect x="663" y="507" width="18" height="18" rx="5" fill="#1a1b26" stroke="#646e94"/>
+<rect x="714" y="482" width="258" height="68" rx="9" fill="#202335" stroke="#363b54"/>
+<rect x="728" y="498" width="36" height="36" rx="9" fill="#1a1b26" stroke="#363b54"/>
+<text x="746" y="522" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#9ece6a">C+</text>
+<text x="778" y="511" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">C++</text>
+<text x="778" y="532" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">cppreference</text>
+<rect x="936" y="507" width="18" height="18" rx="5" fill="#1a1b26" stroke="#646e94"/>
+<rect x="168" y="587" width="804" height="1" rx="0" fill="#363b54" stroke="none"/>
+<text x="168" y="630" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">2 docsets selected</text>
+<text x="168" y="657" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">Have local docs?</text>
+<text x="284" y="657" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="700" fill="#7aa2f7">Import a file or folder…</text>
+<rect x="752" y="613" width="220" height="36" rx="7" fill="#7aa2f7" stroke="#7aa2f7"/>
+<text x="862.0" y="636" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#1a1b26">Download &amp; install (2)</text>
+</svg>
