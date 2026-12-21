@@ -17,9 +17,26 @@ mise exec -- cargo check --locked --offline
 mise exec -- cargo test --locked --offline --no-default-features
 ```
 
+## Headless GPUI tests and screenshots
+
+From `experiments/gpui`, run `mise exec -- cargo fetch --locked` once for dependencies. The keyboard test uses GPUI's simulated window. The optional screenshot test uses `HeadlessAppContext` and the platform's offscreen renderer, not a desktop screenshot tool.
+
+```sh
+mise exec -- cargo test --features ui-tests --frozen
+
+# Ubuntu 26.04 ARM64: in addition to the project build prerequisites
+# sudo apt install libxkbcommon-x11-dev mesa-vulkan-drivers fonts-dejavu-core
+env -u DISPLAY -u WAYLAND_DISPLAY VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
+  mise exec -- cargo test --features ui-tests --frozen --bin quickref-gpui capture_frames -- --ignored
+```
+
+Install the build prerequisites before compiling. On other Linux distributions adjust the Lavapipe ICD filename. On macOS try the same `mise exec` command without the Linux environment settings (Metal; not verified here).
+
+The capture test writes `reader.png`, `picker.png`, `anchor.png` and `back.png` under the repository's `artifacts/gpui/`. It checks that opening the picker and following an anchor produce distinct frames, and that Back restores the first frame pixel for pixel within that run. This does not compare against a reference design.
+
 ## Evidence and limits
 
-The GPUI 0.3 desktop target type-checked on ARM64 Linux. The three offline tests exercise the session, not the GPUI event loop. They cover all six fixture targets, including encoded IDs and a legacy named anchor, scoped cancellation, commit, Back and empty results. This VM had no GPU device or Vulkan driver. No window, packaged binary, accessibility tree or performance comparison was verified.
+Verified on ARM64 Linux with no display server or hardware GPU: three session tests, a GPUI keyboard test and offscreen PNG capture via Mesa Lavapipe. This exercises GPUI rendering and event dispatch, not native OS input, accessibility, packaging or GPU performance.
 
 The prototype draws **one section** from the core's sanitized HTML as native text. The Orbit diagram becomes an alt-text placeholder. This is a concrete fidelity loss, not a substitute for WebKit. No general HTML layout, selection, mouse-driven navigation, clipboard, IME, scroll restoration or Quicklink handoff is implemented. Search runs synchronously and filters version after the 40-result core limit; the tiny fixtures cannot validate ranking at scale.
 

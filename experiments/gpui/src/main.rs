@@ -234,6 +234,44 @@ mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
 
+    #[test]
+    #[ignore = "requires a headless graphics adapter and system fonts"]
+    fn capture_frames() {
+        let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../artifacts/gpui");
+        std::fs::create_dir_all(&output).unwrap();
+        let mut cx = gpui::HeadlessAppContext::with_platform(
+            gpui_platform::current_platform(true).text_system(),
+            std::sync::Arc::new(()),
+            gpui_platform::current_headless_renderer,
+        );
+        let session = Session::fixtures().unwrap();
+        let window = cx
+            .open_window(size(px(1140.), px(724.)), move |window, cx| {
+                open_reader(session, window, cx)
+            })
+            .unwrap();
+        let mut capture = |name: &str, keys: &'static str| {
+            cx.update_window(window.into(), |_, window, cx| {
+                for key in keys.split_whitespace() {
+                    window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+                .unwrap();
+            let image = cx.capture_screenshot(window.into()).unwrap();
+            image.save(output.join(format!("{name}.png"))).unwrap();
+            image
+        };
+        let reader = capture("reader", "");
+        let picker = capture("picker", "ctrl-k r o t a t e down");
+        let anchor = capture("anchor", "enter");
+        let back = capture("back", "backspace");
+        assert!(reader != picker && reader != anchor && picker != anchor);
+        assert!(reader == back, "Back should restore the original frame");
+    }
+
     #[gpui::test]
     async fn keyboard_navigation(cx: &mut TestAppContext) {
         let session = Session::fixtures().unwrap();
