@@ -82,6 +82,7 @@ fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<P
 }
 
 pub struct Picker {
+    pub choices: Option<Vec<Source>>,
     pub scoped: bool,
     pub source: Option<Source>,
     pub query: String,
@@ -90,6 +91,13 @@ pub struct Picker {
     pub selected: usize,
     #[cfg(feature = "desktop")]
     pub scroll: gpui::ScrollHandle,
+}
+
+impl Picker {
+    pub fn move_down(&mut self) {
+        let len = self.choices.as_ref().map_or(self.results.len(), Vec::len);
+        self.selected = (self.selected + 1).min(len.saturating_sub(1));
+    }
 }
 
 pub struct Session {
@@ -192,6 +200,10 @@ impl Session {
             self.current = self.back.pop().or_else(|| self.forward.pop());
         }
         if let Some(p) = &self.picker {
+            if p.choices.is_some() {
+                self.choose_scope(p.query.clone());
+                return Ok(());
+            }
             let source = p.source.clone().filter(|source| {
                 self.sources
                     .iter()
@@ -236,6 +248,7 @@ impl Session {
             self.preferred_scope = Some(source.clone());
         }
         self.picker = Some(Picker {
+            choices: None,
             scoped: source.is_some(),
             source,
             query,
@@ -248,13 +261,36 @@ impl Session {
         Ok(())
     }
 
-    pub fn suggested_scope(&self) -> Option<&Source> {
-        let picker = self.picker.as_ref().filter(|p| !p.scoped)?;
-        let key = picker.query.trim().to_lowercase();
-        if key.is_empty() {
-            return None;
-        }
-        self.sources
+    pub fn choose_scope(&mut self, query: String) {
+        let choices = self.matching_sources(&query).into_iter().cloned().collect();
+        self.picker = Some(Picker {
+            choices: Some(choices),
+            scoped: false,
+            source: None,
+            query,
+            results: vec![],
+            recent_count: 0,
+            selected: 0,
+            #[cfg(feature = "desktop")]
+            scroll: gpui::ScrollHandle::new(),
+        });
+    }
+
+    pub fn suggested_scopes(&self) -> Vec<&Source> {
+        let Some(p) = self
+            .picker
+            .as_ref()
+            .filter(|p| !p.scoped && p.choices.is_none() && !p.query.trim().is_empty())
+        else {
+            return vec![];
+        };
+        self.matching_sources(&p.query)
+    }
+
+    fn matching_sources(&self, query: &str) -> Vec<&Source> {
+        let key = query.trim().to_lowercase();
+        let mut matches: Vec<_> = self
+            .sources
             .iter()
             .filter_map(|source| {
                 let name = source.name.to_lowercase();
@@ -265,7 +301,9 @@ impl Session {
                     || id.rsplit([':', '/']).next() == Some(&key)
                 {
                     1
-                } else if name.starts_with(&key) {
+                } else if format!("{name} {}", source.version.to_lowercase()).starts_with(&key)
+                    || id.starts_with(&key)
+                {
                     2
                 } else {
                     return None;
@@ -283,8 +321,9 @@ impl Session {
                     source,
                 ))
             })
-            .min_by_key(|(rank, _)| *rank)
-            .map(|(_, s)| s)
+            .collect();
+        matches.sort_by_key(|(rank, _)| *rank);
+        matches.into_iter().map(|(_, s)| s).collect()
     }
 
     pub fn cancel(&mut self) {
@@ -292,6 +331,14 @@ impl Session {
     }
 
     pub fn commit(&mut self) -> Result<()> {
+        if let Some(p) = &self.picker
+            && let Some(choices) = &p.choices
+        {
+            if let Some(source) = choices.get(p.selected) {
+                self.search_in(Some(source.clone()), String::new())?;
+            }
+            return Ok(());
+        }
         let Some(hit) = self
             .picker
             .as_ref()

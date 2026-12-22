@@ -305,6 +305,42 @@ impl Reader {
         )
     }
 
+    fn installed_versions(&self, provider: &str, id: &str, name: &str) -> Vec<&str> {
+        let slug = quickref_core::remote::devdocs_source_id(id);
+        self.session
+            .sources
+            .iter()
+            .filter(|s| {
+                let dash = s.attribution.starts_with("Imported Dash docset:");
+                if provider == DASH {
+                    dash && (s.id.eq_ignore_ascii_case(id) || s.name.eq_ignore_ascii_case(name))
+                } else {
+                    !dash && s.id == slug
+                }
+            })
+            .map(|s| s.version.as_str())
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn preview_catalog(&mut self) {
+        self.library.discovery.entries = self
+            .session
+            .sources
+            .iter()
+            .map(|s| Docset {
+                provider: DEVDOCS.into(),
+                id: s.id.clone(),
+                name: s.name.clone(),
+                version: s.version.clone(),
+                size: 0,
+                icon: None,
+                home: None,
+                attribution: None,
+            })
+            .collect();
+    }
+
     pub(super) fn discover(&self, cx: &mut Context<Self>) -> Div {
         let state = &self.library.discovery;
         let query = state.query(cx);
@@ -385,6 +421,7 @@ impl Reader {
                     .map(|e| label(e.clone()).text_color(rgb(ERROR))),
             )
             .when_some(state.versions.as_ref(), |d, (id, name, versions)| {
+                let installed = self.installed_versions(DASH, id, name);
                 d.child(
                     div()
                         .bg(rgb(PANEL))
@@ -416,10 +453,24 @@ impl Reader {
                                             name: name.clone(),
                                             version: Some(v.id.clone()),
                                         };
-                                        button(("version", i), format!("Install {}", v.label))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.install(vec![request.clone()], cx)
-                                            }))
+                                        let present = installed.contains(&v.id.as_str());
+                                        button(
+                                            ("version", i),
+                                            format!(
+                                                "{} {}",
+                                                if present { "Installed" } else { "Install" },
+                                                v.label
+                                            ),
+                                        )
+                                        .when(present, |d| d.text_color(rgb(CYAN)))
+                                        .when(
+                                            !present && !self.library.busy,
+                                            |d| {
+                                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.install(vec![request.clone()], cx)
+                                                }))
+                                            },
+                                        )
                                     }),
                                 )),
                         ),
@@ -435,6 +486,8 @@ impl Reader {
                     .min_h_0()
                     .overflow_y_scroll()
                     .children(entries.into_iter().enumerate().map(|(i, doc)| {
+                        let versions = self.installed_versions(&doc.provider, &doc.id, &doc.name);
+                        let installed = versions.contains(&doc.version.as_str());
                         let request = Request::Exact {
                             provider: doc.provider.clone(),
                             id: doc.id.clone(),
@@ -450,6 +503,14 @@ impl Reader {
                             .border_color(rgb(RULE))
                             .child(badge(&doc.name))
                             .child(div().flex_1().truncate().text_sm().child(doc.name.clone()))
+                            .when(!installed && !versions.is_empty(), |d| {
+                                d.child(
+                                    label(format!("Installed: {}", versions.join(", ")))
+                                        .max_w(px(150.))
+                                        .truncate()
+                                        .text_color(rgb(CYAN)),
+                                )
+                            })
                             .child(label(if doc.provider == DASH {
                                 "Dash / Zeal"
                             } else {
@@ -469,13 +530,17 @@ impl Reader {
                                 )))
                             })
                             .child(
-                                button(("download", i), "Install")
-                                    .when(!self.library.busy, |d| {
-                                        d.on_click(cx.listener(move |this, _, _, cx| {
-                                            this.install(vec![request.clone()], cx)
-                                        }))
-                                    })
-                                    .when(self.library.busy, |d| d.opacity(0.5)),
+                                button(
+                                    ("download", i),
+                                    if installed { "Installed" } else { "Install" },
+                                )
+                                .when(installed, |d| d.text_color(rgb(CYAN)))
+                                .when(!installed && !self.library.busy, |d| {
+                                    d.on_click(cx.listener(move |this, _, _, cx| {
+                                        this.install(vec![request.clone()], cx)
+                                    }))
+                                })
+                                .when(self.library.busy, |d| d.opacity(0.5)),
                             )
                     })),
             )

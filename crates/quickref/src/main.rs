@@ -32,7 +32,12 @@ struct Reader {
 
 impl Reader {
     fn accept_scope(&mut self, cx: &mut Context<Self>) {
-        if let Some(source) = self.session.suggested_scope().cloned() {
+        let suggestions = self.session.suggested_scopes();
+        if suggestions.len() > 1 {
+            self.session
+                .choose_scope(self.session.picker.as_ref().unwrap().query.clone());
+            cx.notify();
+        } else if let Some(source) = suggestions.into_iter().next().cloned() {
             self.editing = false;
             self.error = self
                 .session
@@ -80,7 +85,7 @@ impl Reader {
                 "escape" => self.session.cancel(),
                 "enter" => self.commit_search()?,
                 "up" => p.selected = p.selected.saturating_sub(1),
-                "down" => p.selected = (p.selected + 1).min(p.results.len().saturating_sub(1)),
+                "down" => p.move_down(),
                 _ => (),
             }
         } else if self.library.screen != Screen::Reader {
@@ -94,6 +99,14 @@ impl Reader {
     }
 
     fn commit_search(&mut self) -> Result<()> {
+        if self
+            .session
+            .picker
+            .as_ref()
+            .is_some_and(|p| p.choices.is_some())
+        {
+            self.editing = false;
+        }
         self.session.commit()?;
         if self.session.picker.is_none() {
             self.switch(Screen::Reader);
@@ -170,7 +183,7 @@ impl Render for Reader {
             .track_focus(&self.focus)
             .when(editing, |d| {
                 d.capture_action(cx.listener(|this, _: &input::IndentInline, _, cx| {
-                    if this.session.suggested_scope().is_some() {
+                    if !this.session.suggested_scopes().is_empty() {
                         cx.stop_propagation();
                         this.accept_scope(cx);
                     }
@@ -178,7 +191,7 @@ impl Render for Reader {
                 .capture_action(cx.listener(|this, _: &input::MoveDown, _, cx| {
                     cx.stop_propagation();
                     if let Some(p) = this.session.picker.as_mut() {
-                        p.selected = (p.selected + 1).min(p.results.len().saturating_sub(1));
+                        p.move_down();
                         p.scroll.scroll_to_item(p.selected);
                     }
                     cx.notify();
@@ -285,6 +298,11 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
                     return;
                 };
                 let result = match event {
+                    InputEvent::Change if p.choices.is_some() => {
+                        this.session
+                            .choose_scope(input.read(cx).value().to_string());
+                        Ok(())
+                    }
                     InputEvent::Change => this
                         .session
                         .search_in(p.source.clone(), input.read(cx).value().to_string()),
@@ -440,10 +458,17 @@ mod tests {
             ("onboarding-selected", Screen::Welcome),
             ("discover", Screen::Discover),
             ("import", Screen::Import),
+            ("docsets", Screen::Reader),
         ] {
             window
                 .update(&mut cx, |reader, _, cx| {
                     reader.switch(screen);
+                    if name == "discover" {
+                        reader.preview_catalog();
+                    }
+                    if name == "docsets" {
+                        reader.session.choose_scope(String::new());
+                    }
                     if name == "onboarding-selected" {
                         reader.preview_choices();
                     }
@@ -588,6 +613,20 @@ mod tests {
             );
         });
         click(&mut cx, "source");
+        view.read_with(&cx, |r, _| {
+            assert_eq!(
+                r.session
+                    .picker
+                    .as_ref()
+                    .unwrap()
+                    .choices
+                    .as_ref()
+                    .unwrap()
+                    .len(),
+                2
+            )
+        });
+        click(&mut cx, "choice-0");
         cx.simulate_keystrokes("b e a r i n g");
         view.read_with(&cx, |r, _| {
             assert!(r.session.picker.as_ref().unwrap().results.is_empty())

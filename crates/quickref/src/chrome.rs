@@ -323,7 +323,12 @@ impl Reader {
                                 .child(if let Some(source) = &p.source {
                                     format!("{} {}", source.name, source.version)
                                 } else {
-                                    "All docs".into()
+                                    if p.choices.is_some() {
+                                        "Installed docsets"
+                                    } else {
+                                        "All docs"
+                                    }
+                                    .into()
                                 }),
                         )
                     })
@@ -408,7 +413,11 @@ impl Reader {
                             .child(page.hit.version.clone()),
                     )
                     .child(icon!("M4 6L8 10L12 6").text_color(rgb(MUTED)))
-                    .on_click(cx.listener(|this, _, _, cx| this.scope(true, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.editing = false;
+                        this.session.choose_scope(String::new());
+                        cx.notify();
+                    })),
             )
             .child(
                 div()
@@ -496,6 +505,7 @@ impl Reader {
             .picker
             .as_ref()
             .expect("dropdown only when open");
+        let suggestions = self.session.suggested_scopes();
         div()
             .absolute()
             .top(px(BAR_HEIGHT - 3.))
@@ -512,7 +522,40 @@ impl Reader {
                     .border_1()
                     .border_color(rgb(RULE))
                     .p_1()
-                    .when_some(self.session.suggested_scope(), |d, s| {
+                    .when_some(p.choices.as_ref(), |d, choices| {
+                        d.child(
+                            div()
+                                .id("docsets")
+                                .max_h(px(256.))
+                                .overflow_y_scroll()
+                                .track_scroll(&p.scroll)
+                                .when(choices.is_empty(), |d| d.child("No matching docsets"))
+                                .children(choices.iter().enumerate().map(|(i, s)| {
+                                    div()
+                                        .id(("choice", i))
+                                        .debug_selector(|| format!("choice-{i}"))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .justify_between()
+                                        .p_2()
+                                        .text_sm()
+                                        .rounded_sm()
+                                        .when(i == p.selected, |d| d.bg(rgb(ACTIVE)))
+                                        .hover(|d| d.bg(rgb(RULE)))
+                                        .child(s.name.clone())
+                                        .child(div().text_color(rgb(CYAN)).child(s.version.clone()))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(p) = &mut this.session.picker {
+                                                p.selected = i;
+                                            }
+                                            this.error =
+                                                this.commit_search().err().map(|e| e.to_string());
+                                            cx.notify();
+                                        }))
+                                })),
+                        )
+                    })
+                    .when_some(suggestions.first(), |d, s| {
                         d.child(
                             div()
                                 .id("scope-suggestion")
@@ -524,12 +567,16 @@ impl Reader {
                                 .text_sm()
                                 .text_color(rgb(BLUE))
                                 .hover(|d| d.bg(rgb(ACTIVE)))
-                                .child(format!("Search in {} {}", s.name, s.version))
+                                .child(if suggestions.len() > 1 {
+                                    format!("Choose docset or version ({})", suggestions.len())
+                                } else {
+                                    format!("Search in {} {}", s.name, s.version)
+                                })
                                 .child(keycap("Tab"))
                                 .on_click(cx.listener(|this, _, _, cx| this.accept_scope(cx))),
                         )
                     })
-                    .when(p.results.is_empty(), |d| {
+                    .when(p.choices.is_none() && p.results.is_empty(), |d| {
                         d.child(
                             div()
                                 .p_3()
@@ -541,78 +588,80 @@ impl Reader {
                                 }),
                         )
                     })
-                    .child(
-                        div()
-                            .id("candidates")
-                            .max_h(px(256.))
-                            .overflow_y_scroll()
-                            .track_scroll(&p.scroll)
-                            .children(p.results.iter().enumerate().map(|(i, m)| {
-                                let h = &m.hit;
-                                let hit = h.clone();
-                                let active = i == p.selected;
-                                let row = div()
-                                    .id(("result", i))
-                                    .debug_selector(|| format!("result-{i}"))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .tooltip(hint(hit.name.clone()))
-                                    .px_2()
-                                    .h(px(32.))
-                                    .rounded_sm()
-                                    .border_l_2()
-                                    .border_color(rgb(if active { BLUE } else { PANEL }))
-                                    .when(active, |d| d.bg(rgb(ACTIVE)))
-                                    .when(!active, |d| d.hover(|d| d.bg(rgb(RULE))))
-                                    .child(symbol(h, &m.ranges))
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .max_w(relative(0.42))
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(rgb(MUTED))
-                                            .child(if p.scoped {
-                                                h.kind.clone()
-                                            } else {
-                                                format!("{} {}", h.source, h.version)
-                                            }),
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.error = this
-                                            .session
-                                            .open(hit.clone())
-                                            .err()
-                                            .map(|e| e.to_string());
-                                        if this.error.is_none() {
-                                            this.switch(super::Screen::Reader);
-                                        }
-                                        cx.notify();
-                                    }));
-                                // Keep one scroll child per result so arrow navigation
-                                // doesn't need to count section labels.
-                                let label = match i {
-                                    0 if p.recent_count > 0 => Some("Recent"),
-                                    n if n > 0 && n == p.recent_count => Some("Symbols"),
-                                    _ => None,
-                                };
-                                div()
-                                    .when_some(label, |d, label| {
-                                        d.child(
+                    .when(p.choices.is_none(), |d| {
+                        d.child(
+                            div()
+                                .id("candidates")
+                                .max_h(px(256.))
+                                .overflow_y_scroll()
+                                .track_scroll(&p.scroll)
+                                .children(p.results.iter().enumerate().map(|(i, m)| {
+                                    let h = &m.hit;
+                                    let hit = h.clone();
+                                    let active = i == p.selected;
+                                    let row = div()
+                                        .id(("result", i))
+                                        .debug_selector(|| format!("result-{i}"))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .tooltip(hint(hit.name.clone()))
+                                        .px_2()
+                                        .h(px(32.))
+                                        .rounded_sm()
+                                        .border_l_2()
+                                        .border_color(rgb(if active { BLUE } else { PANEL }))
+                                        .when(active, |d| d.bg(rgb(ACTIVE)))
+                                        .when(!active, |d| d.hover(|d| d.bg(rgb(RULE))))
+                                        .child(symbol(h, &m.ranges))
+                                        .child(
                                             div()
-                                                .px_2()
-                                                .pt_1()
-                                                .pb_0p5()
+                                                .flex_none()
+                                                .max_w(relative(0.42))
+                                                .truncate()
                                                 .text_xs()
                                                 .text_color(rgb(MUTED))
-                                                .child(label),
+                                                .child(if p.scoped {
+                                                    h.kind.clone()
+                                                } else {
+                                                    format!("{} {}", h.source, h.version)
+                                                }),
                                         )
-                                    })
-                                    .child(row)
-                            })),
-                    )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.error = this
+                                                .session
+                                                .open(hit.clone())
+                                                .err()
+                                                .map(|e| e.to_string());
+                                            if this.error.is_none() {
+                                                this.switch(super::Screen::Reader);
+                                            }
+                                            cx.notify();
+                                        }));
+                                    // Keep one scroll child per result so arrow navigation
+                                    // doesn't need to count section labels.
+                                    let label = match i {
+                                        0 if p.recent_count > 0 => Some("Recent"),
+                                        n if n > 0 && n == p.recent_count => Some("Symbols"),
+                                        _ => None,
+                                    };
+                                    div()
+                                        .when_some(label, |d, label| {
+                                            d.child(
+                                                div()
+                                                    .px_2()
+                                                    .pt_1()
+                                                    .pb_0p5()
+                                                    .text_xs()
+                                                    .text_color(rgb(MUTED))
+                                                    .child(label),
+                                            )
+                                        })
+                                        .child(row)
+                                })),
+                        )
+                    })
                     .child(
                         div()
                             .mt_1()
