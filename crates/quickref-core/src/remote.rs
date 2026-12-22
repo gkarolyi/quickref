@@ -520,6 +520,17 @@ impl Library {
         slug: &str,
         progress: &mut impl FnMut(InstallProgress),
     ) -> Result<Source> {
+        self.install_devdocs_with(slug, progress, |url, limit, report| {
+            http::get_with_progress(url, limit, report)
+        })
+    }
+
+    fn install_devdocs_with(
+        &mut self,
+        slug: &str,
+        progress: &mut impl FnMut(InstallProgress),
+        mut fetch: impl FnMut(&str, u64, &mut dyn FnMut(u64, Option<u64>)) -> Result<Vec<u8>>,
+    ) -> Result<Source> {
         let entries = self.devdocs_entries(false)?;
         let entry = entries
             .iter()
@@ -538,7 +549,7 @@ impl Library {
                 total,
             };
             progress(report(0, None));
-            http::get_with_progress(&url, limit, |received, total| {
+            fetch(&url, limit, &mut |received, total| {
                 progress(report(received, total))
             })
         };
@@ -606,6 +617,41 @@ impl Library {
         progress(InstallProgress::Installing);
         self.import_directory(&pack, None, || progress(InstallProgress::Indexing))
     }
+}
+
+#[test]
+fn devdocs_install_is_searchable_from_another_client_without_reopening() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = profile.path();
+    let reader = Library::open(root).unwrap();
+    let mut installer = Library::open(root).unwrap();
+    fs::create_dir_all(root.join("cache")).unwrap();
+    fs::write(
+        root.join("cache/devdocs-catalog.json"),
+        r#"[{"name":"Python","slug":"python~3.13","release":"3.13","mtime":42}]"#,
+    )
+    .unwrap();
+    let mut stages = Vec::new();
+    let source = installer.install_devdocs_with("python~3.13", &mut |stage| stages.push(stage), |url, limit, report| {
+        let bytes = match url.strip_prefix(DEVDOCS_DOCUMENTS).unwrap() {
+            "/python~3.13/db.json?42" => r#"{"index":"<h1 id='dict.get'>dict.get</h1>"}"#,
+            "/python~3.13/index.json?42" => r#"{"entries":[{"name":"dict.get","path":"index#dict.get","type":"Method"}]}"#,
+            _ => panic!("unexpected document URL: {url}"),
+        };
+        let size = bytes.len() as u64;
+        assert!(size <= limit);
+        report(size, Some(size));
+        Ok(bytes.as_bytes().to_vec())
+    }).unwrap();
+    assert_eq!(source.version, "3.13");
+    assert_eq!(stages.last(), Some(&InstallProgress::Indexing));
+    let hits = reader
+        .search_picker_in("dict.get", Some((&source.id, Some("3.13"))))
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    let doc = reader.document(&hits[0].hit.id, None).unwrap();
+    assert_eq!(doc.fragment.as_deref(), Some("dict.get"));
+    assert!(doc.html.contains("dict.get"));
 }
 
 fn devdocs_label(entry: &DevDocsEntry) -> String {
