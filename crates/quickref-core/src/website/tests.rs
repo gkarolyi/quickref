@@ -21,6 +21,37 @@ fn response(path: &str, content: &str) -> Response {
     }
 }
 
+#[test]
+fn footnotes_land_individually_but_inline_table_backlinks_stay_unavailable() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let url = "https://actualbudget.org/docs/install/";
+    let html = r##"<main><h1>Install</h1>
+        <table><tr><td>X<sup><a id="ref" href="#fn-2">2</a></sup></td></tr></table>
+        <section data-footnotes="true"><ol>
+        <li id="fn-1"><p>First note</p></li>
+        <li id="fn-2"><p>Second note <a href="#ref">Back</a></p></li>
+        </ol></section></main>"##;
+    let (library, report) = install_page(dir.path(), url, html)?;
+    assert_eq!(report.warnings.len(), 1);
+    assert!(report.warnings[0].contains("1 unresolved links"));
+    let hit = library
+        .search("Install", Some(&report.source.id))?
+        .remove(0);
+    let doc = library.document(&hit.id, None)?;
+    let href = "index.html#fn%2D2";
+    assert!(doc.html.contains(href) && !doc.html.contains("#ref"));
+    let Some(DocumentLink::Offline(target)) = DocumentLink::parse(&doc.path, href) else {
+        panic!()
+    };
+    let note = library.document(&hit.id, Some(target))?;
+    assert_eq!(note.fragment.as_deref(), Some("fn-2"));
+    assert!(
+        note.html
+            .contains(r#"<div id="fn-2"><strong>[2]</strong><p>Second note"#)
+    );
+    Ok(())
+}
+
 fn install_page(dir: &std::path::Path, url: &str, html: &str) -> Result<(Library, Report)> {
     let mut library = Library::open(dir)?;
     let plan = inspect(&response(url, html))?;

@@ -272,7 +272,7 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
         text: String::new(),
         pending: Vec::new(),
     };
-    builder.element(content, 0, None)?;
+    builder.element(content, 0, None, None)?;
     let mut page = builder.page;
     if builder.text.trim().is_empty() && (kind == "Page" || page.title.is_empty()) {
         return Err(invalid("No readable static documentation found"));
@@ -417,7 +417,13 @@ impl Builder<'_> {
             && self.ids.get(id) == Some(&1)
     }
 
-    fn element(&mut self, el: ElementRef<'_>, depth: usize, block: Option<&str>) -> Result<()> {
+    fn element(
+        &mut self,
+        el: ElementRef<'_>,
+        depth: usize,
+        block: Option<&str>,
+        footnote: Option<usize>,
+    ) -> Result<()> {
         if depth > 192 || self.page.html.len() as u64 > format::MAX_HTML {
             return Err(invalid("Website page is too large or deeply nested"));
         }
@@ -436,7 +442,21 @@ impl Builder<'_> {
                 .parent()
                 .and_then(ElementRef::wrap)
                 .is_some_and(|p| p.value().name() == "pre");
+        // A list normally occupies one reader block. Give each Markdown footnote
+        // its own numbered destination, but never split a surrounding table/list.
+        let notes = source == "ol"
+            && block.is_none()
+            && el.attr("start").is_none()
+            && el.attr("reversed").is_none()
+            && el
+                .parent()
+                .and_then(ElementRef::wrap)
+                .is_some_and(|p| p.attr("data-footnotes").is_some())
+            && el
+                .child_elements()
+                .all(|item| item.value().name() == "li" && item.attr("value").is_none());
         let tag = match source {
+            _ if notes || footnote.is_some() => "div",
             "body" | "details" => "div",
             // pkg.go.dev wraps deprecated declarations in a summary. A paragraph
             // would swallow the heading's target and be auto-closed on reparse.
@@ -507,6 +527,9 @@ impl Builder<'_> {
             }
             self.attributes(el, tag);
             self.page.html.push('>');
+            if let Some(n) = footnote {
+                self.page.html.push_str(&format!("<strong>[{n}]</strong>"));
+            }
             if self.site == Site::RailsGuides && class(el, "interstitial") {
                 for (kind, label) in [
                     ("warning", "Warning"),
@@ -528,9 +551,14 @@ impl Builder<'_> {
             }
             _ => block.or(Some(tag)),
         };
+        let mut number = 0;
         for child in el.children() {
             if let Some(el) = ElementRef::wrap(child) {
-                self.element(el, depth + 1, child_block)?;
+                let note = (notes && el.value().name() == "li").then(|| {
+                    number += 1;
+                    number
+                });
+                self.element(el, depth + 1, child_block, note)?;
             } else if let Some(text) = child.value().as_text() {
                 if !text.trim().is_empty() {
                     self.page.anchors.extend(self.pending.drain(..));
