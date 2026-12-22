@@ -170,3 +170,80 @@ fn scoped_publisher_indexes_discover_otherwise_unlinked_pages() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn go_pins_are_checked_again_on_install_and_missing_members_stay_offline() -> Result<()> {
+    let temp = tempfile::tempdir().unwrap();
+    let mut library = Library::open(temp.path())?;
+    let seed = "https://pkg.go.dev/example.org/tool";
+    let body = r#"<a data-test-id="UnitHeader-breadcrumbCurrent" href="/example.org/tool@v1.0.0">tool</a>
+        <h1 class="UnitHeader-titleHeading">tool</h1>
+        <main class="UnitDetails-content"><h2>Packages</h2>
+          <table class="UnitDirectories-table"><tr><td><a href="/example.org/tool@v1.0.0/cli">CLI</a></td></tr></table>
+          <p><a href="/example.org/tool/cli">Local</a> <a href="/other.org/dep">Dependency</a></p></main>"#;
+    let plan = inspect(&response(seed, body))?;
+    for wrong in [
+        body.replace("v1.0.0", "v2.0.0"),
+        "<main>no version</main>".to_owned(),
+    ] {
+        assert!(
+            crawl::compile(
+                &mut library,
+                &plan,
+                &mut |_| {},
+                &|| false,
+                &mut |url, _, _| Ok(response(url.as_str(), &wrong))
+            )
+            .is_err()
+        );
+        assert!(library.sources()?.is_empty());
+    }
+    let report = crawl::compile(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |url, _, _| {
+            // Returning the module's breadcrumb for the child is a mismatched package.
+            Ok(response(url.as_str(), body))
+        },
+    )?;
+    assert_eq!(report.pages, 1);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|s| s.contains("different package"))
+    );
+    let hit = library.search("tool", Some(&plan.id))?.remove(0);
+    let html = library.document(&hit.id, None)?.html;
+    assert!(!html.contains("/tool/cli") && !html.contains("@v1.0.0/cli"));
+    assert!(html.contains("https://pkg.go.dev/other.org/dep"));
+    Ok(())
+}
+
+#[test]
+fn fatal_budget_errors_abort_page_and_image_downloads() -> Result<()> {
+    let temp = tempfile::tempdir().unwrap();
+    let mut library = Library::open(temp.path())?;
+    for item in ["<a href='next'>Next</a>", "<img src='photo.png'>"] {
+        let body = format!("<main><h1>Guide</h1>{item}</main>");
+        let plan = inspect(&response("guide/", &body))?;
+        let result = crawl::compile(
+            &mut library,
+            &plan,
+            &mut |_| {},
+            &|| false,
+            &mut |url, _, _| {
+                if url.path() == "/guide/" {
+                    Ok(response(url.as_str(), &body))
+                } else {
+                    Err(crate::Error::CrawlStopped("budget".into()))
+                }
+            },
+        );
+        assert!(matches!(result, Err(crate::Error::CrawlStopped(_))));
+        assert!(library.sources()?.is_empty());
+    }
+    Ok(())
+}

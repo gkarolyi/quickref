@@ -323,9 +323,22 @@ impl Reader {
                                             .text_color(rgb(BLUE))
                                             .border_color(rgb(BLUE))
                                     })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(form) = &mut this.library.website.form {
-                                            form.mode = mode.into();
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let site = &mut this.library.website;
+                                        if let Some(form) = &mut site.form {
+                                            let mut plan = form.plan(cx);
+                                            if let Err(error) = plan.set_mode(mode) {
+                                                site.message = Some(error.to_string());
+                                            } else {
+                                                form.mode = plan.mode;
+                                                form.name.update(cx, |s, cx| {
+                                                    s.set_value(plan.name, window, cx)
+                                                });
+                                                form.id.update(cx, |s, cx| {
+                                                    s.set_value(plan.id, window, cx)
+                                                });
+                                                site.message = None;
+                                            }
                                             cx.notify();
                                         }
                                     }))

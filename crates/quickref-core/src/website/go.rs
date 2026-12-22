@@ -264,6 +264,13 @@ mod tests {
         assert_eq!(package.mode, "package");
         assert_eq!(package.scope, module.url);
         assert_ne!(package.id, module.id);
+        let mut edited = package.clone();
+        edited.name = "My networking docs".into();
+        edited.set_mode("module").unwrap();
+        assert_eq!(edited.id, module.id);
+        assert_eq!(edited.name, "My networking docs");
+        edited.set_mode("package").unwrap();
+        assert_eq!(edited.id, package.id);
         assert_eq!(package.id, identity(&url("golang.org/x/net/html")).1);
         assert_eq!(
             canonical(&url("golang.org/x/net/html"), &module),

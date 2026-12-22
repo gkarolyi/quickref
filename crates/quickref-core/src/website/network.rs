@@ -29,8 +29,8 @@ const RAILS_ROBOTS: &str = "https://api.rubyonrails.org/robots.txt";
 const RAILS_REDIRECT: &str = "http://edgeapi.rubyonrails.org/robots.txt";
 const RAILS_EDGE_ROBOTS: &str = "https://edgeapi.rubyonrails.org/robots.txt";
 
-pub(super) fn is_backoff(error: &Error) -> bool {
-    matches!(error, Error::Network(message) if message.starts_with(BACKOFF))
+fn exhausted() -> Error {
+    Error::CrawlStopped("Website download budget exhausted".into())
 }
 
 pub(super) struct Response {
@@ -238,7 +238,7 @@ impl Session {
     ) -> Result<Response> {
         check(cancelled)?;
         if let Some(message) = &self.stopped {
-            return Err(Error::Network(message.clone()));
+            return Err(Error::CrawlStopped(message.clone()));
         }
         let mut url = url.clone();
         url.set_fragment(None);
@@ -283,7 +283,7 @@ impl Session {
                 return Err(invalid(format!("Blocked by robots.txt: {url}")));
             }
             if self.remaining == 0 {
-                return Err(invalid("Website download budget exhausted"));
+                return Err(exhausted());
             }
             while Instant::now() < self.next {
                 thread::sleep(POLL.min(self.next.saturating_duration_since(Instant::now())));
@@ -301,7 +301,7 @@ impl Session {
             if response.has("Retry-After") || matches!(status, 429 | 503) {
                 let message = format!("{BACKOFF} (HTTP {status}): {url}");
                 self.stopped = Some(message.clone());
-                return Err(Error::Network(message));
+                return Err(Error::CrawlStopped(message));
             }
             match status {
                 301 | 302 | 303 | 307 | 308 => {
@@ -387,6 +387,10 @@ fn read_body(
         let size = buffer.len().min(limit - bytes.len() + 1);
         let result = reader.read(&mut buffer[..size]);
         let count = result.map_err(|e| Error::Network(e.to_string()))?;
+        if count > *remaining {
+            *remaining = 0;
+            return Err(exhausted());
+        }
         *remaining = remaining.saturating_sub(count);
         check(cancelled)?;
         if count == 0 {
@@ -744,6 +748,14 @@ mod tests {
     }
 
     #[test]
+    fn oversized_last_response_is_fatal_if_it_exhausts_the_session_budget() {
+        let mut remaining = 4;
+        let result = read_body(&b"12345"[..], 16, &mut remaining, &|| false);
+        assert!(matches!(result, Err(Error::CrawlStopped(_))));
+        assert_eq!(remaining, 0);
+    }
+
+    #[test]
     fn only_pkg_go_dev_uses_the_longer_minimum_interval() {
         let go = Url::parse("https://pkg.go.dev/robots.txt").unwrap();
         let policy = Robots::default();
@@ -764,10 +776,10 @@ mod tests {
             let result = session.get(&seed(), 64, &allowed, &|| false, &mut |_| {
                 Ok(ureq::Response::new(status, "Error", "").unwrap())
             });
-            assert_eq!(is_backoff(&result.err().unwrap()), status != 404);
+            assert_eq!(matches!(result, Err(Error::CrawlStopped(_))), status != 404);
             if status != 404 {
                 let again = session.get(&seed(), 64, &allowed, &|| false, &mut |_| panic!());
-                assert!(is_backoff(&again.err().unwrap()));
+                assert!(matches!(again, Err(Error::CrawlStopped(_))));
             }
         }
     }

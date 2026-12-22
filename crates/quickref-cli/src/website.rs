@@ -27,18 +27,11 @@ fn apply_overrides(plan: &mut Plan, args: &ArgMatches) -> Result<()> {
     if plan.mode != "site" && args.contains_id("scope") {
         return Err("Go scope is determined by --mode, not --scope.".into());
     }
-    if let Some(mode) = args.get_one::<String>("mode")
-        && *mode != plan.mode
-        && !matches!(
-            (plan.mode.as_str(), mode.as_str()),
-            ("package", "module") | ("module", "package")
-        )
-    {
-        return Err(format!("Cannot change --mode from {} to {mode}.", plan.mode).into());
+    if let Some(mode) = args.get_one::<String>("mode") {
+        plan.set_mode(mode)?;
     }
     for (key, field) in [
         ("scope", &mut plan.scope),
-        ("mode", &mut plan.mode),
         ("name", &mut plan.name),
         ("version", &mut plan.version),
         ("id", &mut plan.id),

@@ -19,6 +19,8 @@ pub enum Error {
     #[error("{0}")]
     Network(String),
     #[error("{0}")]
+    CrawlStopped(String),
+    #[error("{0}")]
     Invalid(String),
     #[error("{0}: {1}")]
     File(std::path::PathBuf, #[source] std::io::Error),

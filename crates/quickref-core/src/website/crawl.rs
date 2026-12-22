@@ -184,7 +184,7 @@ impl Snapshot {
             return Some(target(&page.path, &id));
         }
         // Unfetched internal pages are not silently turned into online links.
-        if !is_go(root) && within(root, url) {
+        if (!is_go(root) && within(root, url)) || (plan.mode != "package" && normalized.is_some()) {
             return None;
         }
         match crate::DocumentLink::parse("index.html", url.as_str())? {
@@ -228,18 +228,7 @@ pub(super) fn compile(
     cancelled: &dyn Fn() -> bool,
     fetch: &mut Fetch<'_>,
 ) -> Result<Report> {
-    let (seed, root, mut manifest) = plan.validate()?;
-    if plan.mode == "module" && seed != root {
-        let (old_name, old_id) = go::identity(&seed);
-        let (new_name, new_id) = go::identity(&root);
-        if manifest.name == old_name {
-            manifest.name = new_name;
-        }
-        if manifest.id == old_id {
-            manifest.id = new_id;
-        }
-        format::validate_manifest(&manifest)?;
-    }
+    let (seed, root, manifest) = plan.validate()?;
     if library
         .sources()?
         .iter()
@@ -340,7 +329,11 @@ fn discover(
             }
         };
         let result = fetch(&url, format::MAX_HTML as usize, &allowed).and_then(|r| {
-            let page = extract::extract(&r.url, html(&r)?)?;
+            let text = html(&r)?;
+            if is_go(&root) && go::plan(&r.url, text)?.url != url.as_str() {
+                return Err(invalid("Unexpected Go package or release"));
+            }
+            let page = extract::extract(&r.url, text)?;
             Ok((r, page))
         });
         let (response, page) = match result {
@@ -352,7 +345,7 @@ fn discover(
                 check(cancelled)?;
                 consecutive_errors += 1;
                 if snapshot.pages.is_empty()
-                    || super::network::is_backoff(&e)
+                    || matches!(e, crate::Error::CrawlStopped(_))
                     || (consecutive_errors >= 10 && matches!(e, crate::Error::Network(_)))
                 {
                     return Err(e);
@@ -415,7 +408,9 @@ fn discover(
         if n == 0 && !is_go(&root) {
             match inventory(&root, fetch) {
                 Ok(extra) => links.extend(extra),
-                Err(e) if rails_index || super::network::is_backoff(&e) => return Err(e),
+                Err(e) if rails_index || matches!(e, crate::Error::CrawlStopped(_)) => {
+                    return Err(e);
+                }
                 Err(e) => snapshot.warnings.add(format!("Publisher inventory: {e}")),
             }
         }
@@ -494,7 +489,7 @@ fn localize(
             Ok(path) => {
                 snapshot.assets.insert(url.clone(), path);
             }
-            Err(e) if super::network::is_backoff(&e) => return Err(e),
+            Err(e @ crate::Error::CrawlStopped(_)) => return Err(e),
             Err(e) => snapshot.warnings.add(format!("{url}: {e}")),
         }
     }

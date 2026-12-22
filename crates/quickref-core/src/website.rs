@@ -140,6 +140,39 @@ fn within(root: &Url, url: &Url) -> bool {
 }
 
 impl Plan {
+    /// Switch the Go collection in the preview, keeping any user-edited labels.
+    pub fn set_mode(&mut self, mode: &str) -> Result<()> {
+        if self.mode == mode {
+            return Ok(());
+        }
+        let (from, to) = match (self.mode.as_str(), mode) {
+            ("package", "module") => (&self.url, &self.scope),
+            ("module", "package") => (&self.scope, &self.url),
+            _ => {
+                return Err(invalid(format!(
+                    "Cannot change import mode from {} to {mode}.",
+                    self.mode
+                )));
+            }
+        };
+        let (from, to) = (parse(from)?, parse(to)?);
+        if !is_go(&from) || !is_go(&to) || self.scope.starts_with("https://pkg.go.dev/std@") {
+            return Err(invalid(
+                "Only third-party Go packages support module import",
+            ));
+        }
+        let (old_name, old_id) = go::identity(&from);
+        let (new_name, new_id) = go::identity(&to);
+        if self.name == old_name {
+            self.name = new_name;
+        }
+        if self.id == old_id {
+            self.id = new_id;
+        }
+        self.mode = mode.to_owned();
+        Ok(())
+    }
+
     fn validate(&self) -> Result<(Url, Url, Manifest)> {
         let seed = parse(&self.url)?;
         let root = parse(&self.scope)?;
