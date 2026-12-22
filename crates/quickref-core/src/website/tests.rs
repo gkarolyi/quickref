@@ -293,7 +293,10 @@ fn offline_snapshot_round_trip() -> Result<()> {
                     response(
                         "docs/details",
                         r#"<base href="/docs/"><main><h1>Guide</h1>
-                <h2 id="café">Lookup</h2><img src="../images/axes.png"><p><a href="./">Home</a></p></main>"#,
+                <h2 id="café">Lookup</h2>
+                <img src="../images/axes.svg" srcset="../images/axes.png 1x, ../images/large.png 2x">
+                <img src="https://cdn.example.org/axes.png" data-src="../images/axes.png">
+                <p><a href="./">Home</a></p></main>"#,
                     )
                 }
                 "/docs/old" => response(
@@ -338,7 +341,8 @@ fn offline_snapshot_round_trip() -> Result<()> {
     let guide = library.document(&start.id, Some(local))?;
     assert_eq!(guide.fragment.as_deref(), Some("café"));
     assert!(
-        guide.html.contains("data:image/png;base64,") && guide.html.contains("href=\"index.html\"")
+        guide.html.matches("data:image/png;base64,").count() == 2
+            && guide.html.contains("href=\"index.html\"")
     );
     let hit = library.search("Lookup", Some(&plan.id))?.remove(0);
     assert_eq!(library.document(&hit.id, None)?.fragment, guide.fragment);

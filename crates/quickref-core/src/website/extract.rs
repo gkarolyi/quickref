@@ -304,6 +304,7 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
         page,
         excluded,
         base: &base,
+        document: url,
         site,
         ids,
         attributes,
@@ -375,6 +376,7 @@ struct Builder<'a> {
     page: Page,
     excluded: Selector,
     base: &'a Url,
+    document: &'a Url,
     site: Site,
     ids: HashMap<&'a str, usize>,
     attributes: HashMap<&'a str, usize>,
@@ -404,14 +406,34 @@ fn language(el: ElementRef<'_>) -> Option<&str> {
         })
 }
 
-fn image(base: &Url, el: ElementRef<'_>) -> Option<Url> {
-    ["src", "data-src", "srcset"].into_iter().find_map(|attr| {
-        let mut raw = el.attr(attr)?;
-        if attr == "srcset" {
-            raw = raw.split(',').next()?.split_ascii_whitespace().next()?;
+fn image(document: &Url, base: &Url, el: ElementRef<'_>) -> Option<Url> {
+    // Select one URL, not a retry list. Do not split commas inside data URLs
+    // or query strings into invented relative paths.
+    let responsive = el.attr("srcset").and_then(|set| {
+        set.split_ascii_whitespace()
+            .next()
+            .map(|s| s.trim_end_matches(','))
+    });
+    let mut fallback = None;
+    for raw in [el.attr("src"), el.attr("data-src"), responsive]
+        .into_iter()
+        .flatten()
+    {
+        let Some(url) = join(base, raw) else { continue };
+        let unsupported = url.path().rsplit_once('.').is_some_and(|(_, ext)| {
+            matches!(ext.to_ascii_lowercase().as_str(), "svg" | "gif" | "avif")
+        });
+        if url.origin() == document.origin()
+            && url.as_str().len() <= 2048
+            && super::safe_url(&url)
+            && !unsupported
+        {
+            return Some(url);
         }
-        join(base, raw)
-    })
+        // Preserve the original omission warning if nothing usable was offered.
+        fallback.get_or_insert(url);
+    }
+    fallback
 }
 
 fn skip(el: ElementRef<'_>, site: Site) -> bool {
@@ -738,7 +760,7 @@ impl Builder<'_> {
                 "href",
                 el.attr("href").and_then(|href| join(self.base, href)),
             ),
-            "img" => ("src", image(self.base, el)),
+            "img" => ("src", image(self.document, self.base, el)),
             _ => return,
         };
         if let Some(url) = url {
