@@ -57,14 +57,18 @@ See [reader behavior and limits](docs/native-reader.md), [pack authoring](docs/p
 ```sh
 quickref-cli list
 quickref-cli search 'HashMap::entry' --limit 5
+quickref-cli show 'rust:HashMap::entry'
+quickref-cli show 'python@3.13:dict.get' --json
 quickref-cli show installed-9         # substitute a result ID from search
 quickref-cli search 'get' --source rust --json  # use a source ID from list
 quickref-cli help search
 ```
 
-These lookups work offline and don't change your history. `show` prints the full page with the symbol's fragment. IDs are local to this profile; search again after changing libraries or using an older desktop build. With `--json`, a search with no matches returns `[]`. Errors go to stderr with nonzero status.
+These lookups work offline and don't change your history. `show` prints the full page with the symbol's fragment. Use `SOURCE:SYMBOL` or `SOURCE@VERSION:SYMBOL` with an installed source ID from `list` and an exact, case-sensitive symbol name. Only the first colon separates the source from the symbol. If several entries match, `show` lists candidates instead of choosing one. Specify a version or use an `installed-N` ID to select a particular overload.
 
-In a terminal, `show` opens long pages in `$PAGER` (default: `less -FX`; press `q` to quit). Use `show --no-pager <ID>` or set `PAGER=''` to disable paging. Short pages, redirected output and JSON print directly.
+`search` prints both forms, and `search --json` and `show --json` include both `reference` and `id`. IDs are local to this profile; search again after changing libraries or using an older desktop build. With `--json`, a search with no matches returns `[]`. Errors go to stderr with nonzero status.
+
+In a terminal, `show` opens long pages in `$PAGER` (default: `less -FX`; press `q` to quit). Use `show --no-pager` or set `PAGER=''` to disable paging. Short pages, redirected output and JSON print directly.
 
 ```sh
 quickref-cli discover rust --provider devdocs

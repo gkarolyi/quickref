@@ -69,7 +69,10 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     assert_eq!(hits.as_array().unwrap().len(), 1);
     assert_eq!(hits[0]["name"], "rotate");
     let id = hits[0]["id"].as_str().unwrap();
-    assert!(success(cli(root).args(["search", "orbit:rotate"])).contains(id));
+    assert!(id.starts_with("installed-"));
+    assert_eq!(hits[0]["reference"], "orbit@1.2.0:rotate");
+    let human = success(cli(root).args(["search", "orbit:rotate"]));
+    assert!(human.contains(id) && human.contains("orbit@1.2.0:rotate"));
     assert_eq!(
         json(root, &["search", "rotate", "--source", "orbit"])[0],
         hits[0]
@@ -90,6 +93,22 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     );
     let doc = json(root, &["show", id]);
     assert_eq!(doc["id"], id);
+    assert_eq!(doc["reference"], hits[0]["reference"]);
+    assert_eq!(doc, json(root, &["show", "orbit:rotate"]));
+    assert_eq!(doc, json(root, &["show", "orbit@1.2.0:rotate"]));
+    let entry = json(root, &["show", "rust-collections:HashMap::entry"]);
+    assert_eq!(entry["fragment"], "entry");
+    for reference in [
+        "rust:HashMap::entry",
+        "orbit:Rotate",
+        "orbit:rot",
+        "orbit@0:rotate",
+    ] {
+        assert!(error(root, &["show", reference]).contains("not found"));
+    }
+    for malformed in [":rotate", "orbit:", "orbit@:rotate"] {
+        assert!(error(root, &["show", malformed]).contains("Invalid"));
+    }
     assert_eq!(doc["source"], orbit.name);
     assert_eq!(doc["fragment"], "rotate(angle)");
     assert_eq!(doc["path"], "api/rotation guide.html");
@@ -133,6 +152,51 @@ fn search_and_show_identify_sources_with_the_same_name_and_version() {
         let doc = json(root, &["show", hit["id"].as_str().unwrap()]);
         assert_eq!(doc["source_id"], source_id);
         assert_eq!(doc["text"], source_id);
+        assert_eq!(hit["reference"], format!("{source_id}@1:run"));
+        assert_eq!(
+            doc,
+            json(root, &["show", hit["reference"].as_str().unwrap()])
+        );
+    }
+}
+
+#[test]
+fn show_lists_versions_and_overloads_instead_of_guessing() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = profile.path();
+    let mut db = Library::open(root).unwrap();
+    let pack = root.join("python.quickref");
+    fs::create_dir_all(pack.join("pages")).unwrap();
+    fs::write(pack.join("pages/index.html"), "<p>Dictionary</p>").unwrap();
+    for version in ["3.13", "3.12"] {
+        let manifest = json!({"format_version":1,"id":"python","name":"Python","version":version,"attribution":"Example"});
+        fs::write(pack.join("manifest.json"), manifest.to_string()).unwrap();
+        let mut symbols =
+            vec![json!({"name":"dict.get","kind":"Method","target":"index.html#get"})];
+        if version == "3.12" {
+            symbols
+                .push(json!({"name":"dict.get","kind":"Method","target":"index.html#alternate"}));
+        }
+        fs::write(pack.join("symbols.json"), json!(symbols).to_string()).unwrap();
+        db.import(&pack).unwrap();
+    }
+    let hits = json(root, &["search", "dict.get"]);
+    let all = error(root, &["show", "python:dict.get", "--json"]);
+    let overloads = error(root, &["show", "python@3.12:dict.get"]);
+    assert!(all.contains("Ambiguous") && overloads.contains("Ambiguous"));
+    assert!(!overloads.contains("python@3.13:dict.get"));
+    assert_eq!(hits.as_array().unwrap().len(), 3);
+    for hit in hits.as_array().unwrap() {
+        let id = hit["id"].as_str().unwrap();
+        let reference = hit["reference"].as_str().unwrap();
+        assert!(all.contains(id) && all.contains(reference));
+        let doc = json(root, &["show", id]);
+        assert_eq!(doc["id"], id);
+        if hit["version"] == "3.12" {
+            assert!(overloads.contains(id) && overloads.contains(reference));
+        } else {
+            assert_eq!(doc, json(root, &["show", "python@3.13:dict.get"]));
+        }
     }
 }
 
@@ -174,6 +238,7 @@ fn help_skill_and_offline_lookups_do_not_create_a_profile() {
     assert_eq!(json(root, &["search", "rotate"]), json!([]));
     assert!(success(cli(root).arg("list")).contains("No installed docsets"));
     error(root, &["show", "installed-1"]);
+    error(root, &["show", "orbit:rotate"]);
     error(root, &["search", "rotate", "--limit", "0"]);
     error(root, &["search", "rotate", "--limit", "41"]);
     error(root, &["search", "rotate", "--version", "2"]);

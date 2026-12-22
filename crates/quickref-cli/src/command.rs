@@ -23,7 +23,7 @@ pub fn cli() -> Command {
                 and attribution; an empty library returns [].\n\n\
                 Examples:\n  quickref-cli list\n  QUICKREF_HOME=./profile quickref-cli list --json"))
         .subcommand(Command::new("search")
-            .about("Rank matching installed symbols and print IDs for show (offline)")
+            .about("Rank installed symbols and print references and IDs for show (offline)")
             .arg(value("query").value_name("QUERY").required(true)
                 .help("Symbol or fuzzy query, optionally prefixed by source: (up to 4096 bytes)"))
             .arg(value("source").long("source").value_name("ID")
@@ -32,21 +32,25 @@ pub fn cli() -> Command {
                 .help("Exact installed version from list; requires --source"))
             .arg(Arg::new("limit").long("limit").value_name("N").default_value("40")
                 .value_parser(value_parser!(u8).range(1..=40)).help("Maximum number of results, 1 to 40"))
-            .after_help("JSON returns an array of id, name, kind, source_id (ID from list), source\n\
-                (display name), version and imported. No matches returns []. Symbol IDs are\n\
+            .after_help("JSON returns an array of id, reference, name, kind, source_id (ID from list),\n\
+                source (display name), version and imported. No matches returns []. Symbol IDs are\n\
                 local to this profile. Older desktop versions can reuse IDs after removal.\n\
                 Search again after an older desktop changes the library.\n\n\
                 Examples:\n  quickref-cli search 'rust:HashMap' --limit 5\n  quickref-cli search 'HashMap::get' --source rust-collections --version 1.85.0 --json"))
         .subcommand(Command::new("show")
             .about("Read an installed symbol's full page as plain text (offline)")
-            .arg(value("id").value_name("ID").required(true).help("Symbol ID returned by search in this profile"))
+            .arg(value("id").value_name("REFERENCE_OR_ID").required(true)
+                .help("SOURCE[@VERSION]:SYMBOL or an installed-N ID from search"))
             .arg(Arg::new("no-pager").long("no-pager").action(ArgAction::SetTrue)
                 .help("Print directly instead of paging long pages ($PAGER, default: less -FX)"))
-            .after_help("Paging applies only to terminal text. Press q to quit less. Set PAGER='' to disable.\n\n\
-                One page may cover multiple symbols. JSON includes the search fields (including\n\
+            .after_help("Use the source ID from list and the exact, case-sensitive symbol name. Only the\n\
+                first colon separates them. If several entries match, show lists candidates on\n\
+                stderr. Specify a version or use the installed ID for a particular overload.\n\n\
+                Paging applies only to terminal text. Press q to quit less. Set PAGER='' to disable.\n\n\
+                One page may cover multiple symbols. JSON includes the search fields (id, reference,\n\
                 source_id), path, fragment (or null), attribution and text. If an older desktop\n\
                 changed the library, search again: a reused ID can point to a different symbol.\n\n\
-                Examples (replace the sample ID with your result):\n  quickref-cli show installed-42\n  quickref-cli show installed-42 --json"))
+                Examples (use installed sources or a result ID):\n  quickref-cli show 'rust:HashMap::entry'\n  quickref-cli show 'python@3.13:dict.get' --json\n  quickref-cli show installed-42"))
         .subcommand(Command::new("discover")
             .about("Find downloadable DevDocs and Dash docsets (may access the network)")
             .arg(value("query").value_name("QUERY").help("Case-insensitive substring of name, ID or version; omit to list all"))

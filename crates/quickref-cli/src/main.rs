@@ -59,11 +59,31 @@ fn source(s: &Source) -> String {
     format!("{}  {}  {}", s.id, s.version, s.name)
 }
 
-fn hit(h: &Hit) -> String {
-    format!(
-        "{}  {} ({}) — {} {}",
-        h.id, h.name, h.kind, h.source, h.version
-    )
+#[derive(Serialize)]
+struct Symbol {
+    #[serde(flatten)]
+    hit: Hit,
+    reference: String,
+}
+
+impl Symbol {
+    fn new(hit: Hit) -> Self {
+        // Pack versions are free-form; a colon would start the symbol name.
+        let reference = if hit.version.contains(':') {
+            format!("{}:{}", hit.source_id, hit.name)
+        } else {
+            format!("{}@{}:{}", hit.source_id, hit.version, hit.name)
+        };
+        Self { hit, reference }
+    }
+
+    fn row(&self) -> String {
+        let h = &self.hit;
+        format!(
+            "{}  {} ({}) — {} {}",
+            h.id, self.reference, h.kind, h.source, h.version
+        )
+    }
 }
 
 fn run(args: &ArgMatches) -> Result<String> {
@@ -112,10 +132,14 @@ fn run(args: &ArgMatches) -> Result<String> {
                 .unwrap_or_default()
                 .into_iter()
                 .take(limit.into())
-                .map(|m| m.hit)
+                .map(|m| Symbol::new(m.hit))
                 .collect();
             output(json, &hits, || {
-                rows(&hits, "No matching symbols. Check quickref-cli list.", hit)
+                rows(
+                    &hits,
+                    "No matching symbols. Check quickref-cli list.",
+                    Symbol::row,
+                )
             })
         }
         "show" => show(&root, arg("id").unwrap(), json),
@@ -148,19 +172,48 @@ fn run(args: &ArgMatches) -> Result<String> {
 #[derive(Serialize)]
 struct Page {
     #[serde(flatten)]
-    symbol: Hit,
+    symbol: Symbol,
     path: String,
     fragment: Option<String>,
     attribution: String,
     text: String,
 }
 
-fn show(root: &Path, id: &str, json: bool) -> Result<String> {
+fn resolve(db: &Library, target: &str) -> Result<String> {
+    let Some((scope, name)) = target.split_once(':') else {
+        return Ok(target.to_owned()); // document validates legacy installed-N IDs.
+    };
+    let (source, version) = scope
+        .split_once('@')
+        .map_or((scope, None), |(s, v)| (s, Some(v)));
+    if source.is_empty() || version == Some("") || name.trim().is_empty() {
+        return Err("Invalid reference. Expected SOURCE[@VERSION]:SYMBOL.".into());
+    }
+    let matches: Vec<_> = db
+        .exact_symbols(source, version, name)?
+        .into_iter()
+        .map(Symbol::new)
+        .collect();
+    match matches.as_slice() {
+        [] => {
+            Err(format!("Installed symbol not found: {target}. Check quickref-cli search.").into())
+        }
+        [only] => Ok(only.hit.id.clone()),
+        _ => {
+            let candidates = rows(&matches, "", Symbol::row);
+            Err(format!(
+                "Ambiguous reference {target}. Retry show with a specific version or installed ID:\n{candidates}"
+            ).into())
+        }
+    }
+}
+
+fn show(root: &Path, target: &str, json: bool) -> Result<String> {
     let db =
         Library::open_read_only(root)?.ok_or("No installed docsets. Try quickref-cli discover.")?;
-    let doc = db.document(id, None)?;
+    let doc = db.document(&resolve(&db, target)?, None)?;
     let page = Page {
-        symbol: doc.linked_symbol.ok_or("Installed symbol not found")?,
+        symbol: Symbol::new(doc.linked_symbol.ok_or("Installed symbol not found")?),
         path: doc.path,
         fragment: doc.fragment,
         attribution: doc.attribution,
@@ -174,7 +227,7 @@ fn show(root: &Path, id: &str, json: bool) -> Result<String> {
             .unwrap_or_default();
         format!(
             "{}\n{}{}\n\n{}\n\n{}",
-            hit(&page.symbol),
+            page.symbol.row(),
             page.path,
             fragment,
             page.text,
