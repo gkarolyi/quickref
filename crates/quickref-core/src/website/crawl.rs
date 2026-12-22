@@ -157,11 +157,16 @@ struct Snapshot {
     warnings: Warnings,
 }
 
+enum Missing {
+    Fragment,
+    Target,
+}
+
 impl Snapshot {
-    fn resolve(&self, url: &Url, plan: &Plan, root: &Url) -> Option<String> {
+    fn resolve(&self, url: &Url, plan: &Plan, root: &Url) -> std::result::Result<String, Missing> {
         let raw = bare(url);
         if let Some(asset) = self.assets.get(&raw) {
-            return Some(asset.clone());
+            return Ok(asset.clone());
         }
         let normalized = if is_go(root) {
             go::canonical(&raw, plan)
@@ -175,21 +180,21 @@ impl Snapshot {
         {
             let page = &self.pages[*index];
             let Some(fragment) = url.fragment().filter(|s| !s.is_empty()) else {
-                return Some(page.path.clone());
+                return Ok(page.path.clone());
             };
-            let id = format::decode(fragment)?;
+            let id = format::decode(fragment).ok_or(Missing::Fragment)?;
             if !page.anchors.contains(&id) {
-                return None;
+                return Err(Missing::Fragment);
             }
-            return Some(target(&page.path, &id));
+            return Ok(target(&page.path, &id));
         }
         // Unfetched internal pages are not silently turned into online links.
         if (!is_go(root) && within(root, url)) || (plan.mode != "package" && normalized.is_some()) {
-            return None;
+            return Err(Missing::Target);
         }
-        match crate::DocumentLink::parse("index.html", url.as_str())? {
-            crate::DocumentLink::External(u) => Some(u.into()),
-            _ => None,
+        match crate::DocumentLink::parse("index.html", url.as_str()) {
+            Some(crate::DocumentLink::External(u)) => Ok(u.into()),
+            _ => Err(Missing::Target),
         }
     }
 }
@@ -511,12 +516,21 @@ fn link(
         let raw = stage.join(&saved.path);
         let page = extract::extract(&saved.url, &at(&raw, fs::read_to_string(&raw))?)?;
         let resolve = |u: &Url| snapshot.resolve(u, plan, root);
-        let output = page.rewrite(&resolve);
-        let missing = page.hrefs().filter(|u| resolve(u).is_none()).count();
+        let output = page.rewrite(&|url| resolve(url).ok());
+        let mut targets = 0;
+        let mut fragments = 0;
+        for error in page.hrefs().filter_map(|url| resolve(url).err()) {
+            match error {
+                Missing::Fragment => fragments += 1,
+                Missing::Target => targets += 1,
+            }
+        }
+        let missing = fragments + targets;
         if missing > 0 {
-            snapshot
-                .warnings
-                .add(format!("{}: {missing} unresolved links", saved.url));
+            snapshot.warnings.add(format!(
+                "{}: {missing} unresolved links (missing fragments: {fragments}, unavailable targets: {targets})",
+                saved.url
+            ));
         }
         if output.len() > format::MAX_HTML as usize {
             return Err(invalid("Rewritten page exceeds the reader limit"));

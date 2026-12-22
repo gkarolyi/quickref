@@ -52,6 +52,50 @@ fn footnotes_land_individually_but_inline_table_backlinks_stay_unavailable() -> 
     Ok(())
 }
 
+#[test]
+fn unsupported_images_and_script_shells_remain_reported_and_inert() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = Library::open(dir.path())?;
+    let body = r##"<main><h1>Overview</h1><a href="shell#section">Shell</a>
+        <a href="#missing">Absent</a><img src="/badge.svg" alt="Badge">
+        <img src="https://cdn.example.org/a.gif" alt="Diagram"></main>"##;
+    let plan = inspect(&response("docs/", body))?;
+    let report = crawl::compile(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |url, _, allowed| {
+            assert!(allowed(url));
+            Ok(match url.path() {
+                "/docs/" => response("docs/", body),
+                "/docs/shell" => response("docs/shell", "<main><script>load()</script></main>"),
+                "/badge.svg" => response("badge.svg", "<svg><script>load()</script></svg>"),
+                _ => panic!("unexpected fetch: {url}"),
+            })
+        },
+    )?;
+    assert_eq!((report.pages, report.assets), (1, 0));
+    assert_eq!(report.warnings.len(), 4);
+    for reason in [
+        "No readable static documentation",
+        "Unsupported image format",
+        "Skipped external or unsupported image",
+        "2 unresolved links (missing fragments: 1, unavailable targets: 1)",
+    ] {
+        assert!(
+            report.warnings.iter().any(|w| w.contains(reason)),
+            "{:?}",
+            report.warnings
+        );
+    }
+    let hit = library.search("Overview", Some(&plan.id))?.remove(0);
+    let html = library.document(&hit.id, None)?.html;
+    assert!(html.contains("Badge") && html.contains("Diagram"));
+    assert!(!html.contains("src=") && !html.contains("href=") && !html.contains("load()"));
+    Ok(())
+}
+
 fn install_page(dir: &std::path::Path, url: &str, html: &str) -> Result<(Library, Report)> {
     let mut library = Library::open(dir)?;
     let plan = inspect(&response(url, html))?;
