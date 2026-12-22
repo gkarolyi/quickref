@@ -115,6 +115,10 @@ fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<P
 }
 
 pub struct Picker {
+    /// Dropping the picker cancels delivery of stale search results.
+    #[cfg(feature = "desktop")]
+    pub lookup: Option<gpui::Task<()>>,
+    pub commit_pending: bool,
     pub choices: Option<Vec<Source>>,
     pub scoped: bool,
     pub source: Option<Source>,
@@ -128,6 +132,11 @@ pub struct Picker {
 
 impl Picker {
     pub fn move_down(&mut self) {
+        #[cfg(feature = "desktop")]
+        if self.lookup.is_some() {
+            self.selected = self.selected.saturating_add(1);
+            return;
+        }
         let len = self.choices.as_ref().map_or(self.results.len(), Vec::len);
         self.selected = (self.selected + 1).min(len.saturating_sub(1));
     }
@@ -305,6 +314,9 @@ impl Session {
             self.preferred_scope = Some(source.clone());
         }
         self.picker = Some(Picker {
+            #[cfg(feature = "desktop")]
+            lookup: None,
+            commit_pending: false,
             choices: None,
             scoped: source.is_some(),
             source,
@@ -321,6 +333,9 @@ impl Session {
     pub fn choose_scope(&mut self, query: String) {
         let choices = self.matching_sources(&query).into_iter().cloned().collect();
         self.picker = Some(Picker {
+            #[cfg(feature = "desktop")]
+            lookup: None,
+            commit_pending: false,
             choices: Some(choices),
             scoped: false,
             source: None,

@@ -48,7 +48,7 @@ impl Reader {
         }
     }
 
-    fn key(&mut self, event: &KeyDownEvent) -> Result<()> {
+    fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> Result<()> {
         let key = &event.keystroke;
         if key.key == "f1" {
             self.switch(Screen::Help);
@@ -68,14 +68,8 @@ impl Reader {
                     if key.key == "k" && self.session.picker.as_ref().is_some_and(|p| p.scoped) {
                         return Ok(());
                     }
-                    return self.session.search(
-                        key.key == "k" && self.library.screen == Screen::Reader,
-                        self.session
-                            .picker
-                            .as_ref()
-                            .map(|p| p.query.clone())
-                            .unwrap_or_default(),
-                    );
+                    return self
+                        .change_scope(key.key == "k" && self.library.screen == Screen::Reader, cx);
                 }
                 "[" => self.history(false),
                 "]" => self.history(true),
@@ -102,7 +96,73 @@ impl Reader {
         Ok(())
     }
 
+    fn change_scope(&mut self, scoped: bool, cx: &mut Context<Self>) -> Result<()> {
+        let query = self
+            .session
+            .picker
+            .as_ref()
+            .map(|p| p.query.clone())
+            .unwrap_or_default();
+        self.session.search(scoped, String::new())?;
+        self.type_query(query, cx)
+    }
+
+    fn type_query(&mut self, query: String, cx: &mut Context<Self>) -> Result<()> {
+        let Some(p) = &mut self.session.picker else {
+            return Ok(());
+        };
+        if p.query == query {
+            return Ok(());
+        }
+        let source = p.source.clone();
+        if query.trim().is_empty() {
+            return self.session.search_in(source, query);
+        }
+        p.results.clear();
+        p.recent_count = 0;
+        p.selected = 0;
+        p.scroll = gpui::ScrollHandle::new();
+        p.commit_pending = false;
+        p.query = query.clone();
+        let root = self.session.root.clone();
+        let work = cx.background_spawn(async move {
+            let db = quickref_core::Library::open_read_only(&root)
+                .map_err(|e| e.to_string())?
+                .ok_or("Missing library")?;
+            db.search_picker(&query, source.as_ref())
+                .map_err(|e| e.to_string())
+        });
+        p.lookup = Some(cx.spawn(async move |reader, cx| {
+            let result = work.await;
+            let _ = reader.update(cx, |this, cx| {
+                let Some(p) = &mut this.session.picker else {
+                    return;
+                };
+                p.lookup = None;
+                match result {
+                    Ok(results) => {
+                        p.results = results;
+                        p.selected = p.selected.min(p.results.len().saturating_sub(1));
+                        p.scroll.scroll_to_item(p.selected);
+                        if p.commit_pending {
+                            this.error = this.commit_search().err().map(|e| e.to_string());
+                        }
+                    }
+                    Err(error) => this.error = Some(error),
+                }
+                cx.notify();
+            });
+        }));
+        Ok(())
+    }
+
     fn commit_search(&mut self) -> Result<()> {
+        if let Some(p) = &mut self.session.picker
+            && p.lookup.is_some()
+        {
+            p.commit_pending = true;
+            return Ok(());
+        }
         if self
             .session
             .picker
@@ -252,7 +312,7 @@ impl Render for Reader {
                 if this.find.is_some() && k.key == "escape" {
                     this.stop_find();
                 } else {
-                    this.error = this.key(event).err().map(|e| e.to_string());
+                    this.error = this.key(event, cx).err().map(|e| e.to_string());
                 }
                 cx.notify();
             }))
@@ -307,9 +367,7 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
                             .choose_scope(input.read(cx).value().to_string());
                         Ok(())
                     }
-                    InputEvent::Change => this
-                        .session
-                        .search_in(p.source.clone(), input.read(cx).value().to_string()),
+                    InputEvent::Change => this.type_query(input.read(cx).value().to_string(), cx),
                     InputEvent::PressEnter { .. } => this.commit_search(),
                     _ => return,
                 };
@@ -377,6 +435,78 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
+
+    #[test]
+    #[ignore = "informational headless keystroke-to-paint benchmark"]
+    fn picker_paint_latency() {
+        use std::{fs, time::Instant};
+        let mut session = Session::empty_fixture().unwrap();
+        let pack = session.root.join("bench.quickref");
+        fs::create_dir_all(pack.join("pages")).unwrap();
+        fs::write(pack.join("pages/index.html"), "<p>API</p>").unwrap();
+        let symbols = (0..25000)
+            .map(|i| {
+                format!(
+                    r#"{{"name":"module{i}::HashMap::get","kind":"Method","target":"index.html"}}"#
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        fs::write(pack.join("symbols.json"), format!("[{symbols}]")).unwrap();
+        let mut db = quickref_core::Library::open(&session.root).unwrap();
+        for (id, version) in [("api", 1), ("api", 2), ("lib", 1), ("lib", 2)] {
+            fs::write(pack.join("manifest.json"), format!(r#"{{"format_version":1,"id":"{id}","name":"{id}","version":"{version}","attribution":"Benchmark"}}"#)).unwrap();
+            db.import(&pack).unwrap();
+        }
+        session.refresh().unwrap();
+        session.search(false, String::new()).unwrap();
+        let mut cx = gpui::HeadlessAppContext::with_platform(
+            gpui_platform::current_platform(true).text_system(),
+            std::sync::Arc::new(()),
+            gpui_platform::current_headless_renderer,
+        );
+        let window = cx
+            .open_window(size(px(1140.), px(724.)), move |w, cx| {
+                open_reader(session, w, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let mut first = vec![];
+        let mut settled = vec![];
+        for key in ["g", "e", "t", "backspace", "backspace", "backspace"]
+            .into_iter()
+            .cycle()
+            .take(30)
+        {
+            let start = Instant::now();
+            cx.update_window(window.into(), |_, w, cx| {
+                w.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+            })
+            .unwrap();
+            cx.update_window(window.into(), |_, w, cx| {
+                w.draw(cx).clear(cx);
+            })
+            .unwrap();
+            first.push(start.elapsed());
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, w, cx| w.draw(cx).clear(cx))
+                .unwrap();
+            settled.push(start.elapsed());
+            window
+                .update(&mut cx, |r, _, _| {
+                    let p = r.session.picker.as_ref().unwrap();
+                    assert!(!p.results.is_empty());
+                    if key == "t" {
+                        assert_eq!(p.query, "get");
+                    }
+                })
+                .unwrap();
+        }
+        for (label, mut times) in [("first paint", first), ("settled paint", settled)] {
+            times.sort();
+            println!("{label} p50 {:?}, p95 {:?}", times[14], times[28]);
+        }
+    }
 
     #[test]
     #[ignore = "requires a headless graphics adapter and system fonts"]
@@ -687,6 +817,47 @@ mod tests {
         click(&mut cx, "continue-reader");
         view.read_with(&cx, |r, _| {
             assert!(r.session.root.join("onboarded").is_file())
+        });
+    }
+
+    #[gpui::test]
+    async fn startup_versions_and_pending_commit(cx: &mut TestAppContext) {
+        let mut session = Session::fixtures().unwrap();
+        let mut other = session.current.as_ref().unwrap().source.clone();
+        other.version = "older".into();
+        session.sources.push(other);
+        session.search(false, String::new()).unwrap();
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), move |w, cx| open_reader(session, w, cx))
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let reader = window.root(&mut cx).unwrap();
+        cx.simulate_keystrokes("o r b i t tab down enter");
+        reader.read_with(&cx, |r, _| {
+            assert_eq!(
+                r.session
+                    .picker
+                    .as_ref()
+                    .unwrap()
+                    .source
+                    .as_ref()
+                    .unwrap()
+                    .version,
+                "older"
+            )
+        });
+        cx.simulate_keystrokes("ctrl-l");
+        reader.update(&mut cx, |r, cx| {
+            r.type_query("rotate".into(), cx).unwrap();
+            r.type_query("bearing".into(), cx).unwrap();
+            r.commit_search().unwrap();
+        });
+        cx.run_until_parked();
+        reader.read_with(&cx, |r, _| {
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "bearing")
         });
     }
 

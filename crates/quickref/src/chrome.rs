@@ -140,17 +140,7 @@ impl Reader {
     }
 
     fn scope(&mut self, scoped: bool, cx: &mut Context<Self>) {
-        let query = self
-            .session
-            .picker
-            .as_ref()
-            .map(|p| p.query.clone())
-            .unwrap_or_default();
-        self.error = self
-            .session
-            .search(scoped, query)
-            .err()
-            .map(|e| e.to_string());
+        self.error = self.change_scope(scoped, cx).err().map(|e| e.to_string());
         cx.notify();
     }
 
@@ -569,16 +559,13 @@ impl Reader {
                         )
                     })
                     .when(p.choices.is_none() && p.results.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .p_3()
-                                .text_sm()
-                                .child(if self.session.sources.is_empty() {
-                                    "No documentation installed"
-                                } else {
-                                    "No matching symbols"
-                                }),
-                        )
+                        d.child(div().p_3().text_sm().child(if p.lookup.is_some() {
+                            "Searching…"
+                        } else if self.session.sources.is_empty() {
+                            "No documentation installed"
+                        } else {
+                            "No matching symbols"
+                        }))
                     })
                     .when(p.choices.is_none(), |d| {
                         d.child(
