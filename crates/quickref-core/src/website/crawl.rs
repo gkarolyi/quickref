@@ -226,12 +226,24 @@ fn save_asset(bytes: &[u8], dir: &Path) -> Result<String> {
     Ok(name)
 }
 
+#[cfg(test)]
 pub(super) fn compile(
     library: &mut Library,
     plan: &Plan,
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
     fetch: &mut Fetch<'_>,
+) -> Result<Report> {
+    compile_with_diagnostics(library, plan, progress, cancelled, fetch, None)
+}
+
+pub(super) fn compile_with_diagnostics(
+    library: &mut Library,
+    plan: &Plan,
+    progress: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+    fetch: &mut Fetch<'_>,
+    diagnostic: Option<&mut dyn FnMut(&str)>,
 ) -> Result<Report> {
     let (seed, root, manifest) = plan.validate()?;
     if library
@@ -271,7 +283,7 @@ pub(super) fn compile(
         cancelled,
         fetch,
     )?;
-    let symbols = link(&mut snapshot, stage, &root, plan, cancelled)?;
+    let symbols = link(&mut snapshot, stage, &root, plan, cancelled, diagnostic)?;
     for (file, bytes) in [
         ("manifest.json", serde_json::to_vec(&manifest)),
         ("symbols.json", serde_json::to_vec(&symbols)),
@@ -507,10 +519,12 @@ fn link(
     root: &Url,
     plan: &Plan,
     cancelled: &dyn Fn() -> bool,
+    mut diagnostic: Option<&mut dyn FnMut(&str)>,
 ) -> Result<Vec<Symbol>> {
     let pages = stage.join("pages");
     let mut symbols = vec![];
     let mut symbol_bytes = 0;
+    let mut remaining = 512;
     for saved in &snapshot.pages {
         check(cancelled)?;
         let raw = stage.join(&saved.path);
@@ -519,7 +533,23 @@ fn link(
         let output = page.rewrite(&|url| resolve(url).ok());
         let mut targets = 0;
         let mut fragments = 0;
-        for error in page.hrefs().filter_map(|url| resolve(url).err()) {
+        let mut sampled = HashSet::new();
+        for url in page.hrefs() {
+            let Err(error) = resolve(url) else { continue };
+            if remaining > 0
+                && sampled.len() < 16
+                && let Some(emit) = &mut diagnostic
+                && sampled.insert(url)
+            {
+                let reason = match error {
+                    Missing::Fragment => "missing fragment",
+                    Missing::Target => "unavailable target",
+                };
+                let mut dest = url.clone();
+                dest.set_query(None);
+                emit(&format!("{reason}: {} -> {dest}", saved.url));
+                remaining -= 1;
+            }
             match error {
                 Missing::Fragment => fragments += 1,
                 Missing::Target => targets += 1,

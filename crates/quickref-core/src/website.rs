@@ -209,14 +209,26 @@ pub fn install(
     progress: &mut dyn FnMut(Progress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Report> {
+    install_with_diagnostics(library, plan, progress, cancelled, None)
+}
+
+/// Optionally emit a bounded sample of unresolved destinations, without query values.
+pub fn install_with_diagnostics(
+    library: &mut Library,
+    plan: &Plan,
+    progress: &mut dyn FnMut(Progress),
+    cancelled: &dyn Fn() -> bool,
+    diagnostic: Option<&mut dyn FnMut(&str)>,
+) -> Result<Report> {
     check(cancelled)?;
     plan.validate()?;
     let mut network = Network::new()?;
-    crawl::compile(
+    crawl::compile_with_diagnostics(
         library,
         plan,
         progress,
         cancelled,
         &mut |url, limit, allowed| network.get(url, limit, allowed, cancelled),
+        diagnostic,
     )
 }

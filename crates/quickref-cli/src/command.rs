@@ -96,6 +96,8 @@ fn website() -> Command {
         .subcommand(Command::new("install")
             .about("Fetch a fresh plan, apply overrides and install in the shared library")
             .arg(url)
+            .arg(Arg::new("diagnose-links").long("diagnose-links").action(clap::ArgAction::SetTrue)
+                .help("Sample unresolved URLs on stderr (16 per page, 512 total; omits queries)"))
             .arg(value("scope").long("scope").value_name("URL")
                 .help("Full same-origin URL containing the start page (not for Go)"))
             .arg(value("name").long("name").value_name("NAME").help("Display name in the library"))

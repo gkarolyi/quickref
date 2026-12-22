@@ -2,7 +2,7 @@ use crate::{Result, output, source, text};
 use clap::ArgMatches;
 use quickref_core::{
     Library, profile_dir,
-    website::{Plan, Progress, Report, install, preview},
+    website::{Plan, Progress, Report, install_with_diagnostics, preview},
 };
 
 pub fn run(args: &ArgMatches, json: bool) -> Result<String> {
@@ -19,7 +19,12 @@ pub fn run(args: &ArgMatches, json: bool) -> Result<String> {
 
     apply_overrides(&mut plan, args)?;
     let mut library = Library::open(&profile_dir()?)?;
-    let report = install(&mut library, &plan, &mut progress, &|| false)?;
+    let mut emit = |message: &str| eprintln!("{}", text::terminal(message.to_owned()));
+    let diagnostic = args
+        .get_flag("diagnose-links")
+        .then_some(&mut emit as &mut dyn FnMut(&str));
+    let report =
+        install_with_diagnostics(&mut library, &plan, &mut progress, &|| false, diagnostic)?;
     report_output(&report, json)
 }
 

@@ -2,6 +2,36 @@ use super::*;
 use crate::DocumentLink;
 use std::cell::Cell;
 
+#[test]
+fn diagnostics_sample_distinct_destinations_without_changing_counts() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = Library::open(dir.path())?;
+    let mut body = String::from("<main><h1>Manual</h1><a href='?secret=value'>Query</a>");
+    for i in 0..20 {
+        body.push_str(&format!(
+            "<a href='#lost{i}'>One</a><a href='#lost{i}'>Two</a>"
+        ));
+    }
+    let plan = inspect(&response("docs/", &body))?;
+    let mut sample = vec![];
+    let report = crawl::compile_with_diagnostics(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |url, _, _| {
+            assert_eq!(url.as_str(), plan.url);
+            Ok(response("docs/", &body))
+        },
+        Some(&mut |line| sample.push(line.to_owned())),
+    )?;
+    assert_eq!(sample.len(), 16);
+    assert!(sample[0].starts_with("unavailable target:") && !sample[0].contains("secret"));
+    assert!(sample[15].ends_with("/docs/#lost14"));
+    assert!(report.warnings[0].contains("41 unresolved links"));
+    Ok(())
+}
+
 const HOME: &str = r#"<meta name="version" content="1.2"><title>Example</title>
 <nav><a href="/docs/alias">Navigation only</a></nav>
 <main><h1>Example library</h1><p><a href="/docs/alias#caf%C3%A9">Lookup</a>
