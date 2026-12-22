@@ -512,6 +512,17 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             },
         )
         .detach();
+        cx.observe_window_activation(window, |this: &mut Reader, window, cx| {
+            if window.is_window_active() {
+                match this.session.refresh_installs() {
+                    Ok(false) => return,
+                    Ok(true) => this.docset_menu = None,
+                    Err(error) => this.error = Some(error.to_string()),
+                }
+                cx.notify();
+            }
+        })
+        .detach();
         cx.on_release(|this: &mut Reader, _| this.session.save_offset())
             .detach();
         Reader {

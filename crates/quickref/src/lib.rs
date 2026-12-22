@@ -350,8 +350,13 @@ impl Session {
     }
 
     pub fn desktop() -> Result<Self> {
-        let mut session = Self::load(quickref_core::profile_dir()?)?;
-        session.welcome = !session.root.join("onboarded").is_file();
+        Self::desktop_at(quickref_core::profile_dir()?)
+    }
+
+    fn desktop_at(root: PathBuf) -> Result<Self> {
+        let mut session = Self::load(root)?;
+        // A CLI install may precede the first launch of the desktop app.
+        session.welcome = session.sources.is_empty() && !session.root.join("onboarded").is_file();
         if !session.welcome {
             session.resume()?;
         }
@@ -427,6 +432,21 @@ impl Session {
             preferred_scope,
             back: vec![],
         })
+    }
+
+    /// Pick up CLI installs on activation without resetting an unchanged picker.
+    pub fn refresh_installs(&mut self) -> Result<bool> {
+        let sources = self.db.sources()?;
+        if sources.len() == self.sources.len()
+            && sources
+                .iter()
+                .zip(&self.sources)
+                .all(|(a, b)| a.id == b.id && a.version == b.version)
+        {
+            return Ok(false);
+        }
+        self.refresh()?;
+        Ok(true)
     }
 
     pub fn refresh(&mut self) -> Result<()> {
@@ -737,6 +757,23 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn externally_installed_docs_are_available_on_first_launch() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let mut session = Session::desktop_at(root.into())?;
+        assert!(session.welcome);
+        Library::open(root)?
+            .import(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/orbit.quickref"))?;
+        assert!(session.refresh_installs()?);
+        assert_eq!(session.sources.len(), 1);
+        assert!(!session.refresh_installs()?);
+        let reopened = Session::desktop_at(root.into())?;
+        assert!(!reopened.welcome);
+        assert!(reopened.picker.is_some());
+        Ok(())
+    }
+
     #[test]
     fn empty_and_legacy_samples_stay_removed_on_reopen() -> Result<()> {
         let temp = tempfile::tempdir()?;
