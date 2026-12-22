@@ -3,6 +3,62 @@ use crate::DocumentLink;
 use std::cell::Cell;
 
 #[test]
+fn static_redirects_only_alias_independently_installed_pages() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = Library::open(dir.path())?;
+    let body = r#"<main><h1>Overview</h1><a href="old#setup">Old</a>
+        <a href="unseen">Unseen</a><a href="escape">Escape</a><a href="install/">New</a></main>"#;
+    let stub = r#"<head><meta http-equiv="refresh" content="0; url=/docs/install/">
+        <link rel="canonical" href="/docs/install/"></head><script>location.href='ignored'</script>"#;
+    let plan = inspect(&response("docs/", body))?;
+    let report = crawl::compile(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |url, _, _| {
+            Ok(match url.path() {
+                "/docs/" => response("docs/", body),
+                "/docs/old" => response("docs/old/", stub),
+                "/docs/escape" => response(
+                    "docs/escape",
+                    &stub.replace("/docs/install/", "https://outside.example/"),
+                ),
+                "/docs/unseen" => response("docs/unseen", &stub.replace("install/", "other/")),
+                "/docs/install/" => response("docs/install/", "<h1 id='setup'>Setup</h1>"),
+                _ => panic!("redirect expanded crawl: {url}"),
+            })
+        },
+    )?;
+    assert_eq!(report.pages, 2);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("Static redirect target not imported"))
+    );
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("2 unresolved links"))
+    );
+    let hit = library.search("Overview", Some(&plan.id))?.remove(0);
+    let html = library.document(&hit.id, None)?.html;
+    assert!(html.contains("href=\"p1.html#setup\""));
+    assert!(!html.contains("outside.example"));
+    let url = parse(&plan.url)?;
+    for invalid in [
+        stub.replace("0;", "5;"),
+        stub.replacen("install/", "other/", 1),
+        format!("{stub}<p>Content</p>"),
+    ] {
+        assert!(extract::static_redirect(&url, &invalid).is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn rails_layout_tables_preserve_headings_and_unique_attribute_targets() -> Result<()> {
     let url = parse("https://api.rubyonrails.org/classes/Pool.html")?;
     let page = extract::extract(

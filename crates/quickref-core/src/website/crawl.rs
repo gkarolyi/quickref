@@ -327,6 +327,7 @@ fn discover(
     let mut anchor_bytes = 0usize;
     let mut consecutive_errors = 0;
     let mut release = None;
+    let mut redirects = Vec::new();
     while let Some((url, depth)) = queue.pop_front() {
         check(cancelled)?;
         if snapshot.aliases.contains_key(&url) {
@@ -350,11 +351,21 @@ fn discover(
             if is_go(&root) && go::plan(&r.url, text)?.url != url.as_str() {
                 return Err(invalid("Unexpected Go package or release"));
             }
+            if !snapshot.pages.is_empty()
+                && !is_go(&root)
+                && let Some(dest) = extract::static_redirect(&r.url, text).filter(&allowed)
+            {
+                let mut aliases = r.aliases;
+                aliases.extend([url.clone(), r.url]);
+                redirects.push((aliases, dest));
+                return Ok(None);
+            }
             let page = extract::extract(&r.url, text)?;
-            Ok((r, page))
+            Ok(Some((r, page)))
         });
         let (response, page) = match result {
-            Ok(pair) => {
+            Ok(None) => continue,
+            Ok(Some(pair)) => {
                 consecutive_errors = 0;
                 pair
             }
@@ -472,6 +483,27 @@ fn discover(
             path,
             anchors: page.anchors,
         });
+    }
+    // Stubs never expand the crawl. Resolve only to independently captured
+    // pages, after HTTP aliases and release checks, independent of queue order.
+    let resolved: Vec<_> = redirects
+        .into_iter()
+        .map(|(aliases, dest)| {
+            let index = snapshot.aliases.get(&dest).copied();
+            (aliases, dest, index)
+        })
+        .collect();
+    for (aliases, dest, index) in resolved {
+        if let Some(index) = index {
+            for alias in aliases {
+                snapshot.aliases.entry(alias).or_insert(index);
+            }
+        } else {
+            snapshot.warnings.add(format!(
+                "{}: Static redirect target not imported: {dest}",
+                aliases[0]
+            ));
+        }
     }
     Ok(images)
 }

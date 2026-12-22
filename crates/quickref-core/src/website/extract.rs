@@ -180,6 +180,38 @@ impl Site {
     }
 }
 
+/// Recognize only empty static redirect stubs. A canonical alone is not
+/// evidence of equivalence, and scripts never participate in resolution.
+pub(super) fn static_redirect(url: &Url, html: &str) -> Option<Url> {
+    if html.len() > 8192 || !html.to_ascii_lowercase().contains("refresh") {
+        return None;
+    }
+    let dom = Html::parse_document(html);
+    let root = dom.root_element();
+    let body = first(root, "body")?;
+    if body.child_elements().next().is_some()
+        || body.text().any(|s| !s.trim().is_empty())
+        || first(root, "base, meta[name=version]").is_some()
+    {
+        return None;
+    }
+    let refresh = Selector::parse("head meta[http-equiv=refresh i]").unwrap();
+    let canonical = Selector::parse("head link[rel=canonical i]").unwrap();
+    let mut redirects = root.select(&refresh);
+    let mut canonicals = root.select(&canonical);
+    let (delay, value) = redirects.next()?.attr("content")?.split_once(';')?;
+    let (key, path) = value.trim().split_once('=')?;
+    let dest = join(url, path)?;
+    (delay.trim() == "0"
+        && key.trim().eq_ignore_ascii_case("url")
+        && dest.fragment().is_none()
+        && dest != *url
+        && dest == join(url, canonicals.next()?.attr("href")?)?
+        && redirects.next().is_none()
+        && canonicals.next().is_none())
+    .then_some(dest)
+}
+
 pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
     if html.len() as u64 > format::MAX_HTML {
         return Err(invalid("Website page is too large"));
