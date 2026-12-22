@@ -445,6 +445,10 @@ impl Reader {
                             .map(|&i| {
                                 let h = &page.outline[i];
                                 let hit = h.clone();
+                                let section = page
+                                    .section_outline
+                                    .then(|| page.outline_blocks[i])
+                                    .flatten();
                                 let active = selected == Some(i);
                                 div()
                                     .id(("outline", i))
@@ -459,6 +463,9 @@ impl Reader {
                                         let symbol = quickref::Reference::Symbol(h.clone());
                                         let fallback = h.name.clone();
                                         move |window, cx| {
+                                            if section.is_some() {
+                                                return hint(fallback.clone())(window, cx);
+                                            }
                                             let text = view
                                                 .upgrade()
                                                 .and_then(|v| v.read(cx).session.preview(&symbol))
@@ -474,6 +481,16 @@ impl Reader {
                                     .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
                                     .child(symbol(h, &[]))
                                     .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(item_ix) = section
+                                            && let Some(page) = &this.session.current
+                                        {
+                                            page.scroll.scroll_to(ListOffset {
+                                                item_ix,
+                                                offset_in_item: px(0.),
+                                            });
+                                            cx.notify();
+                                            return;
+                                        }
                                         this.error = this
                                             .session
                                             .open(hit.clone())

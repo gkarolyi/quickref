@@ -326,6 +326,9 @@ fn render_block(
                             Reference::Symbol(hit) => {
                                 reader.session.open(hit.clone()).map(|_| None)
                             }
+                            Reference::Index(number) => {
+                                reader.session.turn_index(*number).map(|_| None)
+                            }
                             Reference::Url(url) => reader.session.follow_link(url),
                         };
                         match result {

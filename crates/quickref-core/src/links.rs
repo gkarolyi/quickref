@@ -7,6 +7,23 @@ pub struct LocalTarget {
     pub(crate) fragment: Option<String>,
 }
 
+impl LocalTarget {
+    /// Internal reading position, never parsed from a documentation link.
+    pub fn symbol_index(number: u32) -> Self {
+        Self {
+            path: String::new(),
+            fragment: Some(number.to_string()),
+        }
+    }
+
+    pub fn index_number(&self) -> Option<u32> {
+        if !self.path.is_empty() {
+            return None;
+        }
+        self.fragment.as_deref()?.parse().ok()
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum DocumentLink {
     Offline(LocalTarget),

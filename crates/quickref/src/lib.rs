@@ -9,6 +9,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub enum Reference {
     Symbol(Hit),
     Url(String),
+    Index(u32),
 }
 pub type References = std::collections::HashMap<usize, Vec<(std::ops::Range<usize>, Reference)>>;
 
@@ -109,6 +110,7 @@ pub struct Page {
     pub source: Source,
     pub outline: Vec<Hit>,
     pub outline_blocks: Vec<Option<usize>>,
+    pub section_outline: bool,
     pub blocks: std::rc::Rc<[Block]>,
     pub target: usize,
     #[cfg(feature = "desktop")]
@@ -117,6 +119,22 @@ pub struct Page {
 }
 
 impl Page {
+    fn use_sections(&mut self) {
+        self.section_outline = true;
+        self.outline.clear();
+        self.outline_blocks.clear();
+        for (i, block) in self.blocks.iter().enumerate() {
+            if matches!(block.tag.as_str(), "h1" | "h2" | "h3") {
+                self.outline.push(Hit {
+                    name: block.text.clone(),
+                    kind: "Section".into(),
+                    ..self.hit.clone()
+                });
+                self.outline_blocks.push(Some(i));
+            }
+        }
+    }
+
     pub fn active_row(&self, top: usize) -> Option<usize> {
         self.outline_blocks
             .iter()
@@ -130,7 +148,82 @@ impl Page {
     }
 }
 
+fn index_page(db: &Library, source: &Source, number: u32) -> Result<Page> {
+    let entries = db.browse(&source.id, &source.version, number)?;
+    let mut hit = entries.entries.first().ok_or("Empty docset index")?.clone();
+    hit.name = source.name.clone();
+    hit.kind = "Index".into();
+    let mut blocks = Vec::new();
+    let mut references = References::new();
+    // Keep imported names as plain text, never generated HTML or URLs.
+    let mut append = |tag: &str, text: String, link: Option<Reference>| {
+        if let Some(link) = link {
+            references.insert(blocks.len(), vec![(0..text.len(), link)]);
+        }
+        blocks.push(Block {
+            tag: tag.into(),
+            text,
+            html: String::new(),
+            has_links: false,
+            links: vec![],
+            inline_code: vec![],
+            language: None,
+        });
+    };
+    append("h1", "Symbol index".into(), None);
+    if number > 0 {
+        append(
+            "text",
+            "← Previous page".into(),
+            Some(Reference::Index(number - 1)),
+        );
+    }
+    let mut initial = String::new();
+    for item in entries.entries {
+        let letter = item
+            .name
+            .chars()
+            .next()
+            .unwrap_or('#')
+            .to_uppercase()
+            .to_string();
+        if initial != letter {
+            initial = letter;
+            append("h2", initial.clone(), None);
+        }
+        append("text", item.name.clone(), Some(Reference::Symbol(item)));
+    }
+    if entries.has_more {
+        append(
+            "text",
+            "Next page →".into(),
+            Some(Reference::Index(number + 1)),
+        );
+    }
+    let mut page = Page {
+        hit,
+        indexed: false,
+        path: String::new(),
+        destination: Some(LocalTarget::symbol_index(number)),
+        source: source.clone(),
+        attribution: source.attribution.clone(),
+        references: references.into(),
+        outline: vec![],
+        outline_blocks: vec![],
+        section_outline: true,
+        target: 0,
+        #[cfg(feature = "desktop")]
+        scroll: gpui::ListState::new(blocks.len() + 1, gpui::ListAlignment::Top, gpui::px(260.)),
+        blocks: blocks.into(),
+    };
+    page.use_sections();
+    Ok(page)
+}
+
 fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<Page> {
+    if let Some(number) = destination.as_ref().and_then(LocalTarget::index_number) {
+        return index_page(db, &db.symbol_source(&origin.id)?, number);
+    }
     let doc = db.document(&origin.id, destination.clone())?;
     let indexed = doc.linked_symbol.is_some();
     let hit = doc.linked_symbol.unwrap_or(origin);
@@ -155,7 +248,7 @@ fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<P
         });
         handle
     };
-    Ok(Page {
+    let mut page = Page {
         references: references(db, &hit.id, &blocks)?.into(),
         source: db.symbol_source(&hit.id)?,
         hit,
@@ -164,12 +257,20 @@ fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<P
         destination,
         outline: doc.outline,
         outline_blocks,
+        section_outline: false,
         blocks: blocks.into(),
         target,
         #[cfg(feature = "desktop")]
         scroll,
         attribution: doc.attribution,
-    })
+    };
+    if matches!(page.path.as_str(), "index.html" | "index.htm")
+        && page.outline.len() <= 1
+        && page.blocks.iter().any(|b| b.tag == "h2")
+    {
+        page.use_sections();
+    }
+    Ok(page)
 }
 
 pub struct Picker {
@@ -523,12 +624,48 @@ impl Session {
         Ok(())
     }
 
+    pub fn open_home(&mut self, source: &Source) -> Result<()> {
+        let first = self
+            .db
+            .browse(&source.id, &source.version, 0)?
+            .entries
+            .into_iter()
+            .next()
+            .ok_or("Empty docset")?;
+        for path in ["index.html", "index.htm"] {
+            let Some(DocumentLink::Offline(target)) = DocumentLink::parse("index.html", path)
+            else {
+                continue;
+            };
+            if let Ok(home) = page(&self.db, first.clone(), Some(target)) {
+                self.set_page(home);
+                self.cancel();
+                return Ok(());
+            }
+        }
+        self.show_index(source, 0)
+    }
+
+    fn show_index(&mut self, source: &Source, number: u32) -> Result<()> {
+        let home = index_page(&self.db, source, number)?;
+        self.set_page(home);
+        self.cancel();
+        Ok(())
+    }
+
+    pub fn turn_index(&mut self, number: u32) -> Result<()> {
+        let source = self.current.as_ref().ok_or("No document")?.source.clone();
+        self.show_index(&source, number)
+    }
+
     /// Resolve only on hover. Never visit external URLs or update recents/history.
     pub fn preview(&self, reference: &Reference) -> Option<String> {
         let current = self.current.as_ref()?;
         let (id, target) = match reference {
+            Reference::Index(_) => return None,
             Reference::Symbol(hit) => {
-                if let Some(index) = current.outline.iter().position(|h| h.id == hit.id)
+                if !current.section_outline
+                    && let Some(index) = current.outline.iter().position(|h| h.id == hit.id)
                     && let Some(block) = current.outline_blocks.get(index).copied().flatten()
                 {
                     return Some(excerpt(hit, &current.blocks, block));
@@ -727,6 +864,38 @@ mod tests {
         let source = &s.current.unwrap().source;
         s.db.remove_version(&source.id, &source.version)?;
         assert!(s.db.last_page()?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn home_opens_real_index_or_browsable_fallback() -> Result<()> {
+        let mut s =
+            Session::fixture_library(&["fidelity.quickref", "rust.quickref"], "bytes.Clone")?;
+        let real = s.current.as_ref().unwrap().source.clone();
+        s.open_home(&real)?;
+        assert_eq!(s.current.as_ref().unwrap().path, "index.html");
+        s.follow_link("examples.html#map")?;
+        assert_eq!(s.current.as_ref().unwrap().hit.name, "Array.map");
+        let rust = s
+            .sources
+            .iter()
+            .find(|v| v.id == "rust-collections")
+            .unwrap()
+            .clone();
+        s.open_home(&rust)?;
+        let home = s.current.as_ref().unwrap();
+        assert!(home.section_outline && !home.indexed && s.picker.is_none());
+        let Reference::Symbol(first) = home.references[&2][0].1.clone() else {
+            panic!()
+        };
+        s.open(first.clone())?;
+        assert_eq!(s.current.as_ref().unwrap().hit.id, first.id);
+        s.back();
+        let mut reopened = Session::load(s.root.clone())?;
+        reopened.resume()?;
+        assert_eq!(reopened.current.unwrap().blocks[0].text, "Symbol index");
+        s.back();
+        assert_eq!(s.current.unwrap().hit.name, "Array.map");
         Ok(())
     }
 
