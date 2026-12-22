@@ -10,6 +10,8 @@ use collection::{Collection, Screen};
 mod chrome;
 mod commands;
 mod find;
+#[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod shortcut;
 mod syntax;
@@ -354,7 +356,7 @@ impl Render for Reader {
         } else {
             self.collection_content(cx)
         };
-        div()
+        let root = div()
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
                 if this.resizing && event.dragging() {
                     this.outline_width = (f32::from(event.position.x) as u32).clamp(160, 480);
@@ -512,17 +514,24 @@ impl Render for Reader {
             .when_some(self.docset_menu, |d, i| {
                 d.child(self.docsets(i, window, cx))
             })
-            .when_some(self.command, |d, i| d.child(self.palette(i, cx)))
+            .when_some(self.command, |d, i| d.child(self.palette(i, cx)));
+        #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+        let root = macos::window_actions(root, self, cx);
+        root
     }
 }
 
-fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Entity<Reader> {
+fn init_theme(cx: &mut App) {
     if !cx.has_global::<gpui_base::Theme>() {
         gpui_base::init(cx);
         let theme = gpui_base::Theme::global_mut(cx);
         theme.appearance = gpui_base::ThemeAppearance::Dark;
         theme.tokens.colors = gpui_base::ColorTokens::dark();
     }
+}
+
+fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Entity<Reader> {
+    init_theme(cx);
     let saved = std::fs::read_to_string(session.root.join("scheme")).unwrap_or_default();
     apply(
         SCHEMES.iter().position(|name| *name == saved).unwrap_or(0),
@@ -612,40 +621,50 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let session = Session::desktop()?;
-    gpui_platform::application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1140.), px(724.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                #[cfg(target_os = "linux")]
-                app_id: Some("quickref".into()),
-                titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("QuickRef".into()),
-                    appears_transparent: cfg!(target_os = "macos"),
-                    #[cfg(target_os = "macos")]
-                    traffic_light_position: Some(gpui::point(
-                        px(14.),
-                        px((chrome::BAR_HEIGHT - 14.) / 2.),
-                    )),
-                    ..Default::default()
-                }),
-                #[cfg(target_os = "macos")]
-                window_min_size: Some(size(px(680.), px(400.))),
-                app_owns_titlebar_drag: cfg!(target_os = "macos"),
-                ..Default::default()
-            },
-            move |window, cx| {
-                let reader = open_reader(session, window, cx);
-                #[cfg(any(target_os = "macos", target_os = "linux"))]
-                shortcut::install(&reader, window, cx);
-                reader
-            },
-        )
-        .detach_and_log_err(cx);
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
+    let app = gpui_platform::application();
+    #[cfg(target_os = "macos")]
+    app.on_reopen(macos::reopen);
+    app.run(move |cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        macos::install(cx, Session::desktop);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        shortcut::install(cx);
+        #[cfg(target_os = "macos")]
+        macos::open(cx, session);
+        #[cfg(not(target_os = "macos"))]
+        open_window(cx, session).detach_and_log_err(cx);
         cx.activate(true);
     });
     Ok(())
+}
+
+fn open_window(
+    cx: &mut App,
+    session: Session,
+) -> gpui::Task<gpui::Result<gpui::WindowHandle<Reader>>> {
+    let bounds = Bounds::centered(None, size(px(1140.), px(724.)), cx);
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            #[cfg(target_os = "linux")]
+            app_id: Some("quickref".into()),
+            titlebar: Some(gpui::TitlebarOptions {
+                title: Some("QuickRef".into()),
+                appears_transparent: cfg!(target_os = "macos"),
+                #[cfg(target_os = "macos")]
+                traffic_light_position: Some(gpui::point(
+                    px(14.),
+                    px((chrome::BAR_HEIGHT - 14.) / 2.),
+                )),
+                ..Default::default()
+            }),
+            #[cfg(target_os = "macos")]
+            window_min_size: Some(size(px(680.), px(400.))),
+            app_owns_titlebar_drag: cfg!(target_os = "macos"),
+            ..Default::default()
+        },
+        move |window, cx| open_reader(session, window, cx),
+    )
 }
 
 #[cfg(all(test, feature = "ui-tests"))]
