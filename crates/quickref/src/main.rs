@@ -540,6 +540,7 @@ mod tests {
             html: format!("<pre>{text}</pre>"),
             text,
             has_links: false,
+            links: vec![],
             language: Some("rust".into()),
         }]
         .into();

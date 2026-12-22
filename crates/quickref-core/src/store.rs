@@ -516,13 +516,11 @@ impl Library {
         Ok(self.db.query_row("SELECT s.slug,s.name,s.version,s.attribution FROM sources s JOIN symbols i ON i.source_key=s.key WHERE i.id=?1", [id], |r| Ok(Source { id:r.get(0)?,name:r.get(1)?,version:r.get(2)?,attribution:r.get(3)? }))?)
     }
 
-    /// Resolve a qualified reference only in the installation containing `from`.
+    /// Resolve a unique, case-sensitive symbol in the installation containing `from`.
     /// Some indexes record `io.Writer`, others `Writer` on the `io` page.
     pub fn reference(&self, from: &str, name: &str) -> Result<Option<Hit>> {
         let split = name.rsplit_once('.').or_else(|| name.rsplit_once("::"));
-        let Some((prefix, member)) = split else {
-            return Ok(None);
-        };
+        let (prefix, member) = split.unwrap_or(("", name));
         let mut stmt = self.db.prepare_cached(
             "SELECT i.id,s.name,s.version,i.name,i.kind,i.page FROM symbols origin
              JOIN symbols i ON i.source_key=origin.source_key JOIN sources s ON s.key=i.source_key

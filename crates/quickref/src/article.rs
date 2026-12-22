@@ -1,7 +1,8 @@
 use super::theme::*;
 use gpui::{prelude::*, *};
+use gpui_base::StyledExt;
 use gpui_base::text::{TextView, TextViewStyle};
-use quickref::{Block, Page};
+use quickref::{Block, Page, Reference, References};
 
 use super::syntax::{Spans, highlights, language};
 use super::theme::rgb;
@@ -16,14 +17,26 @@ fn with_matches(mut spans: Spans, matches: Spans) -> Spans {
     spans
 }
 
-// Inferred links and line-level Find use styled text instead of TextView.
+fn heading() -> StyleRefinement {
+    StyleRefinement::default()
+        .font_family(MONO)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(21.))
+        .line_height(px(30.))
+}
+
+fn code_style() -> StyleRefinement {
+    StyleRefinement::default()
+        .font_family(MONO)
+        .text_size(px(13.))
+        .line_height(px(21.))
+}
+
 // Reserve the same action gutter even when long signatures wrap.
 fn code_panel<T: Styled + ParentElement>(block: T, i: usize, source: String) -> T {
     block
         .relative()
-        .font_family(MONO)
-        .text_size(px(13.))
-        .line_height(px(21.))
+        .refine_style(&code_style())
         .bg(rgb(PANEL))
         .border_1()
         .border_color(rgb(RULE))
@@ -75,6 +88,9 @@ pub fn article(
     let scroll = page.scroll.clone();
     let style = TextViewStyle::default()
         .with_dark(true)
+        .with_heading(|_| heading())
+        .with_code_block(code_style())
+        .with_inline_code_style(code_style())
         .with_foreground(rgb(TEXT).into())
         .with_muted_foreground(rgb(MUTED).into())
         .with_link(rgb(BLUE).into())
@@ -87,6 +103,7 @@ pub fn article(
         });
     let context = BlockContext {
         style,
+        references,
         find,
         scroll: scroll.clone(),
         view,
@@ -128,63 +145,6 @@ pub fn article(
                         .into_any_element();
                 };
                 let lang = b.language.as_deref().map_or(default_language, language);
-                if let Some(links) = references.get(&i)
-                    && context.find.as_ref().is_none_or(|f| f.pattern.is_none())
-                {
-                    let view = context.view.clone();
-                    let (ranges, hits): (Vec<_>, Vec<_>) = links.iter().cloned().unzip();
-                    let mut spans = if b.tag == "pre" {
-                        highlights(lang, &b.text)
-                    } else {
-                        vec![]
-                    };
-                    spans.retain(|(r, _)| {
-                        let next = ranges.partition_point(|m| m.end <= r.start);
-                        ranges.get(next).is_none_or(|m| m.start >= r.end)
-                    });
-                    spans.extend(ranges.iter().cloned().map(|r| {
-                        (
-                            r,
-                            HighlightStyle {
-                                color: Some(rgb(BLUE).into()),
-                                underline: Some(UnderlineStyle {
-                                    thickness: px(1.),
-                                    ..Default::default()
-                                }),
-                                ..Default::default()
-                            },
-                        )
-                    }));
-                    spans.sort_by_key(|(r, _)| r.start);
-                    let text = StyledText::new(b.text.clone()).with_highlights(spans);
-                    let link = InteractiveText::new(("reference", i), text).on_click(
-                        ranges,
-                        move |ix, _, cx| {
-                            let _ = view.update(cx, |reader, cx| {
-                                reader.error = reader
-                                    .session
-                                    .open(hits[ix].clone())
-                                    .err()
-                                    .map(|e| e.to_string());
-                                cx.notify();
-                            });
-                        },
-                    );
-                    return div()
-                        .w_full()
-                        .pb_3()
-                        .child(
-                            div()
-                                .id(("linked", i))
-                                .debug_selector(|| format!("linked-{i}"))
-                                .when(i == target, |d| {
-                                    d.border_l_2().border_color(rgb(BLUE)).pl_3()
-                                })
-                                .when(b.tag == "pre", |d| code_panel(d, i, b.text.clone()))
-                                .child(link),
-                        )
-                        .into_any_element();
-                }
                 div()
                     .w_full()
                     .pb_3()
@@ -199,6 +159,7 @@ pub fn article(
 
 struct BlockContext {
     style: TextViewStyle,
+    references: std::rc::Rc<References>,
     find: Option<super::find::Find>,
     scroll: ListState,
     view: WeakEntity<super::Reader>,
@@ -213,6 +174,7 @@ fn render_block(
 ) -> Div {
     let BlockContext {
         style,
+        references,
         find,
         scroll,
         view,
@@ -225,23 +187,79 @@ fn render_block(
     let pattern = find.and_then(|f| f.pattern.clone());
     let block = div()
         .w_full()
+        .text_size(px(16.))
+        .line_height(px(25.))
+        .when(
+            matches!(b.tag.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6"),
+            |d| d.refine_style(&heading()),
+        )
+        .when(b.tag == "dt", |d| d.font_weight(FontWeight::SEMIBOLD))
+        .when(b.tag == "figcaption", |d| {
+            d.text_sm().text_color(rgb(MUTED))
+        })
         .when(active, |d| d.border_l_2().border_color(rgb(BLUE)).pl_3());
     // TextView has no HTML range reveal API. Measure the same styled text we
     // paint, including soft wraps, then adjust the list once after layout.
-    if marked && (b.text.lines().count() > 6 || b.text.len() > 400) && !b.html.contains("<img") {
-        let content = if b.tag == "pre" {
-            StyledText::new(b.text.clone())
-                .with_highlights(with_matches(highlights(lang, &b.text), marks.clone()))
+    let code = matches!(b.tag.as_str(), "pre" | "code");
+    let links = references.get(&i);
+    let reveal = marked && (b.text.lines().count() > 6 || b.text.len() > 400);
+    if (code || links.is_some() || reveal) && !b.html.contains("<img") {
+        let mut spans = if code {
+            highlights(lang, &b.text)
         } else {
-            text()
+            vec![]
         };
+        let (ranges, targets): (Vec<_>, Vec<_>) = links.into_iter().flatten().cloned().unzip();
+        let link_style = HighlightStyle {
+            color: Some(rgb(BLUE).into()),
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        spans = with_matches(
+            spans,
+            ranges.iter().cloned().map(|r| (r, link_style)).collect(),
+        );
+        let content =
+            StyledText::new(b.text.clone()).with_highlights(with_matches(spans, marks.clone()));
         let layout = content.layout().clone();
+        let block = block.when(code, |d| code_panel(d, i, b.text.clone()));
+        let content = if ranges.is_empty() {
+            content.into_any_element()
+        } else {
+            InteractiveText::new(("reference", i), content)
+                .on_click(ranges, move |ix, _, cx| {
+                    let _ = view.update(cx, |reader, cx| {
+                        let result = match &targets[ix] {
+                            Reference::Symbol(hit) => {
+                                reader.session.open(hit.clone()).map(|_| None)
+                            }
+                            Reference::Url(url) => reader.session.follow_link(url),
+                        };
+                        match result {
+                            Ok(Some(url)) => cx.open_url(&url),
+                            Ok(None) => {
+                                reader.stop_find();
+                                reader.library.reset_focus = true;
+                                reader.error = None;
+                            }
+                            Err(e) => reader.error = Some(e.to_string()),
+                        }
+                        cx.notify();
+                    });
+                })
+                .into_any_element()
+        };
+        let block = block.when(links.is_some(), |d| {
+            d.debug_selector(|| format!("linked-{i}"))
+        });
+        if !reveal {
+            return block.child(content);
+        }
         let pending = find.unwrap().pending.clone();
         let scroll = scroll.clone();
-        let mut block = block;
-        if b.tag == "pre" {
-            block = code_panel(block, i, b.text.clone());
-        }
         return block
             .child(content)
             .on_children_prepainted(move |_, window, cx| {
@@ -265,16 +283,9 @@ fn render_block(
             });
     }
     match b.tag.as_str() {
-        "h1" | "h2" if !b.has_links => block
-            .font_family(MONO)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(if b.tag == "h1" { 24. } else { 21. }))
-            .child(text()),
-        "h3" | "h4" | "h5" | "h6" | "dt" if !b.has_links => block
-            .text_base()
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(text()),
-        "figcaption" if !b.has_links => block.text_sm().text_color(rgb(MUTED)).child(text()),
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "dt" | "figcaption" if !b.has_links => {
+            block.child(text())
+        }
         "text" => block.child(text()),
         "p" if marked && !b.html.contains("<img") => block.child(text()),
         _ => block

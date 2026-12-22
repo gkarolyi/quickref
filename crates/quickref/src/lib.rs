@@ -5,33 +5,64 @@ use std::path::{Path, PathBuf};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub type References = std::collections::HashMap<usize, Vec<(std::ops::Range<usize>, Hit)>>;
+#[derive(Clone)]
+pub enum Reference {
+    Symbol(Hit),
+    Url(String),
+}
+pub type References = std::collections::HashMap<usize, Vec<(std::ops::Range<usize>, Reference)>>;
 
 fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> {
     static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"\b[\p{L}_]\w*(?:(?:\.|::)[\p{L}_]\w*)+\b").unwrap()
+        regex::Regex::new(r"\b[\p{L}_]\w*(?:(?:\.|::)[\p{L}_]\w*)*\b").unwrap()
     });
     let mut resolved = std::collections::HashMap::new();
     let mut links = References::new();
     for (i, b) in blocks.iter().enumerate().filter(|(_, b)| {
         matches!(b.tag.as_str(), "pre" | "code" | "p" | "dt")
             && !b.html.contains("<img")
-            && !b.has_links
+            && (!b.has_links || matches!(b.tag.as_str(), "pre" | "code"))
     }) {
+        let code = matches!(b.tag.as_str(), "pre" | "code");
+        let mut row = b
+            .links
+            .iter()
+            .map(|(range, url)| (range.clone(), Reference::Url(url.clone())))
+            .collect::<Vec<_>>();
         for token in NAME.find_iter(&b.text) {
             let name = token.as_str();
+            if !code && !name.contains(['.', ':']) {
+                continue;
+            }
+            let next = b.links.partition_point(|(r, _)| r.end <= token.start());
+            if b.links
+                .get(next)
+                .is_some_and(|(r, _)| r.start < token.end())
+            {
+                continue;
+            }
             if name.len() > 256 || (resolved.len() >= 4096 && !resolved.contains_key(name)) {
                 continue;
             }
             if let std::collections::hash_map::Entry::Vacant(entry) = resolved.entry(name) {
-                entry.insert(db.reference(from, name)?);
+                let mut hit = db.reference(from, name)?;
+                // Rust indexes often omit the module path (std::collections::HashMap::new).
+                if code
+                    && hit.is_none()
+                    && let Some((prefix, _)) = name.rsplit_once("::")
+                    && let Some((module, _)) = prefix.rsplit_once("::")
+                {
+                    hit = db.reference(from, &name[module.len() + 2..])?;
+                }
+                entry.insert(hit);
             }
             if let Some(hit) = &resolved[name] {
-                links
-                    .entry(i)
-                    .or_default()
-                    .push((token.range(), hit.clone()));
+                row.push((token.range(), Reference::Symbol(hit.clone())));
             }
+        }
+        if !row.is_empty() {
+            row.sort_by_key(|(r, _)| r.start);
+            links.insert(i, row);
         }
     }
     Ok(links)
@@ -544,6 +575,26 @@ mod tests {
         let source = &s.current.unwrap().source;
         s.db.remove_version(&source.id, &source.version)?;
         assert!(s.db.last_page()?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn authored_and_inferred_code_links_coexist() -> Result<()> {
+        let s = Session::reference_fixture()?;
+        let (blocks, _) = document::parse(
+            "<pre>λ <a href='entry.html'>HashMap</a> HashMap HashMap::new missing std::collections::HashMap::new</pre>",
+            "",
+        )?;
+        let refs = references(&s.db, &s.current.unwrap().hit.id, &blocks)?;
+        let links = &refs[&0];
+        assert_eq!(links.len(), 4);
+        assert!(matches!(&links[3].1, Reference::Symbol(hit) if hit.name=="HashMap::new"));
+        assert!(matches!(&links[0].1, Reference::Url(url) if url=="entry.html"));
+        for (range, link) in &links[1..3] {
+            assert!(
+                matches!(link, Reference::Symbol(hit) if hit.name==blocks[0].text[range.clone()])
+            );
+        }
         Ok(())
     }
 

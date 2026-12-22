@@ -8,6 +8,7 @@ pub struct Block {
     pub text: String,
     pub html: String,
     pub has_links: bool,
+    pub links: Vec<(std::ops::Range<usize>, String)>,
     pub language: Option<String>,
 }
 
@@ -68,6 +69,7 @@ fn collect(
                     text: text.into(),
                     html: String::new(),
                     has_links: false,
+                    links: vec![],
                     language: None,
                 });
             }
@@ -77,7 +79,24 @@ fn collect(
     if target.is_none() && node.descendent_elements().any(matches) {
         *target = Some(blocks.len());
     }
-    let text = node.text().collect::<String>();
+    let mut text = String::new();
+    let mut links = vec![];
+    for child in node.descendants() {
+        let Some(part) = child.value().as_text() else {
+            continue;
+        };
+        let start = text.len();
+        text.push_str(part);
+        if matches!(tag, "pre" | "code")
+            && start < text.len()
+            && let Some(url) = child
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .find_map(|el| el.attr("href"))
+        {
+            links.push((start..text.len(), url.to_owned()));
+        }
+    }
     // The core removes external image sources. Never construct a URL from alt text.
     if tag == "img" && node.attr("src").is_none() {
         if let Some(alt) = node.attr("alt").filter(|s| !s.is_empty()) {
@@ -86,6 +105,7 @@ fn collect(
                 text: alt.into(),
                 html: String::new(),
                 has_links: false,
+                links: vec![],
                 language: None,
             });
         }
@@ -102,6 +122,7 @@ fn collect(
     }
     blocks.push(Block {
         tag: tag.into(),
+        links,
         text,
         html: node.html(),
         language: if tag == "pre" {
