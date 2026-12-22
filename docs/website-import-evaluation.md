@@ -52,3 +52,25 @@ Both paths receive the **same `Library::document` output**, including core allow
 1. **Offline compiler first.** Replay a small URL graph with redirects, base URLs, query collisions, missing assets, multiple versions, a dynamic shell and malicious markup. Emit a temporary pack and report. Import, remove staging, search, open and follow links offline; assert intended landing text and zero unreported losses. Share the reader's destination logic rather than maintaining a second approximation. Keep Dash/DevDocs regression tests unchanged.
 2. **Bounded live pilot.** Only after fake resolver/transport tests cover rebinding, redirect escapes, decompression limits, cancellation and rollback, expose opt-in URL preview and import. Show scope, estimated size, version, skipped pages and incomplete links before publication. Measure network wait separately from extraction, installation, first readable page, peak RSS and disk on permitted larger snapshots. No network in automated tests.
 3. **Improve coverage based on failures.** Test generator rules and publisher inventories against version-matched gold targets and typed aliases. Measure precision and recall, including link-heavy pages. Revisit a visitor-backed tree only if it preserves non-heading positions and materially improves rendering enough to justify another adapter and migration path. Decide on durable provenance storage, full-text search and any isolated dynamic capture separately.
+
+## Follow-up: implemented importer warning audit
+
+The six saved live reports predate the fixes below. Counts are occurrences, not unique URLs across imports. Each affected page produces one unresolved-link warning, even for hundreds of links.
+
+| Snapshot | Pages with link warnings | Unresolved links | Other warnings |
+| --- | ---: | ---: | --- |
+| Rails API | 100 shown | 181 shown | 3 additional warnings beyond the report cap, causes unknown |
+| Actual Budget | 4 | 10 | 1 page without readable static text (`actual-server-repo-move`) |
+| Rails Guides | 11 | 20 | 1 unsafe/out-of-scope URL, 1 external GIF |
+| Go std | 33 | 509 | 3 SVG icons |
+| Go net/http | 1 | 12 | 3 SVG icons |
+| Cobra | 1 | 2 | 4 SVG icons, 1 SVG badge, 5 external images |
+
+The original summaries lack destination URLs. In particular, `simd/archsimd` (300) and `go/ast` (58) account for most Go std misses, but counts alone cannot identify their causes. New reports separate missing fragments on installed pages from unavailable targets. Rails API follows the publisher inventory, not arbitrary source listings. The reports do not establish how many links pointed to unpublished files.
+
+### Before and after on cached HTML
+
+- **Go net/http: 12 → 0 unresolved same-page links.** Deprecated `CloseNotifier`, `ProtocolError` and `Transport.CancelRequest` headings were inside disclosure summaries. Preserving their heading blocks also restores declaration search. The baseline extractor already skipped shared icons in this capture; don't attribute the historical icon warnings to the heading fix.
+- **Actual `/docs/install/`: 6 → 3 unresolved same-page links.** Three references now reach two individually numbered footnotes. Three return links still point to inline positions, two inside table cells. Landing at the enclosing block would be misleading.
+
+These are extraction replays, not new full-site measurements. The static response for the unreadable Actual page was not available to diagnose. SVG, off-origin image downloads, unsafe redirects and script execution remain excluded. Reproduce the reduced installation, search and navigation cases with `mise exec -- cargo test --frozen -p quickref-core --lib website::tests` (no network or cached pages required).
