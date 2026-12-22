@@ -157,6 +157,8 @@ fn scoped_publisher_indexes_discover_otherwise_unlinked_pages() -> Result<()> {
                     url.as_str(),
                     if url.path() == index {
                         body
+                    } else if url.host_str() == Some("api.rubyonrails.org") {
+                        r#"<main><h1>Reference</h1><a href="/files/unpublished.html">Source file</a></main>"#
                     } else {
                         "<main><h1>Reference</h1></main>"
                     },

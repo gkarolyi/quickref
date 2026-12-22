@@ -353,7 +353,7 @@ fn discover(
                 consecutive_errors += 1;
                 if snapshot.pages.is_empty()
                     || super::network::is_backoff(&e)
-                    || consecutive_errors >= 10
+                    || (consecutive_errors >= 10 && matches!(e, crate::Error::Network(_)))
                 {
                     return Err(e);
                 }
@@ -398,19 +398,24 @@ fn discover(
         };
         let raw = stage.join(&path);
         at(&raw, fs::write(&raw, &response.bytes))?;
+        // Rails links to source-file listings that aren't published at the
+        // API origin. Follow its class/method inventory, not those redirects.
+        let rails_index = root.host_str() == Some("api.rubyonrails.org") && root.path() == "/";
         let mut links = if is_go(&root) {
             if n == 0 && plan.mode != "package" {
                 go::packages(&response.url, html(&response)?)
             } else {
                 vec![]
             }
+        } else if rails_index {
+            vec![]
         } else {
             page.links
         };
         if n == 0 && !is_go(&root) {
             match inventory(&root, fetch) {
                 Ok(extra) => links.extend(extra),
-                Err(e) if super::network::is_backoff(&e) => return Err(e),
+                Err(e) if rails_index || super::network::is_backoff(&e) => return Err(e),
                 Err(e) => snapshot.warnings.add(format!("Publisher inventory: {e}")),
             }
         }
