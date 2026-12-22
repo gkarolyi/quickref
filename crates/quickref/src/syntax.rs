@@ -42,6 +42,7 @@ pub fn source_language(name: &str, id: &str) -> Option<&'static str> {
 pub fn language(label: &str) -> Option<&'static str> {
     Some(match label.to_ascii_lowercase().as_str() {
         "rust" | "rs" => "rust",
+        "ruby" | "rb" | "rails" | "rubyonrails" | "irb" => "ruby",
         "go" | "golang" => "go",
         "python" | "py" | "python3" => "python",
         "javascript" | "js" | "jsx" | "node.js" | "nodejs" => "js",
@@ -66,6 +67,10 @@ fn configuration(lang: &str) -> Option<HighlightConfiguration> {
         "rust" => (
             tree_sitter_rust::LANGUAGE,
             &[tree_sitter_rust::HIGHLIGHTS_QUERY],
+        ),
+        "ruby" => (
+            tree_sitter_ruby::LANGUAGE,
+            &[tree_sitter_ruby::HIGHLIGHTS_QUERY],
         ),
         "go" => (
             tree_sitter_go::LANGUAGE,
@@ -211,9 +216,29 @@ mod tests {
     fn bundled_queries_match_their_grammars() {
         for lang in [
             "rust", "go", "python", "js", "ts", "tsx", "bash", "c", "cpp", "java", "json", "html",
-            "css",
+            "css", "ruby",
         ] {
             assert!(configuration(lang).is_some(), "invalid {lang} query");
+        }
+    }
+
+    #[test]
+    fn rails_sources_and_ruby_blocks_share_highlighting() {
+        for lang in [
+            source_language("Ruby on Rails API", "web-example"),
+            source_language("Rails Guides", "web-example"),
+            source_language("Custom", "rails~8.0"),
+            language("rb"),
+            language("ruby"),
+        ] {
+            assert_eq!(lang, Some("ruby"));
+            assert!(
+                !highlights(
+                    lang,
+                    "class Post < ApplicationRecord\n  has_many :comments\nend"
+                )
+                .is_empty()
+            );
         }
     }
 
@@ -221,6 +246,7 @@ mod tests {
     fn language_specific_ranges_preserve_utf8() {
         let mut cache = Cache::default();
         for (lang, code, token, role) in [
+            ("ruby", "def greet(name)\n  puts 'Olá'\nend", "def", VIOLET),
             ("python", "print('λ') # café", "# café", MUTED),
             ("rust", "let s = r#\"// λ\"#;", "r#\"// λ\"#", GREEN),
             ("go", "func main() {}", "func", VIOLET),
