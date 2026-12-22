@@ -3,6 +3,30 @@ use crate::DocumentLink;
 use std::cell::Cell;
 
 #[test]
+fn go_grouped_field_wrapper_does_not_hide_later_declarations() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let html = r##"<a data-test-id="UnitHeader-breadcrumbCurrent" href="/go/ast@go1.27.5">ast</a>
+        <h1 class="UnitHeader-titleHeading">ast</h1><main class="UnitDetails-content">
+        <p><a href="#File.Comments">Comments</a></p><pre>type File struct {
+<span id="File.Start" data-kind="field"><span id="File.End" data-kind="field"> Start, End int
+</span><span id="File.Comments" data-kind="field"> Comments []*CommentGroup
+</span>}</pre></main>"##;
+    let (library, report) = install_page(dir.path(), "https://pkg.go.dev/go/ast@go1.27.5", html)?;
+    assert!(report.warnings.is_empty());
+    let hit = library
+        .search("ast.File.Comments", Some(&report.source.id))?
+        .remove(0);
+    let doc = library.document(&hit.id, None)?;
+    assert_eq!(doc.fragment.as_deref(), Some("File.Comments"));
+    assert!(doc.html.contains("href=\"index.html#File%2EComments\""));
+    assert!(
+        doc.html
+            .contains(r#"<pre id="File.Comments" data-language="go"> Comments"#)
+    );
+    Ok(())
+}
+
+#[test]
 fn diagnostics_sample_distinct_destinations_without_changing_counts() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let mut library = Library::open(dir.path())?;

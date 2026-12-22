@@ -438,10 +438,18 @@ impl Builder<'_> {
             && source == "span"
             && el.attr("data-kind").is_some()
             && el.attr("id").is_some()
-            && el
-                .parent()
-                .and_then(ElementRef::wrap)
-                .is_some_and(|p| p.value().name() == "pre");
+            && el.parent().and_then(ElementRef::wrap).is_some_and(|p| {
+                // In grouped fields pkg.go.dev can leave the first span open
+                // around later lines. Never split an inline name or a link.
+                p.value().name() == "pre"
+                    || (el.prev_sibling().is_some()
+                        && self.text.ends_with('\n')
+                        && el
+                            .ancestors()
+                            .filter_map(ElementRef::wrap)
+                            .take_while(|a| a.value().name() != "pre")
+                            .all(|a| a.value().name() == "span" && a.attr("data-kind").is_some()))
+            });
         // A list normally occupies one reader block. Give each Markdown footnote
         // its own numbered destination, but never split a surrounding table/list.
         let notes = source == "ol"
