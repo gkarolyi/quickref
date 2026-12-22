@@ -6,6 +6,7 @@ pub mod remote;
 mod render;
 mod store;
 mod symbol_search;
+pub mod website;
 
 pub use format::{Manifest, build_pack, validate_pack};
 pub use links::{DocumentLink, LocalTarget};

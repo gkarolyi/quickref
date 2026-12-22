@@ -47,7 +47,7 @@ fn label(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
-fn validate_manifest(manifest: &Manifest) -> Result<()> {
+pub(crate) fn validate_manifest(manifest: &Manifest) -> Result<()> {
     if manifest.format_version != 1 {
         return Err(invalid(format!(
             "Unsupported QuickRef pack format version {} (expected 1)",
