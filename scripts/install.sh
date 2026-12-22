@@ -40,3 +40,7 @@ bindir=${QUICKREF_INSTALL_DIR:-"$HOME/.local/bin"}
 mkdir -p "$bindir"
 install -m 755 "$CARGO_TARGET_DIR/release/quickref-cli" "$bindir/quickref-cli"
 printf 'Installed %s/quickref-cli\n' "$bindir"
+if [[ ! $(command -v quickref-cli || true) -ef "$bindir/quickref-cli" ]]; then
+  printf 'Warning: add %s to the front of your PATH to run the installed quickref-cli.\n' "$bindir" >&2
+  printf '  export PATH=%q:"$PATH"\n' "$(cd "$bindir" && pwd)" >&2
+fi

@@ -63,11 +63,16 @@ fn run(args: &ArgMatches) -> Result<String> {
     let (command, args) = args.subcommand().expect("subcommand required");
     let arg = |key: &str| args.get_one::<String>(key).map(String::as_str);
     if command == "skill" {
-        let skill = include_str!("../SKILL.md");
+        let help = command::cli().render_help();
+        let skill = format!(
+            "{}\n\n## Command overview (`quickref-cli --help`)\n\n```text\n{}\n```\n",
+            include_str!("../SKILL.md").trim_end(),
+            help.to_string().trim_end(),
+        );
         return if json {
-            Ok(serde_json::to_string(skill)? + "\n")
+            Ok(serde_json::to_string(&skill)? + "\n")
         } else {
-            Ok(skill.to_owned())
+            Ok(skill)
         };
     }
 

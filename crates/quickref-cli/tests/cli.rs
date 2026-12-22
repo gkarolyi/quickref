@@ -166,8 +166,10 @@ fn help_skill_and_offline_lookups_do_not_create_a_profile() {
         );
         assert_eq!(help, success(cli(root).args([name, "--help"])));
     }
-    assert_eq!(success(cli(root).arg("skill")), include_str!("../SKILL.md"));
-    assert_eq!(json(root, &["skill"]), include_str!("../SKILL.md"));
+    let skill = success(cli(root).arg("skill"));
+    assert!(skill.starts_with(include_str!("../SKILL.md")));
+    assert!(skill.contains(&success(cli(root).arg("--help"))));
+    assert_eq!(json(root, &["skill"]), skill);
     assert_eq!(json(root, &["list"]), json!([]));
     assert_eq!(json(root, &["search", "rotate"]), json!([]));
     assert!(success(cli(root).arg("list")).contains("No installed docsets"));
