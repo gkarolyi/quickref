@@ -24,13 +24,15 @@ Run `mise run check` for core and simulated GPUI interaction tests. `mise run re
 
 Run `mise run bench:search` to measure warm SQLite lookup, ranking, and highlight range generation in a release build. The benchmark generates 100,000 symbols across four versions of a synthetic docset and reports 25 samples per query, with no timing assertions. It measures neither keystroke-to-paint latency nor document loading.
 
-One ARM64 Linux run (p95 in ms):
+ARM64 Linux release-mode p95 in ms, before → after separating eligibility from scoring:
 
 | Scope | Browse | One character | Qualified exact | Fuzzy initials | Miss |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| All 100,000 symbols | 0.03 | 15.68 | 17.12 | 11.60 | 9.45 |
-| One 25,000-symbol version | 0.02 | 4.44 | 6.17 | 3.68 | 2.92 |
+| All 100,000 symbols | 0.03 → 0.03 | 15.43 → 11.69 | 17.58 → 6.00 | 11.44 → 6.46 | 9.55 → 5.53 |
+| One 25,000-symbol version | 0.03 → 0.03 | 4.07 → 3.35 | 5.63 → 1.16 | 3.62 → 1.38 | 2.68 → 1.16 |
 
-Indexed browsing reduced global empty-query p95 from 17.81 ms to 0.03 ms. Typed nonempty queries now scan the index on a background task using a read-only connection. Changing the query or closing the picker cancels delivery of old results. Enter during a lookup opens the selection when the latest results arrive.
+Empty queries still browse in index order. For typed queries, SQLite previously evaluated the full rank to filter candidates and again to sort matches. Every match must contain the folded query as a subsequence, and the lowest ranking tier accepts any such subsequence. The picker now checks just that condition (using SQLite `instr` for one character), scores survivors once, and generates highlights only for displayed hits. Global typed searches scan the symbols table sequentially to avoid fetching original names in browse-index order. The scan is still linear in library size.
 
-`mise run bench:paint` generates 100,000 symbols across two docsets with two versions each and dispatches 30 edits. It measures through the first GPUI draw, then through a second draw after pending tasks settle. In a Linux headless debug run, first-paint p95 went from 173 ms to 5.8 ms; settled p95 was 175 ms before and 173 ms after. This measures responsiveness, not a faster index scan. It excludes OS presentation and is not comparable to the release-mode SQLite timings above.
+The desktop runs typed searches on a background task with a read-only connection. Changing the query or closing the picker cancels delivery of old results. Enter during a lookup opens the selection when the latest results arrive.
+
+`mise run bench:paint` generates 100,000 symbols across two docsets with two versions each and dispatches 30 edits. It measures through the first GPUI draw, then through a second draw after pending tasks settle. In a headless Linux **debug** run, settled p95 fell from **176.40 to 129.35 ms** (27%); first-paint p95 was **5.38 → 5.64 ms**. Two further runs measured 128.77–136.12 ms settled and 5.80–6.36 ms first paint. These timings exclude OS presentation and are not comparable to the release-mode SQLite timings above.
