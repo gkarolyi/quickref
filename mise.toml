@@ -33,6 +33,16 @@ fi
 cargo test -p quickref --features ui-tests --frozen --bin quickref picker_paint_latency -- --ignored --nocapture
 '''
 
+[tasks."bench:scale"]
+description = "Measure release picker latency and footprint at one million symbols"
+run = '''
+unset DISPLAY WAYLAND_DISPLAY
+if [ "$(uname -s)" = Linux ] && [ -z "${VK_DRIVER_FILES:-}" ] && [ -f /usr/share/vulkan/icd.d/lvp_icd.json ]; then
+  export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+fi
+cargo test --release -p quickref --features ui-tests --frozen --bin quickref picker_scale -- --ignored --nocapture
+'''
+
 [tasks."bench:search"]
 description = "Measure warm picker queries over a synthetic offline library"
 run = "cargo test --frozen --release -p quickref-core --test picker_latency -- --ignored --nocapture"

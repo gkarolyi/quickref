@@ -614,6 +614,7 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext};
 
     mod palette;
+    mod scale;
 
     #[test]
     #[ignore = "informational headless keystroke-to-paint benchmark"]
