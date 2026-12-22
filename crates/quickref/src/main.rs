@@ -782,6 +782,7 @@ mod tests {
             text,
             has_links: false,
             links: vec![],
+            inline_code: vec![],
             language: Some("rust".into()),
         }]
         .into();

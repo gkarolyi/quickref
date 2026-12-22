@@ -34,7 +34,7 @@ impl Render for Hint {
     }
 }
 
-fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+pub(super) fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text = text.into();
     move |_, cx| cx.new(|_| Hint(text.clone())).into()
 }
@@ -454,7 +454,18 @@ impl Reader {
                                     .items_center()
                                     .w_full()
                                     .px_2()
-                                    .tooltip(hint(h.name.clone()))
+                                    .tooltip({
+                                        let view = cx.weak_entity();
+                                        let symbol = quickref::Reference::Symbol(h.clone());
+                                        let fallback = h.name.clone();
+                                        move |window, cx| {
+                                            let text = view
+                                                .upgrade()
+                                                .and_then(|v| v.read(cx).session.preview(&symbol))
+                                                .unwrap_or_else(|| fallback.clone());
+                                            hint(text)(window, cx)
+                                        }
+                                    })
                                     .h(px(28.))
                                     .rounded_sm()
                                     .border_l_2()

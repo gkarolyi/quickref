@@ -275,7 +275,19 @@ fn render_block(
         let mut spans = if code {
             highlights(lang, &b.text)
         } else {
-            vec![]
+            b.inline_code
+                .iter()
+                .cloned()
+                .map(|range| {
+                    (
+                        range,
+                        HighlightStyle {
+                            color: Some(rgb(CYAN).into()),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect()
         };
         let (ranges, targets): (Vec<_>, Vec<_>) = links.into_iter().flatten().cloned().unzip();
         let link_style = HighlightStyle {
@@ -311,7 +323,19 @@ fn render_block(
         let content = if ranges.is_empty() {
             content.into_any_element()
         } else {
+            let hover = view.clone();
+            let refs = references.clone();
             InteractiveText::new(("reference", i), content)
+                .tooltip(move |index, window, cx| {
+                    let row = refs.get(&i)?;
+                    let (range, reference) =
+                        row.get(row.partition_point(|(r, _)| r.end <= index))?;
+                    if !range.contains(&index) {
+                        return None;
+                    }
+                    let text = hover.upgrade()?.read(cx).session.preview(reference)?;
+                    Some(super::chrome::hint(text)(window, cx))
+                })
                 .on_click(ranges, move |ix, _, cx| {
                     let _ = view.update(cx, |reader, cx| {
                         let result = match &targets[ix] {
@@ -335,7 +359,11 @@ fn render_block(
                 .into_any_element()
         };
         let block = block.when(links.is_some(), |d| {
-            d.debug_selector(|| format!("linked-{i}"))
+            if b.has_links && !code {
+                d.debug_selector(|| format!("html-links-{i}"))
+            } else {
+                d.debug_selector(|| format!("linked-{i}"))
+            }
         });
         if !reveal {
             return block.child(content);

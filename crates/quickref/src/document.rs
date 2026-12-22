@@ -9,6 +9,7 @@ pub struct Block {
     pub html: String,
     pub has_links: bool,
     pub links: Vec<(std::ops::Range<usize>, String)>,
+    pub inline_code: Vec<std::ops::Range<usize>>,
     pub language: Option<String>,
 }
 
@@ -85,6 +86,7 @@ fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors)
                     html: String::new(),
                     has_links: false,
                     links: vec![],
+                    inline_code: vec![],
                     language: None,
                 });
             }
@@ -94,13 +96,22 @@ fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors)
     node.descendent_elements().for_each(record);
     let mut text = String::new();
     let mut links = vec![];
+    let mut inline_code = vec![];
     for child in node.descendants() {
         let Some(part) = child.value().as_text() else {
             continue;
         };
         let start = text.len();
         text.push_str(part);
-        if matches!(tag, "pre" | "code")
+        if matches!(tag, "p" | "dt")
+            && child
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|el| el.value().name() == "code")
+        {
+            inline_code.push(start..text.len());
+        }
+        if matches!(tag, "pre" | "code" | "p" | "dt")
             && start < text.len()
             && let Some(url) = child
                 .ancestors()
@@ -119,6 +130,7 @@ fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors)
                 html: String::new(),
                 has_links: false,
                 links: vec![],
+                inline_code: vec![],
                 language: None,
             });
         }
@@ -136,6 +148,7 @@ fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors)
     blocks.push(Block {
         tag: tag.into(),
         links,
+        inline_code,
         text,
         html: node.html(),
         language: if tag == "pre" {

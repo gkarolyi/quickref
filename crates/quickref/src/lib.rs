@@ -21,7 +21,12 @@ fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> 
     for (i, b) in blocks.iter().enumerate().filter(|(_, b)| {
         matches!(b.tag.as_str(), "pre" | "code" | "p" | "dt")
             && !b.html.contains("<img")
-            && (!b.has_links || matches!(b.tag.as_str(), "pre" | "code"))
+            && (matches!(b.tag.as_str(), "pre" | "code")
+                || ![
+                    "<strong", "<em", "<br", "<sub", "<sup", "<kbd", "<b>", "<i>",
+                ]
+                .iter()
+                .any(|tag| b.html.contains(tag)))
     }) {
         let code = matches!(b.tag.as_str(), "pre" | "code");
         let mut row = b
@@ -31,7 +36,14 @@ fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> 
             .collect::<Vec<_>>();
         for token in NAME.find_iter(&b.text) {
             let name = token.as_str();
-            if !code && !name.contains(['.', ':']) {
+            let inline = b.inline_code.partition_point(|r| r.end <= token.start());
+            if !code
+                && !name.contains(['.', ':'])
+                && !b
+                    .inline_code
+                    .get(inline)
+                    .is_some_and(|r| r.contains(&token.start()))
+            {
                 continue;
             }
             let next = b.links.partition_point(|(r, _)| r.end <= token.start());
@@ -47,8 +59,7 @@ fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> 
             if let std::collections::hash_map::Entry::Vacant(entry) = resolved.entry(name) {
                 let mut hit = db.reference(from, name)?;
                 // Rust indexes often omit the module path (std::collections::HashMap::new).
-                if code
-                    && hit.is_none()
+                if hit.is_none()
                     && let Some((prefix, _)) = name.rsplit_once("::")
                     && let Some((module, _)) = prefix.rsplit_once("::")
                 {
@@ -66,6 +77,27 @@ fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> 
         }
     }
     Ok(links)
+}
+
+fn excerpt(hit: &Hit, blocks: &[Block], start: usize) -> String {
+    let mut preview = format!(
+        "{} · {} · {} {}",
+        hit.name, hit.kind, hit.source, hit.version
+    );
+    for (offset, b) in blocks.iter().skip(start).take(4).enumerate() {
+        if offset > 0 && matches!(b.tag.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+            break;
+        }
+        if b.text == hit.name || b.text.trim().is_empty() {
+            continue;
+        }
+        preview.push('\n');
+        preview.extend(b.text.trim().chars().take(180));
+        if b.tag == "p" || preview.len() > 240 {
+            break;
+        }
+    }
+    preview
 }
 
 pub struct Page {
@@ -491,6 +523,36 @@ impl Session {
         Ok(())
     }
 
+    /// Resolve only on hover. Never visit external URLs or update recents/history.
+    pub fn preview(&self, reference: &Reference) -> Option<String> {
+        let current = self.current.as_ref()?;
+        let (id, target) = match reference {
+            Reference::Symbol(hit) => {
+                if let Some(index) = current.outline.iter().position(|h| h.id == hit.id)
+                    && let Some(block) = current.outline_blocks.get(index).copied().flatten()
+                {
+                    return Some(excerpt(hit, &current.blocks, block));
+                }
+                (&hit.id, None)
+            }
+            Reference::Url(url) => {
+                let DocumentLink::Offline(target) = DocumentLink::parse(&current.path, url)? else {
+                    return None;
+                };
+                (&current.hit.id, Some(target))
+            }
+        };
+        let doc = self.db.document(id, target).ok()?;
+        let hit = doc.linked_symbol?;
+        let (blocks, start) = document::parse_indexed(
+            &doc.html,
+            doc.fragment.as_deref().unwrap_or_default(),
+            &mut Default::default(),
+        )
+        .ok()?;
+        Some(excerpt(&hit, &blocks, start))
+    }
+
     /// Returns a validated browser destination, or navigates within the offline library.
     pub fn follow_link(&mut self, href: &str) -> Result<Option<String>> {
         let current = self.current.as_ref().ok_or("No document is open")?;
@@ -702,6 +764,24 @@ mod tests {
                 _ => assert_eq!(body.tag, "dd"),
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_prose_and_previews_respect_authored_targets() -> Result<()> {
+        let s = Session::reference_fixture()?;
+        let p = s.current.as_ref().unwrap();
+        let (blocks, _) = document::parse(
+            "<p>λ <a href='https://example.org'>HashMap::new</a> <code>HashMap</code> std::collections::HashMap::new</p>",
+            "",
+        )?;
+        let refs = references(&s.db, &p.hit.id, &blocks)?;
+        let row = &refs[&0];
+        assert_eq!(row.len(), 3);
+        assert!(s.preview(&row[0].1).is_none());
+        assert!(s.preview(&row[1].1).unwrap().starts_with("HashMap ·"));
+        assert!(s.preview(&row[2].1).unwrap().contains("HashMap::new"));
+        assert!(!s.can_go_back());
         Ok(())
     }
 
