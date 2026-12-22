@@ -31,8 +31,36 @@ ARM64 Linux release-mode p95 in ms, before → after separating eligibility from
 | All 100,000 symbols | 0.03 → 0.03 | 15.43 → 11.69 | 17.58 → 6.00 | 11.44 → 6.46 | 9.55 → 5.53 |
 | One 25,000-symbol version | 0.03 → 0.03 | 4.07 → 3.35 | 5.63 → 1.16 | 3.62 → 1.38 | 2.68 → 1.16 |
 
-Empty queries still browse in index order. For typed queries, SQLite previously evaluated the full rank to filter candidates and again to sort matches. Every match must contain the folded query as a subsequence, and the lowest ranking tier accepts any such subsequence. The picker now checks just that condition (using SQLite `instr` for one character), scores survivors once, and generates highlights only for displayed hits. Global typed searches scan the symbols table sequentially to avoid fetching original names in browse-index order. The scan is still linear in library size.
+Empty queries still browse in index order. SQLite previously evaluated the full rank to filter candidates and again to sort matches. Every match must contain the folded query as a subsequence, and the lowest ranking tier accepts any such subsequence. The SQLite path now checks just that condition (using `instr` for one character), scores survivors once, and generates highlights only for displayed hits. Global typed searches on this path scan the symbols table sequentially. `bench:search` measures this path, not the desktop cache.
 
 The desktop runs typed searches on a background task with a read-only connection. Changing the query or closing the picker cancels delivery of old results. Enter during a lookup opens the selection when the latest results arrive.
 
-`mise run bench:paint` generates 100,000 symbols across two docsets with two versions each and dispatches 30 edits. It measures through the first GPUI draw, then through a second draw after pending tasks settle. In a headless Linux **debug** run, settled p95 fell from **176.40 to 129.35 ms** (27%); first-paint p95 was **5.38 → 5.64 ms**. Two further runs measured 128.77–136.12 ms settled and 5.80–6.36 ms first paint. These timings exclude OS presentation and are not comparable to the release-mode SQLite timings above.
+`mise run bench:paint` generates 100,000 symbols across two docsets with two versions each and dispatches 30 edits. It measures through the first GPUI draw, then through a second draw after pending tasks settle. In headless Linux **debug** runs, settled p95 was **176.40 → 129.35 → 55.23 ms** (original → optimized SQLite → desktop cache); first-paint p95 was **5.38 → 5.64 → 5.68 ms**. These timings exclude OS presentation and are not comparable to release timings.
+
+### Million-symbol desktop benchmark
+
+`mise run bench:scale` runs headless GPUI in **release** mode. A separate process imports four synthetic versions of 250,000 distinct names each, keeping import allocations out of the reader's memory measurements. The benchmark types `hmgkv` and backspaces to empty five times, settling each edit. The first `h` includes cache construction (not a cold filesystem). It then submits each independent query 20 times from empty, measuring query change through settled draw without keystroke dispatch. The numbers below are one ARM64 Linux comparison against the optimized SQLite path (`af599e2`), in ms. No timing assertions or OS presentation are involved.
+
+| Measurement | SQLite p50 | SQLite p95 | Cached p50 | Cached p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Typing, first draw | 0.22 | 0.94 | 0.20 | 0.92 |
+| Typing, settled draw | 73.79 | 124.30 | 7.91 | 18.28 |
+| `g` | 120.88 | 126.19 | 14.94 | 15.68 |
+| `module42::HashMap::get_mut` | 65.13 | 71.63 | 4.23 | 4.64 |
+| `hmgkv` | 68.61 | 75.81 | 4.77 | 5.25 |
+| `not_a_symbol` | 57.44 | 60.31 | 0.19 | 0.20 |
+
+| Cost | SQLite | Cached |
+| --- | ---: | ---: |
+| First `h` through settled draw (single observation) | 132.86 ms | 208.61 ms |
+| Reader RSS before searching | 209.70 MiB | 206.45 MiB |
+| Reader RSS after first lookup | 211.90 MiB | 256.96 MiB |
+| Final RSS / peak RSS | 212.45 / 212.45 MiB | 257.04 / 257.04 MiB |
+| RSS growth during searches | 2.75 MiB | 50.59 MiB |
+| `library.sqlite3` before and after | 196.38 MiB | 196.38 MiB |
+
+Linux `/proc/self/status` reports whole-process RSS and high-water mark, including the renderer. Comparing growth from each run's own starting point suggests about **48 MiB extra resident memory**. The index is not written to disk. Two repeat runs measured 18.61 and 18.64 ms settled typing p95, but 251.84 and 191.37 ms for the first lookup. A prototype retaining both original and lowercase names used 86.77 MiB of RSS growth for 15.44 ms settled p95; the shipped version stores names once and folds candidates on demand.
+
+The first ordinary global query builds a per-reader index on the background task. Each block of 64 symbols has 26 ASCII letter bitmaps. Intersecting those maps rejects impossible candidates; other characters are checked by the normal Unicode matcher. Extending the folded query can narrow the previous complete set of matches, not just the displayed 40. A bounded heap reranks survivors using the same tie breakers as SQLite. Broad queries can still require linear work.
+
+The reader keeps the index across picker openings. A change to installed pack folders invalidates it at the next global lookup. The main allocations are limited to 2,097,152 entries, 64 MiB of name text and about 6.75 MiB of bitmaps including the previous matches. Larger libraries fall back to SQLite rather than returning a partial result. Exceeding the text limit can incur a partial build before fallback; the reader remembers that decision for the current installations. Scoped searches, source directives, browsing and CLI queries continue to use SQLite.
