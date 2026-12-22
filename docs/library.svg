@@ -70,7 +70,7 @@
 <text x="300" y="461" font-family="Liberation Mono, monospace" text-anchor="middle" font-size="16" font-weight="700" fill="#ff9e64">Rs</text>
 <text x="333" y="460" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="16" font-weight="700" fill="#c0caf5">Rust</text>
 <text x="526" y="460" font-family="Liberation Mono, monospace" text-anchor="start" font-size="15" font-weight="400" fill="#c0caf5">1.85</text>
-<text x="657" y="460" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">Dash</text>
+<text x="657" y="460" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="15" font-weight="400" fill="#a9b1d6">DevDocs</text>
 <text x="800" y="460" font-family="Liberation Sans, sans-serif" text-anchor="start" font-size="14" font-weight="400" fill="#a9b1d6">152 MB</text>
 <rect x="913" y="437" width="114" height="36" rx="7" fill="#24283b" stroke="#454c69"/>
 <text x="970.0" y="460" font-family="Liberation Sans, sans-serif" text-anchor="middle" font-size="14" font-weight="700" fill="#c0caf5">Search  ↗</text>

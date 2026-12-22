@@ -350,7 +350,7 @@ impl Library {
             ),
         )?;
         progress(InstallProgress::Installing);
-        self.import_directory(&pack, None, || progress(InstallProgress::Indexing))
+        self.import_directory(&pack, || progress(InstallProgress::Indexing))
     }
 }
 

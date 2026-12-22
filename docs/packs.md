@@ -1,6 +1,6 @@
 # Import and build offline documentation
 
-Choose **Settings → Discover** to search DevDocs or Dash/Zeal. Select a docset and version, then choose **Download & install**. Try **Ruby on Rails** or **Go** in DevDocs. Discovery and downloading require a connection; the installed documentation does not.
+Choose **Discover** to search the DevDocs catalog. Choose **Install** next to the version you want. Try **Ruby on Rails** or **Go**. Discovery and downloading require a connection; the installed documentation does not.
 
 For local documentation, choose **Settings → Import** and enter the path to a QuickRef pack, Dash `.docset` directory, or `.zip`, `.tgz`, or `.tar.gz` archive. The archive must contain a single top-level `.docset` directory or the QuickRef pack files at its root. QuickRef copies the content to its app data directory and indexes it into SQLite, so the original can be moved or removed. A source ID and version can be installed only once.
 
@@ -55,7 +55,7 @@ mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- build fi
 mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- validate ./example.quickref
 ```
 
-Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). Dash bundles need `Contents/Info.plist`, `Contents/Resources/docSet.dsidx`, and `Contents/Resources/Documents`. If no version is supplied by the plist, QuickRef shows `unknown`. Use Discover to install another version; updates are not automatic.
+Import `example.quickref` and try `orbit:rotate`. The CLI can also validate [`fixtures/Survey.docset`](../fixtures/Survey.docset). Dash bundles need `Contents/Info.plist`, `Contents/Resources/docSet.dsidx`, and `Contents/Resources/Documents`. If no version is supplied by the plist, QuickRef shows `unknown`. To install another version of a Dash docset, import a separate local bundle. QuickRef does not fetch Dash or Zeal catalogs, feeds or archives.
 
 QuickRef supports a standard `searchIndex` table and the [legacy ZDash layout used by Zeal](https://github.com/zealdocs/zeal/blob/878dbdc9/src/libs/registry/docset.cpp#L489-L511): `ZTOKEN`, `ZTOKENTYPE`, `ZTOKENMETAINFORMATION`, and `ZFILEPATH`. A nonempty `ZANCHOR` takes precedence over a fragment embedded in `ZPATH`. Both formats use the same local page and fragment validation. Other index schemas are not supported. The [legacy test fixture](../fixtures/legacy-dash) builds its SQLite index from SQL without downloading a docset.
 
