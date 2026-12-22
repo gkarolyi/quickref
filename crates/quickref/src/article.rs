@@ -17,47 +17,65 @@ fn with_matches(mut spans: Spans, matches: Spans) -> Spans {
     spans
 }
 
-fn heading() -> StyleRefinement {
+fn heading(scale: f32) -> StyleRefinement {
     StyleRefinement::default()
         .font_family(MONO)
         .font_weight(FontWeight::SEMIBOLD)
-        .text_size(px(21.))
-        .line_height(px(30.))
+        .text_size(px(21. * scale))
+        .line_height(px(30. * scale))
 }
 
-fn code_style() -> StyleRefinement {
+fn code_style(scale: f32) -> StyleRefinement {
     StyleRefinement::default()
         .font_family(MONO)
-        .text_size(px(13.))
-        .line_height(px(21.))
+        .text_size(px(13. * scale))
+        .line_height(px(21. * scale))
 }
 
-// Reserve the same action gutter even when long signatures wrap.
-fn code_panel<T: Styled + ParentElement>(block: T, i: usize, source: String) -> T {
-    block
-        .relative()
-        .refine_style(&code_style())
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(RULE))
-        .p_4()
-        .pr(px(68.))
+fn code_actions(
+    i: usize,
+    source: String,
+    label: String,
+    copied: bool,
+    view: WeakEntity<super::Reader>,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_xs()
+        .line_height(px(21.))
+        .text_color(rgb(MUTED))
+        .child(div().max_w(px(72.)).truncate().child(label))
         .child(
             div()
-                .absolute()
-                .top_2()
-                .right_2()
                 .id(("copy", i))
                 .debug_selector(|| format!("copy-{i}"))
                 .cursor_pointer()
                 .rounded_sm()
                 .px_2()
-                .text_xs()
-                .text_color(rgb(MUTED))
                 .hover(|d| d.bg(rgb(ACTIVE)))
-                .child("Copy")
+                .when(copied, |d| d.text_color(rgb(CYAN)))
+                .child(if copied { "Copied" } else { "Copy" })
                 .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(source.clone()))
+                    cx.write_to_clipboard(ClipboardItem::new_string(source.clone()));
+                    let _ = view.update(cx, |reader, cx| {
+                        reader.copied = reader
+                            .session
+                            .current
+                            .as_ref()
+                            .map(|p| (std::rc::Rc::downgrade(&p.blocks), i));
+                        reader.copy_timer = Some(cx.spawn(async move |view, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(1500))
+                                .await;
+                            let _ = view.update(cx, |reader, cx| {
+                                reader.copied = None;
+                                cx.notify();
+                            });
+                        }));
+                        cx.notify();
+                    });
                 }),
         )
 }
@@ -65,8 +83,12 @@ fn code_panel<T: Styled + ParentElement>(block: T, i: usize, source: String) -> 
 pub fn article(
     page: &Page,
     find: Option<&super::find::Find>,
-    view: WeakEntity<super::Reader>,
+    size: i32,
+    copied: Option<usize>,
+    cx: &mut Context<super::Reader>,
 ) -> impl IntoElement {
+    let view = cx.weak_entity();
+    let scale = size as f32 / 16.;
     let default_language = page
         .source
         .name
@@ -88,9 +110,23 @@ pub fn article(
     let scroll = page.scroll.clone();
     let style = TextViewStyle::default()
         .with_dark(true)
-        .with_heading(|_| heading())
-        .with_code_block(code_style())
-        .with_inline_code_style(code_style())
+        .with_heading(move |_| heading(scale))
+        .with_code_block(code_style(scale))
+        .with_inline_code_style(code_style(scale))
+        .with_table(StyleRefinement::default().bg(rgb(PANEL)))
+        .with_table_head(
+            StyleRefinement::default()
+                .bg(rgb(ACTIVE))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .with_table_cell(
+            StyleRefinement::default()
+                .px_3()
+                .py_2()
+                .text_size(px(15. * scale))
+                .line_height(px(23. * scale)),
+        )
+        .with_table_row_hover(rgb(ACTIVE).into())
         .with_foreground(rgb(TEXT).into())
         .with_muted_foreground(rgb(MUTED).into())
         .with_link(rgb(BLUE).into())
@@ -102,6 +138,8 @@ pub fn article(
             ..Default::default()
         });
     let context = BlockContext {
+        scale,
+        copied,
         style,
         references,
         find,
@@ -120,8 +158,10 @@ pub fn article(
                 .flex_none()
                 .text_xs()
                 .text_color(rgb(MUTED))
-                .truncate()
-                .child(format!(
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().flex_1().min_w_0().truncate().child(format!(
                     "{} {}   ›   {}",
                     page.hit.source,
                     page.hit.version,
@@ -129,7 +169,27 @@ pub fn article(
                         .iter()
                         .find(|b| b.tag == "h1")
                         .map_or(page.hit.kind.as_str(), |b| b.text.as_str())
-                )),
+                )))
+                .children(
+                    [
+                        ("A−".to_owned(), -1),
+                        (format!("{size}px"), 0),
+                        ("A+".to_owned(), 1),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (label, delta))| {
+                        div()
+                            .id(("zoom", i))
+                            .debug_selector(|| format!("zoom-{i}"))
+                            .px_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(ACTIVE)))
+                            .child(label)
+                            .on_click(cx.listener(move |this, _, _, cx| this.zoom(delta, cx)))
+                    }),
+                ),
         )
         .child(
             list(scroll.clone(), move |i, _, _| {
@@ -158,6 +218,8 @@ pub fn article(
 }
 
 struct BlockContext {
+    scale: f32,
+    copied: Option<usize>,
     style: TextViewStyle,
     references: std::rc::Rc<References>,
     find: Option<super::find::Find>,
@@ -173,6 +235,8 @@ fn render_block(
     context: &BlockContext,
 ) -> Div {
     let BlockContext {
+        scale,
+        copied,
         style,
         references,
         find,
@@ -181,17 +245,21 @@ fn render_block(
     } = context;
     let find = find.as_ref();
     let view = view.clone();
+    let scale = *scale;
+    let copied = *copied == Some(i);
+    let label = lang.or(b.language.as_deref()).unwrap_or("text").to_owned();
+    let copy_view = view.clone();
     let marks = find.map(|f| f.marks(i)).unwrap_or_default();
     let marked = !marks.is_empty();
     let text = || StyledText::new(b.text.clone()).with_highlights(marks.clone());
     let pattern = find.and_then(|f| f.pattern.clone());
     let block = div()
         .w_full()
-        .text_size(px(16.))
-        .line_height(px(25.))
+        .text_size(px(16. * scale))
+        .line_height(px(25. * scale))
         .when(
             matches!(b.tag.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6"),
-            |d| d.refine_style(&heading()),
+            |d| d.refine_style(&heading(scale)),
         )
         .when(b.tag == "dt", |d| d.font_weight(FontWeight::SEMIBOLD))
         .when(b.tag == "figcaption", |d| {
@@ -225,7 +293,21 @@ fn render_block(
         let content =
             StyledText::new(b.text.clone()).with_highlights(with_matches(spans, marks.clone()));
         let layout = content.layout().clone();
-        let block = block.when(code, |d| code_panel(d, i, b.text.clone()));
+        let block = block.when(code, |d| {
+            d.relative()
+                .refine_style(&code_style(scale))
+                .bg(rgb(PANEL))
+                .border_1()
+                .border_color(rgb(RULE))
+                .p_4()
+                .pr(px(150.))
+                .child(
+                    code_actions(i, b.text.clone(), label, copied, copy_view)
+                        .absolute()
+                        .top_2()
+                        .right_2(),
+                )
+        });
         let content = if ranges.is_empty() {
             content.into_any_element()
         } else {
@@ -336,20 +418,13 @@ fn render_block(
                         spans
                     })
                     .code_block_actions(move |code, _, _| {
-                        let text = code.code();
-                        div()
-                            .id(("copy", i))
-                            .debug_selector(|| format!("copy-{i}"))
-                            .cursor_pointer()
-                            .rounded_sm()
-                            .px_2()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .hover(|d| d.bg(rgb(ACTIVE)))
-                            .child("Copy")
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()))
-                            })
+                        code_actions(
+                            i,
+                            code.code().to_string(),
+                            label.clone(),
+                            copied,
+                            copy_view.clone(),
+                        )
                     }),
             ),
     }

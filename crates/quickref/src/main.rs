@@ -21,6 +21,9 @@ struct Reader {
     unified_titlebar: bool,
     library: Collection,
     show_outline: bool,
+    font_size: i32,
+    copied: Option<(std::rc::Weak<[quickref::Block]>, usize)>,
+    copy_timer: Option<gpui::Task<()>>,
     outline_width: u32,
     resizing: bool,
     outline_scroll: gpui::UniformListScrollHandle,
@@ -37,6 +40,21 @@ struct Reader {
 }
 
 impl Reader {
+    fn zoom(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.font_size = if delta == 0 {
+            16
+        } else {
+            (self.font_size + delta).clamp(12, 24)
+        };
+        if let Err(e) = std::fs::write(
+            self.session.root.join("reader-size"),
+            self.font_size.to_string(),
+        ) {
+            self.error = Some(e.to_string());
+        }
+        cx.notify();
+    }
+
     fn accept_scope(&mut self, cx: &mut Context<Self>) {
         let suggestions = self.session.suggested_scopes();
         if suggestions.len() > 1 {
@@ -261,7 +279,17 @@ impl Render for Reader {
                             }
                         }
                     })
-                    .child(article::article(page, self.find.as_ref(), cx.weak_entity()))
+                    .child(article::article(
+                        page,
+                        self.find.as_ref(),
+                        self.font_size,
+                        self.copied.as_ref().and_then(|(blocks, i)| {
+                            blocks
+                                .ptr_eq(&std::rc::Rc::downgrade(&page.blocks))
+                                .then_some(*i)
+                        }),
+                        cx,
+                    ))
             } else {
                 self.empty_reader(cx)
             }
@@ -354,6 +382,19 @@ impl Render for Reader {
                     return;
                 }
                 if this.library.screen == Screen::Reader
+                    && this.session.picker.is_none()
+                    && (k.modifiers.control || k.modifiers.platform)
+                    && let Some(delta) = match k.key.as_str() {
+                        "=" | "+" => Some(1),
+                        "-" => Some(-1),
+                        "0" => Some(0),
+                        _ => None,
+                    }
+                {
+                    this.zoom(delta, cx);
+                    return;
+                }
+                if this.library.screen == Screen::Reader
                     && (k.modifiers.control || k.modifiers.platform)
                     && k.key == "f"
                 {
@@ -434,6 +475,13 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             command_input: Reader::command_input(window, cx),
             library: Collection::new(&session, window, cx),
             show_outline: true,
+            font_size: std::fs::read_to_string(session.root.join("reader-size"))
+                .ok()
+                .and_then(|s| s.parse::<i32>().ok())
+                .unwrap_or(16)
+                .clamp(12, 24),
+            copied: None,
+            copy_timer: None,
             outline_width: std::fs::read_to_string(session.root.join("outline-width"))
                 .ok()
                 .and_then(|s| s.parse::<u32>().ok())
@@ -807,9 +855,31 @@ mod tests {
         view.read_with(&cx, |r, _| assert!(r.command.is_none()));
         click(&mut cx, "copy-5");
         view.read_with(&cx, |r, cx| {
+            assert_eq!(r.copied.as_ref().unwrap().1, 5);
             assert_eq!(
                 cx.read_from_clipboard().unwrap().text().unwrap(),
                 r.session.current.as_ref().unwrap().blocks[5].text
+            );
+        });
+        click(&mut cx, "zoom-2");
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.font_size, 17);
+            assert_eq!(
+                std::fs::read_to_string(r.session.root.join("reader-size")).unwrap(),
+                "17"
+            );
+        });
+        click(&mut cx, "zoom-1");
+        let handle = cx.debug_bounds("resize-outline").unwrap().center();
+        let end = gpui::point(px(290.), handle.y);
+        cx.simulate_mouse_down(handle, gpui::MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(end, gpui::MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(end, gpui::MouseButton::Left, Default::default());
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.font_size, 16);
+            assert_eq!(
+                std::fs::read_to_string(r.session.root.join("outline-width")).unwrap(),
+                "290"
             );
         });
         click(&mut cx, "reader-help");
