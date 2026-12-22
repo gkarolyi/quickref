@@ -41,6 +41,7 @@ pub struct Document {
     pub fragment: Option<String>,
     pub attribution: String,
     pub outline: Vec<Hit>,
+    pub outline_fragments: Vec<Option<String>>,
     pub path: String,
     pub linked_symbol: Option<Hit>,
 }
@@ -118,6 +119,10 @@ impl Library {
                 slot INTEGER PRIMARY KEY CHECK (slot=1),
                 symbol_id INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
                 page TEXT, fragment TEXT
+            );
+            CREATE TABLE IF NOT EXISTS reader_offset (
+                slot INTEGER PRIMARY KEY REFERENCES reader_page(slot) ON DELETE CASCADE,
+                block INTEGER NOT NULL, pixels REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS picker_recent (
                 symbol_id INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
@@ -420,6 +425,26 @@ impl Library {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn remember_offset(&self, block: usize, pixels: f32) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO reader_offset VALUES(1,?1,?2)",
+            params![block as i64, pixels],
+        )?;
+        Ok(())
+    }
+
+    pub fn last_offset(&self) -> Result<Option<(usize, f32)>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT block,pixels FROM reader_offset WHERE slot=1",
+                [],
+                |r| Ok((r.get::<_, u32>(0)? as usize, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    // REPLACE deletes the previous slot, cascading to its stale offset.
     pub fn remember_page(&self, symbol: &str, target: Option<&LocalTarget>) -> Result<()> {
         self.db.execute(
             "INSERT OR REPLACE INTO reader_page(slot,symbol_id,page,fragment) VALUES(1,?1,?2,?3)",
@@ -625,12 +650,17 @@ impl Library {
         };
         // Include the current symbol even on very large pages, but display
         // the resulting outline in index order.
-        let mut stmt = self.db.prepare("SELECT id,name,version,symbol,kind FROM (
-            SELECT i.id,s.name,s.version,i.name AS symbol,i.kind FROM symbols i JOIN sources s ON s.key=i.source_key
+        let mut stmt = self.db.prepare("SELECT id,name,version,symbol,kind,fragment FROM (
+            SELECT i.id,s.name,s.version,i.name AS symbol,i.kind,i.fragment FROM symbols i JOIN sources s ON s.key=i.source_key
             WHERE i.source_key=?1 AND i.page=?2 ORDER BY (i.id=?3) DESC,i.id LIMIT 500
         ) ORDER BY id")?;
-        let rows = stmt.query_map(params![key, page, active.unwrap_or(-1)], hit)?;
-        let outline = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = stmt.query_map(params![key, page, active.unwrap_or(-1)], |r| {
+            Ok((hit(r)?, r.get::<_, Option<String>>(5)?))
+        })?;
+        let (outline, outline_fragments): (Vec<_>, Vec<_>) = rows
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .unzip();
         let root = at(
             &self.content,
             Dir::open_ambient_dir(&self.content, ambient_authority()),
@@ -646,6 +676,7 @@ impl Library {
             fragment,
             attribution,
             outline,
+            outline_fragments,
             path: page,
             linked_symbol,
         })

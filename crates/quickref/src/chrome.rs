@@ -361,10 +361,20 @@ impl Reader {
             })
             .map(|(i, _)| i)
             .collect();
+        let selected = page.active_row(page.scroll.logical_scroll_top().item_ix);
+        let row = selected.and_then(|i| rows.iter().position(|&r| r == i));
+        if self.last_row.replace(row) != row
+            && let Some(index) = row
+        {
+            self.outline_scroll
+                .scroll_to_item(index, ScrollStrategy::Nearest);
+        }
         div()
             .flex()
             .flex_col()
-            .w(px(238.))
+            .relative()
+            .w(px(self.outline_width as f32))
+            .max_w(relative(0.45))
             .flex_none()
             .p_2()
             .bg(rgb(SIDEBAR))
@@ -435,7 +445,7 @@ impl Reader {
                             .map(|&i| {
                                 let h = &page.outline[i];
                                 let hit = h.clone();
-                                let active = page.indexed && hit.id == page.hit.id;
+                                let active = selected == Some(i);
                                 div()
                                     .id(("outline", i))
                                     .debug_selector(|| format!("outline-{i}"))
@@ -464,6 +474,7 @@ impl Reader {
                             .collect::<Vec<_>>()
                     }),
                 )
+                .track_scroll(&self.outline_scroll)
                 .w_full()
                 .flex_1()
                 .min_h_0(),
@@ -478,6 +489,25 @@ impl Reader {
                             cx.notify();
                         })),
                 ),
+            )
+            .child(
+                div()
+                    .id("resize-outline")
+                    .debug_selector(|| "resize-outline".into())
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .h_full()
+                    .w(px(6.))
+                    .cursor_col_resize()
+                    .hover(|d| d.bg(rgb(BLUE)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.resizing = true;
+                            cx.stop_propagation();
+                        }),
+                    ),
             )
     }
 

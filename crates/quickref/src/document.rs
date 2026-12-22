@@ -12,35 +12,50 @@ pub struct Block {
     pub language: Option<String>,
 }
 
+type Anchors = std::collections::HashMap<String, usize>;
+
+#[cfg(test)]
 pub(super) fn parse(html: &str, anchor: &str) -> Result<(Vec<Block>, usize)> {
+    parse_indexed(html, anchor, &mut Anchors::new())
+}
+
+pub(super) fn parse_indexed(
+    html: &str,
+    anchor: &str,
+    anchors: &mut Anchors,
+) -> Result<(Vec<Block>, usize)> {
     let tree = Html::parse_document(html);
     let body = tree
         .select(&Selector::parse("body").unwrap())
         .next()
         .ok_or("Missing document body")?;
     let mut blocks = Vec::new();
-    let mut target = anchor.is_empty().then_some(0);
-    collect(body, anchor, &mut blocks, &mut target);
-    let index = target
+    anchors.insert(String::new(), 0);
+    collect(body, &mut blocks, anchors);
+    let index = anchors
+        .get(anchor)
+        .copied()
         .filter(|i| *i < blocks.len())
         .ok_or_else(|| format!("No visible destination for {anchor}"))?;
     Ok((blocks, index))
 }
 
-fn collect(
-    node: ElementRef<'_>,
-    anchor: &str,
-    blocks: &mut Vec<Block>,
-    target: &mut Option<usize>,
-) {
+fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors) {
     let tag = node.value().name();
-    let matches = |el: ElementRef<'_>| {
-        el.attr("id") == Some(anchor)
-            || (el.value().name() == "a" && el.attr("name") == Some(anchor))
+    let mut record = |el: ElementRef<'_>| {
+        for key in [
+            el.attr("id"),
+            (el.value().name() == "a")
+                .then(|| el.attr("name"))
+                .flatten(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            anchors.entry(key.to_owned()).or_insert(blocks.len());
+        }
     };
-    if target.is_none() && matches(node) {
-        *target = Some(blocks.len());
-    }
+    record(node);
     if matches!(
         tag,
         "body"
@@ -57,7 +72,7 @@ fn collect(
     ) {
         for child in node.children() {
             if let Some(el) = ElementRef::wrap(child) {
-                collect(el, anchor, blocks, target);
+                collect(el, blocks, anchors);
             } else if let Some(text) = child
                 .value()
                 .as_text()
@@ -76,9 +91,7 @@ fn collect(
         }
         return;
     }
-    if target.is_none() && node.descendent_elements().any(matches) {
-        *target = Some(blocks.len());
-    }
+    node.descendent_elements().for_each(record);
     let mut text = String::new();
     let mut links = vec![];
     for child in node.descendants() {

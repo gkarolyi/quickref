@@ -21,6 +21,12 @@ struct Reader {
     unified_titlebar: bool,
     library: Collection,
     show_outline: bool,
+    outline_width: u32,
+    resizing: bool,
+    outline_scroll: gpui::UniformListScrollHandle,
+    last_row: std::cell::Cell<Option<usize>>,
+    position: Option<(usize, gpui::Pixels)>,
+    save_task: Option<gpui::Task<()>>,
     input: gpui::Entity<InputState>,
     editing: bool,
     find: Option<find::Find>,
@@ -230,6 +236,31 @@ impl Render for Reader {
                     .flex_1()
                     .min_h_0()
                     .when(self.show_outline, |d| d.child(self.outline(page, cx)))
+                    .on_children_prepainted({
+                        let scroll = page.scroll.clone();
+                        let view = cx.weak_entity();
+                        let previous = self.position;
+                        move |_, window, cx| {
+                            let top = scroll.logical_scroll_top();
+                            let pos = (top.item_ix, top.offset_in_item);
+                            if previous != Some(pos) {
+                                let view = view.clone();
+                                window.defer(cx, move |_, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.position = Some(pos);
+                                        this.save_task = Some(cx.spawn(async move |view, cx| {
+                                            cx.background_executor()
+                                                .timer(std::time::Duration::from_millis(250))
+                                                .await;
+                                            let _ = view
+                                                .update(cx, |this, _| this.session.save_offset());
+                                        }));
+                                        cx.notify();
+                                    });
+                                });
+                            }
+                        }
+                    })
                     .child(article::article(page, self.find.as_ref(), cx.weak_entity()))
             } else {
                 self.empty_reader(cx)
@@ -238,6 +269,26 @@ impl Render for Reader {
             self.collection_content(cx)
         };
         div()
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                if this.resizing && event.dragging() {
+                    this.outline_width = (f32::from(event.position.x) as u32).clamp(160, 480);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if std::mem::take(&mut this.resizing) {
+                        if let Err(e) = std::fs::write(
+                            this.session.root.join("outline-width"),
+                            this.outline_width.to_string(),
+                        ) {
+                            this.error = Some(e.to_string());
+                        }
+                        cx.notify();
+                    }
+                }),
+            )
             .relative()
             .size_full()
             .flex()
@@ -376,11 +427,23 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             },
         )
         .detach();
+        cx.on_release(|this: &mut Reader, _| this.session.save_offset())
+            .detach();
         Reader {
             command: None,
             command_input: Reader::command_input(window, cx),
             library: Collection::new(&session, window, cx),
             show_outline: true,
+            outline_width: std::fs::read_to_string(session.root.join("outline-width"))
+                .ok()
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(238)
+                .clamp(160, 480),
+            resizing: false,
+            outline_scroll: Default::default(),
+            last_row: Default::default(),
+            position: None,
+            save_task: None,
             input,
             editing: false,
             find: None,

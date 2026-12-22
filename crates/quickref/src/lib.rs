@@ -76,6 +76,7 @@ pub struct Page {
     pub references: std::rc::Rc<References>,
     pub source: Source,
     pub outline: Vec<Hit>,
+    pub outline_blocks: Vec<Option<usize>>,
     pub blocks: std::rc::Rc<[Block]>,
     pub target: usize,
     #[cfg(feature = "desktop")]
@@ -83,11 +84,35 @@ pub struct Page {
     pub attribution: String,
 }
 
+impl Page {
+    pub fn active_row(&self, top: usize) -> Option<usize> {
+        self.outline_blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, block)| {
+                let block = (*block)?;
+                (block <= top).then_some((block, self.outline[i].id == self.hit.id, i))
+            })
+            .max()
+            .map(|(_, _, i)| i)
+    }
+}
+
 fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<Page> {
     let doc = db.document(&origin.id, destination.clone())?;
     let indexed = doc.linked_symbol.is_some();
     let hit = doc.linked_symbol.unwrap_or(origin);
-    let (blocks, target) = document::parse(&doc.html, doc.fragment.as_deref().unwrap_or_default())?;
+    let mut anchors = std::collections::HashMap::new();
+    let (blocks, target) = document::parse_indexed(
+        &doc.html,
+        doc.fragment.as_deref().unwrap_or_default(),
+        &mut anchors,
+    )?;
+    let outline_blocks = doc
+        .outline_fragments
+        .iter()
+        .map(|key| anchors.get(key.as_deref().unwrap_or_default()).copied())
+        .collect();
     #[cfg(feature = "desktop")]
     let scroll = {
         let handle =
@@ -106,6 +131,7 @@ fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<P
         path: doc.path,
         destination,
         outline: doc.outline,
+        outline_blocks,
         blocks: blocks.into(),
         target,
         #[cfg(feature = "desktop")]
@@ -216,6 +242,18 @@ impl Session {
             .db
             .last_page()?
             .and_then(|(hit, destination)| page(&self.db, hit, destination).ok());
+        #[cfg(feature = "desktop")]
+        if let Some(p) = &self.current
+            && let Ok(Some((item_ix, offset))) = self.db.last_offset()
+            && item_ix <= p.blocks.len()
+            && offset.is_finite()
+            && offset >= 0.
+        {
+            p.scroll.scroll_to(gpui::ListOffset {
+                item_ix,
+                offset_in_item: gpui::px(offset),
+            });
+        }
         self.search(false, String::new())
     }
 
@@ -224,6 +262,21 @@ impl Session {
             && let Err(error) = self.db.remember_page(&p.hit.id, p.destination.as_ref())
         {
             eprintln!("Could not save reading position: {error}");
+        }
+        #[cfg(feature = "desktop")]
+        self.save_offset();
+    }
+
+    #[cfg(feature = "desktop")]
+    pub fn save_offset(&self) {
+        if let Some(p) = &self.current {
+            let pos = p.scroll.logical_scroll_top();
+            if let Err(e) = self
+                .db
+                .remember_offset(pos.item_ix, pos.offset_in_item.into())
+            {
+                eprintln!("Could not save scroll offset: {e}");
+            }
         }
     }
 
@@ -568,6 +621,28 @@ mod tests {
         assert!(picker.source.is_none());
         assert!(picker.results.is_empty());
         assert_eq!(picker.recent_count, 0);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(feature = "desktop")]
+    fn exact_offset_and_section_survive_reopen() -> Result<()> {
+        let mut s = Session::fixture_library(&["fidelity.quickref"], "bytes.Clone")?;
+        let p = s.current.as_ref().unwrap();
+        let block = p.outline_blocks[3].unwrap() + 1;
+        p.scroll.scroll_to(gpui::ListOffset {
+            item_ix: block,
+            offset_in_item: gpui::px(13.5),
+        });
+        s.save_offset();
+        let mut reopened = Session::load(s.root.clone())?;
+        reopened.resume()?;
+        let page = reopened.current.unwrap();
+        let pos = page.scroll.logical_scroll_top();
+        assert_eq!(pos.offset_in_item, gpui::px(13.5));
+        assert_eq!(page.active_row(pos.item_ix), Some(3));
+        s.follow_link("#map")?;
+        assert_eq!(s.db.last_offset()?.unwrap().1, 0.);
         Ok(())
     }
 
