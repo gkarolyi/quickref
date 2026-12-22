@@ -9,6 +9,7 @@ publish = false
 default = ["desktop"]
 desktop = [
     "dep:gpui", "dep:gpui_platform", "dep:gpui-base",
+    "dep:global-hotkey",
     "dep:tree-sitter-highlight", "dep:tree-sitter-rust", "dep:tree-sitter-go",
     "dep:tree-sitter-python", "dep:tree-sitter-javascript", "dep:tree-sitter-typescript",
     "dep:tree-sitter-bash", "dep:tree-sitter-c", "dep:tree-sitter-cpp", "dep:tree-sitter-java",
@@ -39,6 +40,9 @@ tree-sitter-html = { version = "0.23", optional = true }
 tree-sitter-css = { version = "0.25", optional = true }
 # Without font-kit, GPUI uses NoopTextSystem on macOS even in desktop builds.
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland"], optional = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+global-hotkey = { version = "0.8", optional = true }
 
 [[bin]]
 name = "quickref"
