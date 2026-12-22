@@ -108,6 +108,8 @@ impl Library {
                 name TEXT NOT NULL, folded TEXT NOT NULL, kind TEXT NOT NULL,
                 page TEXT NOT NULL, fragment TEXT
             );
+            -- Preserve installed IDs across removals, including in pre-CLI libraries.
+            CREATE TABLE IF NOT EXISTS symbol_sequence AS SELECT coalesce(max(id), 0) AS last_id FROM symbols;
             CREATE INDEX IF NOT EXISTS symbols_page ON symbols(source_key, page);
             CREATE INDEX IF NOT EXISTS symbols_browse ON symbols(source_key, folded);
             CREATE INDEX IF NOT EXISTS symbols_picker_browse ON symbols(folded);
@@ -234,9 +236,18 @@ impl Library {
         }
         let key = tx.last_insert_rowid();
         {
-            let mut insert = tx.prepare("INSERT INTO symbols(source_key,name,folded,kind,page,fragment) VALUES(?1,?2,?3,?4,?5,?6)")?;
+            // Reserve IDs under the same write transaction. An older desktop may
+            // also have inserted rows without advancing the sequence.
+            let mut id: i64 = tx.query_row(
+                "UPDATE symbol_sequence SET last_id = max(last_id, coalesce((SELECT max(id) FROM symbols), 0)) + ?1 RETURNING last_id - ?1",
+                [pack.symbols.len() as i64],
+                |row| row.get(0),
+            )?;
+            let mut insert = tx.prepare("INSERT INTO symbols(id,source_key,name,folded,kind,page,fragment) VALUES(?1,?2,?3,?4,?5,?6,?7)")?;
             for symbol in pack.symbols {
+                id += 1;
                 insert.execute(params![
+                    id,
                     key,
                     symbol.name,
                     symbol.name.to_lowercase(),
@@ -346,12 +357,24 @@ impl Library {
     /// treats colons literally; otherwise a known `source:query` prefix can scope
     /// all versions of a source without interfering with `Type::method`.
     pub fn search_picker(&self, query: &str, scope: Option<&Source>) -> Result<Vec<SymbolMatch>> {
+        self.search_picker_in(
+            query,
+            scope.map(|s| (s.id.as_str(), Some(s.version.as_str()))),
+        )
+    }
+
+    /// Apply an exact source ID and optional version before ranking and limiting.
+    pub fn search_picker_in(
+        &self,
+        query: &str,
+        scope: Option<(&str, Option<&str>)>,
+    ) -> Result<Vec<SymbolMatch>> {
         if query.len() > 4096 {
             return Ok(vec![]);
         }
         let mut query = query.trim();
-        let mut slug = scope.map(|s| s.id.as_str());
-        let version = scope.map(|s| s.version.as_str());
+        let mut slug = scope.map(|(id, _)| id);
+        let version = scope.and_then(|(_, version)| version);
         let sources;
         let mut slugs = None;
         if scope.is_none()

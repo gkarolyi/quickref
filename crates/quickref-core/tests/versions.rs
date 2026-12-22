@@ -63,3 +63,58 @@ fn scope_before_limit_and_remove_one_copy() {
     );
     assert!(pack.join("pages/api.html").is_file());
 }
+
+#[test]
+fn an_existing_library_never_reuses_removed_symbol_ids() {
+    let profile = tempfile::tempdir().unwrap();
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let mut library = Library::open(profile.path()).unwrap();
+    let orbit = library.import(&fixtures.join("orbit.quickref")).unwrap();
+    let id = library.search("rotate", None).unwrap()[0].id.clone();
+    drop(library);
+
+    // Simulate an index created before IDs were reserved across removals.
+    rusqlite::Connection::open(profile.path().join("library.sqlite3"))
+        .unwrap()
+        .execute("DROP TABLE symbol_sequence", [])
+        .unwrap();
+    let mut library = Library::open(profile.path()).unwrap();
+    assert!(library.document(&id, None).is_ok());
+    library.remove_version(&orbit.id, &orbit.version).unwrap();
+    drop(library);
+    let mut library = Library::open(profile.path()).unwrap();
+    library.import(&fixtures.join("rust.quickref")).unwrap();
+    assert!(library.document(&id, None).is_err());
+}
+
+#[test]
+fn simultaneous_imports_publish_only_one_copy() {
+    let profile = tempfile::tempdir().unwrap();
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/orbit.quickref");
+    let barrier = std::sync::Barrier::new(2);
+    let import = || {
+        let mut library = Library::open(profile.path()).unwrap();
+        barrier.wait();
+        library.import(&fixture)
+    };
+    let (first, second) = std::thread::scope(|scope| {
+        let worker = scope.spawn(import);
+        (import(), worker.join().unwrap())
+    });
+    let error = match (first, second) {
+        (Ok(_), Err(error)) | (Err(error), Ok(_)) => error,
+        other => panic!("expected one successful import, got {other:?}"),
+    };
+    assert!(error.to_string().contains("already installed"));
+    let library = Library::open(profile.path()).unwrap();
+    assert_eq!(library.sources().unwrap().len(), 1);
+    let id = &library.search("rotate", None).unwrap()[0].id;
+    assert!(library.document(id, None).is_ok());
+    assert_eq!(
+        fs::read_dir(profile.path().join("content"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
