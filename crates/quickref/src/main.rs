@@ -17,6 +17,26 @@ mod theme;
 use gpui_base::input::{self, InputEvent, InputState};
 use theme::*;
 
+type PickerIndex = futures::lock::Mutex<quickref_core::PickerCache>;
+
+// Only builders wait for the mutex. If another task owns the index, the
+// current keystroke gets a separate SQLite search, never a queued build.
+fn picker_lookup(
+    cache: &PickerIndex,
+    db: &quickref_core::Library,
+    query: &str,
+    source: Option<&quickref_core::Source>,
+) -> std::result::Result<(Vec<quickref_core::SymbolMatch>, bool), quickref_core::Error> {
+    let mut refresh = false;
+    if let Some(mut cache) = cache.try_lock() {
+        if let Some(results) = cache.search_if_ready(db, query, source)? {
+            return Ok((results, false));
+        }
+        refresh = true;
+    }
+    Ok((db.search_picker(query, source)?, refresh))
+}
+
 struct Reader {
     command: Option<usize>,
     command_input: gpui::Entity<InputState>,
@@ -40,7 +60,7 @@ struct Reader {
     find_input: gpui::Entity<InputState>,
     focus: FocusHandle,
     session: Session,
-    picker_cache: std::sync::Arc<futures::lock::Mutex<quickref_core::PickerCache>>,
+    picker_cache: std::sync::Arc<PickerIndex>,
     error: Option<String>,
 }
 
@@ -168,11 +188,7 @@ impl Reader {
             let db = quickref_core::Library::open_read_only(&root)
                 .map_err(|e| e.to_string())?
                 .ok_or("Missing library")?;
-            cache
-                .lock()
-                .await
-                .search(&db, &query, source.as_ref())
-                .map_err(|e| e.to_string())
+            picker_lookup(&cache, &db, &query, source.as_ref()).map_err(|e| e.to_string())
         });
         p.lookup = Some(cx.spawn(async move |reader, cx| {
             let result = work.await;
@@ -182,7 +198,9 @@ impl Reader {
                 };
                 p.lookup = None;
                 match result {
-                    Ok(results) => {
+                    Ok((results, refresh)) => {
+                        // Also catch external reinstalls with unchanged slug/version.
+                        this.session.picker_warm_pending |= refresh;
                         p.results = results;
                         p.selected = p.selected.min(p.results.len().saturating_sub(1));
                         p.scroll.scroll_to_item(p.selected);
@@ -233,6 +251,22 @@ impl Reader {
 
 impl Render for Reader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.session.picker_warm_pending) {
+            let cache = self.picker_cache.clone();
+            let root = self.session.root.clone();
+            // Defer until this draw has finished. Queued refreshes recheck the
+            // installed folders under the lock before doing any expensive work.
+            window.defer(cx, move |_, cx| {
+                cx.background_spawn(async move {
+                    let mut cache = cache.lock().await;
+                    if let Ok(Some(db)) = quickref_core::Library::open_read_only(&root) {
+                        // Warming is optional: a failed build leaves SQLite available.
+                        let _ = cache.warm(&db);
+                    }
+                })
+                .detach();
+            });
+        }
         if self.library.screen == Screen::Discover {
             self.load_catalogs(false, cx);
         }

@@ -37,12 +37,69 @@ struct Index {
 }
 
 impl PickerCache {
+    // Installed packs are immutable. Even a reinstall with the same slug and
+    // version gets a new folder. Source order supplies the SQL tie breaker.
+    fn installations(db: &Connection) -> Result<Vec<(i64, String)>> {
+        Ok(db
+            .prepare("SELECT key,folder FROM sources ORDER BY slug,version")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Build once per installation set, remembering over-budget decisions too.
+    /// Call on a background worker. A lookup need not wait for this operation.
+    pub fn warm(&mut self, library: &Library) -> Result<()> {
+        loop {
+            let tx = library.db.unchecked_transaction()?;
+            let installations = Self::installations(&tx)?;
+            if self.root == library.root && self.installations == installations {
+                return Ok(());
+            }
+            // Drop obsolete storage before allocating its replacement.
+            *self = Self::default();
+            let index = Index::load(&tx, &installations)?;
+            tx.commit()?;
+            // Validate against a fresh snapshot, not the one used for loading.
+            if Self::installations(&library.db)? == installations {
+                *self = Self {
+                    root: library.root.clone(),
+                    installations,
+                    index,
+                };
+                return Ok(());
+            }
+        }
+    }
+
+    /// Whether a usable index (rather than an over-budget decision) was built.
+    pub fn is_ready(&self) -> bool {
+        self.index.is_some()
+    }
+
     pub fn search(
         &mut self,
         library: &Library,
         query: &str,
         scope: Option<&Source>,
     ) -> Result<Vec<SymbolMatch>> {
+        if let Some(results) = self.search_if_ready(library, query, scope)? {
+            return Ok(results);
+        }
+        self.warm(library)?;
+        match self.search_if_ready(library, query, scope)? {
+            Some(results) => Ok(results),
+            None => library.search_picker(query, scope),
+        }
+    }
+
+    /// Never construct the index on this path. None requests a background
+    /// refresh; an empty result set is Some(vec![]).
+    pub fn search_if_ready(
+        &mut self,
+        library: &Library,
+        query: &str,
+        scope: Option<&Source>,
+    ) -> Result<Option<Vec<SymbolMatch>>> {
         if scope.is_some()
             || query.len() > 4096
             || query.trim().is_empty()
@@ -51,25 +108,15 @@ impl PickerCache {
                 .split_once(':')
                 .is_some_and(|(_, rest)| !rest.starts_with(':'))
         {
-            return library.search_picker(query, scope);
+            return library.search_picker(query, scope).map(Some);
         }
         let query = query.trim();
         let tx = library.db.unchecked_transaction()?;
-        // Installed packs are immutable; even a reinstall with the same slug
-        // and version gets a new folder. Ignore unrelated reader-state writes.
-        // Source order also supplies the SQL slug/version tie breaker.
-        let installations = tx
-            .prepare("SELECT key,folder FROM sources ORDER BY slug,version")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        if self.root != library.root || self.installations != installations {
-            self.index = None;
-            self.index = Index::load(&tx, &installations)?;
-            self.root = library.root.clone();
-            self.installations = installations;
+        if self.root != library.root || self.installations != Self::installations(&tx)? {
+            return Ok(None);
         }
         let Some(index) = &mut self.index else {
-            return library.search_picker(query, None);
+            return library.search_picker(query, None).map(Some);
         };
         let term = query.to_lowercase();
         let ids = index.top(query, &term);
@@ -83,7 +130,8 @@ impl PickerCache {
                 let ranges = symbol_search::ranges(&hit.name, query, &term);
                 Ok(SymbolMatch { hit, ranges })
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()
+            .map(Some)
     }
 }
 

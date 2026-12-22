@@ -81,15 +81,69 @@ fn cached_edits_match_sqlite_order_scope_and_highlights() {
         compare(&mut cache, &reader, query, None);
     }
     assert!(cache.index.is_some());
+    cache.warm(&reader).unwrap();
+    // A queued second warm-up must reuse the first index and its candidates.
+    assert_eq!(cache.index.as_ref().unwrap().previous, "missing");
     compare(&mut cache, &reader, "get", Some(scope));
     // Replace a pack between lookups, reusing the source key and version.
     writer.db.execute_batch("DELETE FROM symbols WHERE source_key=2;
         UPDATE sources SET folder='pack-new' WHERE key=2;
         INSERT INTO symbols(source_key,name,folded,kind,page) VALUES (2,'MissingNow','missingnow','Type','api.html');").unwrap();
+    assert!(
+        cache
+            .search_if_ready(&reader, "missingn", None)
+            .unwrap()
+            .is_none()
+    );
+    cache.warm(&reader).unwrap();
     compare(&mut cache, &reader, "missingn", None);
     compare(&mut cache, &reader, "get", None);
     // Same state as a pack set that exceeded the cache budget.
     cache.index = None;
     compare(&mut cache, &reader, "get", None);
     assert!(cache.index.is_none());
+}
+
+#[test]
+fn change_during_warmup_discards_the_old_snapshot() {
+    let profile = tempfile::tempdir().unwrap();
+    let writer = Library::open(profile.path()).unwrap();
+    writer.db.execute_batch("PRAGMA journal_mode=WAL;
+        INSERT INTO sources VALUES (1,'api','API','1','test','pack-old');
+        INSERT INTO symbols(source_key,name,folded,kind,page) VALUES (1,'Old','old','Type','api.html');").unwrap();
+    let reader = Library::open_read_only(profile.path()).unwrap().unwrap();
+    // Commit a replacement from a second connection exactly when the first
+    // snapshot's symbol is read, without sleeps or a timing-dependent race.
+    reader
+        .db
+        .create_scalar_function(
+            "replace_pack",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            move |ctx| {
+                let name: String = ctx.get(0)?;
+                if name == "Old" {
+                    writer.db.execute_batch(
+                        "BEGIN;
+                UPDATE sources SET folder='pack-new';
+                UPDATE symbols SET name='New',folded='new';
+                COMMIT;",
+                    )?;
+                }
+                Ok(name)
+            },
+        )
+        .unwrap();
+    reader
+        .db
+        .execute_batch(
+            "CREATE TEMP VIEW symbols AS
+        SELECT id,source_key,replace_pack(name) AS name FROM main.symbols",
+        )
+        .unwrap();
+    let mut cache = PickerCache::default();
+    cache.warm(&reader).unwrap();
+    let fresh = Library::open_read_only(profile.path()).unwrap().unwrap();
+    let hits = cache.search_if_ready(&fresh, "new", None).unwrap().unwrap();
+    assert_eq!(hits[0].hit.name, "New");
 }

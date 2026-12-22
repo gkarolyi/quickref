@@ -309,6 +309,9 @@ pub struct Session {
     pub sources: Vec<Source>,
     pub current: Option<Page>,
     pub picker: Option<Picker>,
+    /// Consumed by the reader after drawing startup or refreshed installations.
+    #[cfg(feature = "desktop")]
+    pub picker_warm_pending: bool,
     preferred_scope: Option<Source>,
     back: Vec<Page>,
     forward: Vec<Page>,
@@ -429,6 +432,8 @@ impl Session {
             forward: vec![],
             current: None,
             picker: None,
+            #[cfg(feature = "desktop")]
+            picker_warm_pending: true,
             preferred_scope,
             back: vec![],
         })
@@ -451,6 +456,10 @@ impl Session {
 
     pub fn refresh(&mut self) -> Result<()> {
         self.sources = self.db.sources()?;
+        #[cfg(feature = "desktop")]
+        {
+            self.picker_warm_pending = true;
+        }
         self.preferred_scope = self.db.picker_scope()?;
         let installed = |p: &Page| {
             self.sources
