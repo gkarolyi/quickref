@@ -64,6 +64,8 @@ quickref-cli help search
 
 These lookups work offline and don't change your history. `show` prints the full page with the symbol's fragment. IDs are local to this profile; search again after changing libraries or using an older desktop build. With `--json`, a search with no matches returns `[]`. Errors go to stderr with nonzero status.
 
+In a terminal, `show` opens long pages in `$PAGER` (default: `less -FX`; press `q` to quit). Use `show --no-pager <ID>` or set `PAGER=''` to disable paging. Short pages, redirected output and JSON print directly.
+
 ```sh
 quickref-cli discover rust --provider devdocs
 quickref-cli install devdocs rust    # provider and exact catalog ID from discover
@@ -71,7 +73,7 @@ quickref-cli install devdocs rust    # provider and exact catalog ID from discov
 
 Catalog discovery can access the network. Installation downloads and indexes a docset in the shared library. Refocus the desktop window to pick up new installations. Run `quickref-cli help <command>` for version selection, cache refresh and examples.
 
-To give an agent the [offline lookup skill](crates/quickref-cli/SKILL.md), save `quickref-cli skill` as `quickref/SKILL.md` in its skills directory. For example, if your agent uses `~/.agents/skills`:
+`quickref-cli skill` prints the [offline lookup skill](crates/quickref-cli/SKILL.md) with the installed CLI's `--help` output appended. Save it as `quickref/SKILL.md` in your agent's skills directory. For example, if your agent uses `~/.agents/skills`:
 
 ```sh
 mkdir -p ~/.agents/skills/quickref

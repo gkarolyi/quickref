@@ -1,4 +1,5 @@
 mod command;
+mod pager;
 mod text;
 
 use clap::ArgMatches;
@@ -16,6 +17,13 @@ fn main() -> ExitCode {
     let args = command::cli().get_matches();
     match run(&args) {
         Ok(output) => {
+            if let Some(show) = args.subcommand_matches("show")
+                && !args.get_flag("json")
+                && !show.get_flag("no-pager")
+                && pager::display(&output)
+            {
+                return ExitCode::SUCCESS;
+            }
             if let Err(error) = io::stdout().lock().write_all(output.as_bytes())
                 && error.kind() != io::ErrorKind::BrokenPipe
             {

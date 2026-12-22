@@ -40,7 +40,10 @@ pub fn cli() -> Command {
         .subcommand(Command::new("show")
             .about("Read an installed symbol's full page as plain text (offline)")
             .arg(value("id").value_name("ID").required(true).help("Symbol ID returned by search in this profile"))
-            .after_help("One page may cover multiple symbols. JSON includes the search fields (including\n\
+            .arg(Arg::new("no-pager").long("no-pager").action(ArgAction::SetTrue)
+                .help("Print directly instead of paging long pages ($PAGER, default: less -FX)"))
+            .after_help("Paging applies only to terminal text. Press q to quit less. Set PAGER='' to disable.\n\n\
+                One page may cover multiple symbols. JSON includes the search fields (including\n\
                 source_id), path, fragment (or null), attribution and text. If an older desktop\n\
                 changed the library, search again: a reused ID can point to a different symbol.\n\n\
                 Examples (replace the sample ID with your result):\n  quickref-cli show installed-42\n  quickref-cli show installed-42 --json"))
