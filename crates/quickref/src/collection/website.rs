@@ -41,6 +41,10 @@ enum Outcome {
 }
 
 impl Website {
+    pub(super) fn running(&self) -> bool {
+        self.job.is_some()
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<Reader>) -> Self {
         let url = cx.new(|cx| InputState::new(window, cx).placeholder("https://example.org/docs/"));
         cx.subscribe(&url, |reader, _, event: &InputEvent, cx| {
@@ -96,17 +100,18 @@ impl Reader {
             progress: None,
         });
         self.library.website.message = None;
-        self.library.busy = true;
         self.library.reset_focus = true;
-        self.library.status.clear();
-        self.error = None;
+        if !self.library.discovery.running() {
+            self.library.status.clear();
+            self.error = None;
+        }
         cx.notify();
         cancel
     }
 
     fn start_website(&mut self, cx: &mut Context<Self>) {
         let site = &self.library.website;
-        if self.library.busy || site.installed.is_some() {
+        if self.library.local_busy || site.running() || site.installed.is_some() {
             return;
         }
         let url = site.url.read(cx).value().trim().to_owned();
@@ -163,21 +168,17 @@ impl Reader {
     ) {
         let site = &mut self.library.website;
         let job = site.job.take().unwrap();
-        self.library.busy = false;
         match result {
             // A successful commit wins a cancellation race; never hide installed documentation.
             Ok(Outcome::Installed(report)) => {
-                self.error = self
-                    .session
-                    .refresh()
-                    .and_then(|()| {
-                        if self.session.welcome {
-                            self.session.finish_welcome()?;
-                        }
-                        Ok(())
-                    })
-                    .err()
-                    .map(|e| e.to_string());
+                if let Err(error) = self.session.refresh().and_then(|()| {
+                    if self.session.welcome {
+                        self.session.finish_welcome()?;
+                    }
+                    Ok(())
+                }) {
+                    self.error = Some(error.to_string());
+                }
                 site.installed = Some(report);
                 site.show_warnings = false;
                 site.form = None;
@@ -374,8 +375,8 @@ impl Reader {
 
     fn website_action(&self, title: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         primary("website-action", title)
-            .when(self.library.busy, |d| d.opacity(0.5).cursor_default())
-            .when(!self.library.busy, |d| {
+            .when(self.library.local_busy, |d| d.opacity(0.5).cursor_default())
+            .when(!self.library.local_busy, |d| {
                 d.on_click(cx.listener(|this, _, _, cx| this.start_website(cx)))
             })
     }

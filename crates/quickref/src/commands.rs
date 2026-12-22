@@ -11,7 +11,7 @@ use quickref_core::{Docset, Source};
 pub(super) struct Palette {
     scroll: UniformListScrollHandle,
     docsets_only: bool,
-    pub(super) open_after_install: bool,
+    pub(super) open_after_install: Option<Request>,
     pub(super) error: Option<String>,
 }
 
@@ -37,10 +37,15 @@ impl Row {
         &self,
         i: usize,
         selected: usize,
-        busy: bool,
+        reader: &Reader,
         cx: &mut Context<Reader>,
     ) -> Stateful<Div> {
-        let disabled = busy && matches!(self.command, Command::Install(_));
+        let pending = match &self.command {
+            Command::Install(job) => reader.library.discovery.install_label(job),
+            _ => None,
+        };
+        let disabled = pending.is_some()
+            || (reader.library.local_busy && matches!(self.command, Command::Install(_)));
         div()
             .id(("command", i))
             .debug_selector(|| format!("command-{i}"))
@@ -70,7 +75,11 @@ impl Row {
                     .truncate()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(self.detail.clone()),
+                    .child(if let Some(label) = pending {
+                        label.into()
+                    } else {
+                        self.detail.clone()
+                    }),
             )
             .when(disabled, |d| d.opacity(0.5))
             .when(!disabled, |d| {
@@ -211,7 +220,7 @@ impl Reader {
         cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) && this.command.is_some() {
                 this.library.palette.error = None;
-                this.library.palette.open_after_install = false;
+                this.library.palette.open_after_install = None;
                 this.select_command(0, cx);
             }
         })
@@ -237,7 +246,7 @@ impl Reader {
     }
     fn select_command(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.command != Some(index) {
-            self.library.palette.open_after_install = false;
+            self.library.palette.open_after_install = None;
         }
         self.command = Some(index);
         self.library
@@ -267,9 +276,9 @@ impl Reader {
                 self.load_catalog(matches!(cmd, Command::RefreshCatalog), cx);
             }
             Command::Install(request) => {
-                if !self.library.busy {
+                if !self.library.local_busy && !self.library.discovery.pending(&request) {
                     self.library.palette.error = None;
-                    self.library.palette.open_after_install = true;
+                    self.library.palette.open_after_install = Some(request.clone());
                     self.install(vec![request], cx);
                 }
             }
@@ -391,9 +400,7 @@ impl Reader {
                                 count,
                                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                                     range
-                                        .map(|i| {
-                                            rows[i].element(i, selected, this.library.busy, cx)
-                                        })
+                                        .map(|i| rows[i].element(i, selected, this, cx))
                                         .collect()
                                 }),
                             )
@@ -412,7 +419,7 @@ impl Reader {
                                 .child("Loading docset catalog…"),
                         )
                     })
-                    .when(self.library.busy, |d| {
+                    .when(self.library.local_busy || state.running(), |d| {
                         d.child(
                             div()
                                 .id("palette-progress")

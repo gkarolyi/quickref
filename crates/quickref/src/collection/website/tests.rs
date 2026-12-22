@@ -162,12 +162,72 @@ fn preview(cx: &mut VisualTestContext, view: &Entity<Reader>, mode: &str, scope:
 }
 
 #[gpui::test]
+async fn website_and_catalog_jobs_are_independent(cx: &mut TestAppContext) {
+    use crate::collection::Request;
+    let (mut cx, view) = setup(cx).await;
+    preview(&mut cx, &view, "site", "https://actualbudget.org/docs");
+    let cancel = view.update(&mut cx, |reader, cx| {
+        reader.preview_catalog();
+        let entries = &mut reader.library.discovery.entries;
+        let mut rails = entries[0].clone();
+        rails.name = "Ruby on Rails".into();
+        rails.id = "rails".into();
+        entries.push(rails);
+        let cancel = reader.begin_website(cx);
+        reader.switch(Screen::Discover);
+        cx.notify();
+        cancel
+    });
+    click(&mut cx, "download-0");
+    cx.simulate_keystrokes("ctrl-shift-p r a i l s enter enter");
+    view.update(&mut cx, |reader, cx| {
+        let rails = Request::catalog(&reader.library.discovery.entries[1]);
+        let go = Request::Popular("Go");
+        assert!(reader.library.website.running());
+        assert_eq!(
+            reader.library.discovery.install_label(&rails),
+            Some("Installing…")
+        );
+        reader.install(vec![go.clone(), go.clone()], cx);
+        assert_eq!(reader.library.discovery.install_label(&go), Some("Queued"));
+        reader.finish_preview_install(Err("Python failed".into()), cx);
+        assert_eq!(
+            reader.library.discovery.install_label(&go),
+            Some("Installing…")
+        );
+        assert!(reader.library.palette.error.is_none());
+        assert!(reader.library.palette.open_after_install.as_ref() == Some(&rails));
+        assert!(!cancel.load(Ordering::Relaxed));
+    });
+    cancel.store(true, Ordering::Relaxed);
+    cx.update(|window, cx| {
+        view.update(cx, |reader, cx| {
+            reader.finish_website(
+                Err(quickref_core::Error::Invalid("stopped".into())),
+                window,
+                cx,
+            );
+            assert!(reader.library.discovery.running());
+            reader.finish_preview_install(Err("Rails failed".into()), cx);
+            let error = reader.library.palette.error.as_deref().unwrap();
+            assert!(error.contains("Rails failed") && !error.contains("Python"));
+            reader.finish_preview_install(Err("Go failed".into()), cx);
+            assert!(!reader.library.busy());
+            assert_eq!(
+                reader.library.website.message.as_deref(),
+                Some("Cancelled.")
+            );
+        })
+    });
+}
+
+#[gpui::test]
 async fn website_preview_edits_retry_and_cancel(cx: &mut TestAppContext) {
     let (mut cx, view) = setup(cx).await;
     // An empty seed and invalid scope are both rejected by core before networking.
     click(&mut cx, "website-action");
     view.read_with(&cx, |reader, _| {
-        assert!(!reader.library.busy);
+        assert!(!reader.library.busy());
         assert!(reader.library.website.message.is_some());
     });
     preview(&mut cx, &view, "site", "https://example.org/docs");
@@ -183,7 +243,7 @@ async fn website_preview_edits_retry_and_cancel(cx: &mut TestAppContext) {
     click(&mut cx, "website-action");
     let cancel = view.update(&mut cx, |reader, cx| {
         let site = &reader.library.website;
-        assert!(!reader.library.busy && site.message.is_some());
+        assert!(!reader.library.busy() && site.message.is_some());
         let plan = site.form.as_ref().unwrap().plan(cx);
         assert_eq!(plan.scope, "not a URL");
         assert_eq!(plan.version, "2");
@@ -203,13 +263,13 @@ async fn website_preview_edits_retry_and_cancel(cx: &mut TestAppContext) {
     assert!(cancel.load(Ordering::Relaxed));
     cx.update(|window, cx| {
         view.update(cx, |reader, cx| {
-            assert!(reader.library.busy);
+            assert!(reader.library.busy());
             reader.finish_website(
                 Err(quickref_core::Error::Invalid("stopped".into())),
                 window,
                 cx,
             );
-            assert!(!reader.library.busy);
+            assert!(!reader.library.busy());
             assert_eq!(
                 reader.library.website.message.as_deref(),
                 Some("Cancelled.")
@@ -276,7 +336,7 @@ async fn website_success_refreshes_and_opens_the_installed_copy(cx: &mut TestApp
             };
             reader.finish_website(Ok(Outcome::Installed(report)), window, cx);
             assert_eq!(reader.session.sources.len(), 1);
-            assert!(!reader.library.busy);
+            assert!(!reader.library.busy());
             assert_eq!(reader.library.screen, Screen::Import);
         })
     });

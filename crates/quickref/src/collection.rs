@@ -30,10 +30,16 @@ pub struct Collection {
     website: website::Website,
     pub(super) palette: Palette,
     pub(super) status: String,
-    pub(super) busy: bool,
+    pub(super) local_busy: bool,
 }
 
 impl Collection {
+    // Local file operations and removals remain exclusive. Website and
+    // DevDocs jobs have independent progress and may run alongside each other.
+    fn busy(&self) -> bool {
+        self.local_busy || self.website.running() || self.discovery.running()
+    }
+
     pub fn new(session: &Session, window: &mut Window, cx: &mut Context<Reader>) -> Self {
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter installed documentation"));
@@ -56,7 +62,7 @@ impl Collection {
             reset_focus: false,
             pending_removal: None,
             status: String::new(),
-            busy: false,
+            local_busy: false,
         }
     }
 }
@@ -461,7 +467,7 @@ impl Reader {
                     .mt_3()
                     .flex()
                     .gap_3()
-                    .when(self.library.busy, |d| d.opacity(0.5))
+                    .when(self.library.busy(), |d| d.opacity(0.5))
                     .child(
                         button("choose-folder", "Choose folder…")
                             .on_click(cx.listener(|this, _, _, cx| this.choose_path(true, cx))),
@@ -534,7 +540,7 @@ impl Reader {
                         .p_1()
                         .text_color(rgb(MUTED))
                         .child("×")
-                        .when(!self.library.busy, |d| {
+                        .when(!self.library.busy(), |d| {
                             d.cursor_pointer()
                                 .hover(|d| d.bg(rgb(PANEL)).text_color(rgb(ERROR)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -575,11 +581,11 @@ impl Reader {
                     .debug_selector(|| "confirm-remove".into())
                     .text_color(rgb(ERROR))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.library.busy {
+                        if this.library.busy() {
                             return;
                         }
                         this.library.pending_removal = None;
-                        this.library.busy = true;
+                        this.library.local_busy = true;
                         this.library.status = "Removing offline copy…".into();
                         let root = this.session.root.clone();
                         let source = source.clone();
@@ -590,7 +596,7 @@ impl Reader {
                         cx.spawn(async move |this, cx| {
                             let result = task.await;
                             let _ = this.update(cx, |this, cx| {
-                                this.library.busy = false;
+                                this.library.local_busy = false;
                                 this.library.status.clear();
                                 this.error = this
                                     .session
@@ -608,7 +614,7 @@ impl Reader {
     }
 
     fn choose_path(&mut self, directories: bool, cx: &mut Context<Self>) {
-        if self.library.busy {
+        if self.library.busy() {
             return;
         }
         let dialog = cx.prompt_for_paths(PathPromptOptions {
@@ -636,10 +642,10 @@ impl Reader {
     }
 
     fn import(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if self.library.busy {
+        if self.library.busy() {
             return;
         }
-        self.library.busy = true;
+        self.library.local_busy = true;
         self.library.status = "Importing documentation…".into();
         self.error = None;
         cx.notify();
@@ -651,7 +657,7 @@ impl Reader {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.library.busy = false;
+                this.library.local_busy = false;
                 this.library.status.clear();
                 match result {
                     Ok(source) => {
@@ -707,7 +713,7 @@ mod tests {
         cx.simulate_keystrokes("ctrl-shift-p down down enter p y t h o n enter");
         assert!(cx.debug_bounds("command-0").is_none());
         view.update(&mut cx, |reader, cx| {
-            assert!(!reader.library.busy);
+            assert!(!reader.library.busy());
             let catalog = &mut reader.library.discovery;
             let mut older = catalog.entries.last().unwrap().clone();
             older.id = "python~3.12".into();
@@ -719,7 +725,7 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes("enter down");
         view.update(&mut cx, |reader, cx| {
-            assert!(reader.library.busy);
+            assert!(reader.library.busy());
             let source = reader.session.sources[0].clone();
             reader.finish_preview_install(Ok(source), cx);
             assert_eq!(reader.command, Some(1));

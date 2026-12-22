@@ -19,7 +19,7 @@ const POPULAR: &[(&str, &str)] = &[
 #[derive(Default)]
 struct Batch {
     queued: std::collections::VecDeque<Request>,
-    active: usize,
+    active: Vec<Request>,
     ready: Vec<Source>,
     failures: Vec<String>,
 }
@@ -35,6 +35,24 @@ pub(crate) struct Discovery {
 }
 
 impl Discovery {
+    pub(crate) fn running(&self) -> bool {
+        !self.batch.active.is_empty() || !self.batch.queued.is_empty()
+    }
+
+    pub(crate) fn pending(&self, request: &Request) -> bool {
+        self.install_label(request).is_some()
+    }
+
+    pub(crate) fn install_label(&self, request: &Request) -> Option<&'static str> {
+        if self.batch.active.iter().any(|job| job.overlaps(request)) {
+            Some("Installing…")
+        } else if self.batch.queued.iter().any(|job| job.overlaps(request)) {
+            Some("Queued")
+        } else {
+            None
+        }
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<Reader>) -> Self {
         let filter = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search languages, frameworks and tools")
@@ -70,13 +88,23 @@ impl Discovery {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Request {
     Popular(&'static str),
     Exact { id: String, name: String },
 }
 
 impl Request {
+    fn overlaps(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Exact { id: a, .. }, Self::Exact { id: b, .. }) => a == b,
+            // Popular requests resolve a version only after loading the catalog.
+            (Self::Popular(a), Self::Exact { name, .. })
+            | (Self::Exact { name, .. }, Self::Popular(a)) => a.eq_ignore_ascii_case(name),
+            _ => self == other,
+        }
+    }
+
     pub(crate) fn catalog(doc: &Docset) -> Self {
         Self::Exact {
             id: doc.id.clone(),
@@ -126,7 +154,8 @@ impl Reader {
             .filter(|(name, _)| name.to_lowercase().contains(&query))
             .collect::<Vec<_>>();
         let count = self.selected_count();
-        let can_install = count > 0 && !self.library.busy;
+        let available = |name| !self.library.local_busy && !state.pending(&Request::Popular(name));
+        let can_install = state.choices.iter().copied().any(available);
         let panel =
             div()
                 .w_full()
@@ -213,7 +242,7 @@ impl Reader {
                                             d.bg(rgb(BLUE)).text_color(rgb(BG)).child("✓")
                                         }),
                                 )
-                                .when(!self.library.busy, |d| {
+                                .when(available(name), |d| {
                                     d.cursor_pointer()
                                         .hover(|d| d.border_color(rgb(BLUE)))
                                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -436,6 +465,8 @@ impl Reader {
                         let versions = self.installed_versions(&doc.id);
                         let installed = versions.contains(&doc.version.as_str());
                         let request = Request::catalog(doc);
+                        let label_install = state.install_label(&request);
+                        let pending = label_install.is_some();
                         div()
                             .flex()
                             .gap_3()
@@ -460,15 +491,20 @@ impl Reader {
                             .child(
                                 button(
                                     ("download", i),
-                                    if installed { "Installed" } else { "Install" },
+                                    if installed {
+                                        "Installed"
+                                    } else {
+                                        label_install.unwrap_or("Install")
+                                    },
                                 )
                                 .when(installed, |d| d.text_color(rgb(CYAN)))
-                                .when(!installed && !self.library.busy, |d| {
+                                .debug_selector(|| format!("download-{i}"))
+                                .when(!installed && !pending && !self.library.local_busy, |d| {
                                     d.on_click(cx.listener(move |this, _, _, cx| {
                                         this.install(vec![request.clone()], cx)
                                     }))
                                 })
-                                .when(self.library.busy, |d| d.opacity(0.5)),
+                                .when(pending || self.library.local_busy, |d| d.opacity(0.5)),
                             )
                     })),
             )
@@ -506,21 +542,25 @@ impl Reader {
     }
 
     pub(crate) fn install(&mut self, jobs: Vec<Request>, cx: &mut Context<Self>) {
-        if self.library.busy || jobs.is_empty() {
+        if self.library.local_busy || jobs.is_empty() {
             return;
         }
-        self.library.busy = true;
-        self.library.status = "Preparing downloads…".into();
-        self.error = None;
-        cx.notify();
-        self.library.discovery.batch = Batch {
-            queued: jobs.into(),
-            ..Default::default()
-        };
-        // Cap simultaneous downloads and page indexing.
-        for _ in 0..2 {
+        let state = &mut self.library.discovery;
+        if !state.running() {
+            state.batch = Batch::default();
+            self.error = None;
+            self.library.status = "Preparing downloads…".into();
+        }
+        for job in jobs {
+            if !state.pending(&job) {
+                state.batch.queued.push_back(job);
+            }
+        }
+        // Keep the two-worker limit across successive UI submissions.
+        for _ in state.batch.active.len()..2 {
             self.start_next(cx);
         }
+        cx.notify();
     }
 
     fn start_next(&mut self, cx: &mut Context<Self>) {
@@ -528,7 +568,7 @@ impl Reader {
         let Some(job) = batch.queued.pop_front() else {
             return;
         };
-        batch.active += 1;
+        batch.active.push(job.clone());
         // Offline GPUI fixtures complete the same job explicitly, without a network request.
         #[cfg(all(test, feature = "ui-tests"))]
         if self.session.offline_fixture() {
@@ -536,6 +576,7 @@ impl Reader {
         }
         let root = self.session.root.clone();
         let (tx, mut rx) = mpsc::channel::<String>(1);
+        let request = job.clone();
         let task = cx.background_spawn(async move {
             let mut db = Library::open(&root).map_err(|e| e.to_string())?;
             let mut tx = tx;
@@ -584,7 +625,7 @@ impl Reader {
                 }
             }
             let result = task.await;
-            let _ = this.update(cx, |this, cx| this.finish_install(result, cx));
+            let _ = this.update(cx, |this, cx| this.finish_install(request, result, cx));
         })
         .detach();
     }
@@ -596,13 +637,24 @@ impl Reader {
         cx: &mut Context<Self>,
     ) {
         assert!(self.session.offline_fixture());
-        self.finish_install(result.map(|source| (source.name.clone(), source)), cx);
+        let request = self.library.discovery.batch.active[0].clone();
+        self.finish_install(
+            request,
+            result.map(|source| (source.name.clone(), source)),
+            cx,
+        );
     }
 
-    fn finish_install(&mut self, result: Result<(String, Source), String>, cx: &mut Context<Self>) {
+    fn finish_install(
+        &mut self,
+        request: Request,
+        result: Result<(String, Source), String>,
+        cx: &mut Context<Self>,
+    ) {
         let state = &mut self.library.discovery;
         let batch = &mut state.batch;
-        batch.active -= 1;
+        batch.active.retain(|job| job != &request);
+        let previous_failures = batch.failures.len();
         match result {
             Ok((name, source)) => {
                 state.choices.remove(name.as_str());
@@ -619,22 +671,24 @@ impl Reader {
             }
             Err(e) => batch.failures.push(e),
         }
-        self.library.busy = batch.active > 0 || !batch.queued.is_empty();
         self.library.status = format!(
             "{} ready · {} remaining",
             batch.ready.len(),
-            batch.active + batch.queued.len()
+            batch.active.len() + batch.queued.len()
         );
-        if std::mem::take(&mut self.library.palette.open_after_install) && self.command.is_some() {
-            if !batch.failures.is_empty() {
+        if self.library.palette.open_after_install.as_ref() == Some(&request)
+            && self.command.is_some()
+        {
+            self.library.palette.open_after_install = None;
+            if batch.failures.len() > previous_failures {
                 self.library.palette.error = Some(format!(
                     "{} · Choose Install again to retry.",
-                    batch.failures.join(" · ")
+                    batch.failures[previous_failures..].join(" · ")
                 ));
-            } else if let Some(source) = batch.ready.first().cloned() {
+            } else if let Some(source) = batch.ready.last().cloned() {
                 self.open_from_palette(&source);
             }
-        } else if !batch.failures.is_empty() {
+        } else if batch.failures.len() > previous_failures {
             self.error = Some(batch.failures.join(" · "));
         }
         self.start_next(cx);
