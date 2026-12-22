@@ -40,6 +40,7 @@ struct Reader {
     find_input: gpui::Entity<InputState>,
     focus: FocusHandle,
     session: Session,
+    picker_cache: std::sync::Arc<futures::lock::Mutex<quickref_core::PickerCache>>,
     error: Option<String>,
 }
 
@@ -162,11 +163,15 @@ impl Reader {
         p.commit_pending = false;
         p.query = query.clone();
         let root = self.session.root.clone();
+        let cache = self.picker_cache.clone();
         let work = cx.background_spawn(async move {
             let db = quickref_core::Library::open_read_only(&root)
                 .map_err(|e| e.to_string())?
                 .ok_or("Missing library")?;
-            db.search_picker(&query, source.as_ref())
+            cache
+                .lock()
+                .await
+                .search(&db, &query, source.as_ref())
                 .map_err(|e| e.to_string())
         });
         p.lookup = Some(cx.spawn(async move |reader, cx| {
@@ -557,6 +562,7 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             find_input: Reader::make_find_input(window, cx),
             unified_titlebar: cfg!(target_os = "macos"),
             session,
+            picker_cache: Default::default(),
             focus,
             error: None,
         }

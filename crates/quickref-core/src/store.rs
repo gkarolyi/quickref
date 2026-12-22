@@ -1,3 +1,6 @@
+mod picker_cache;
+pub use picker_cache::PickerCache;
+
 use crate::{
     LocalTarget, Result, SymbolMatch, archive, at, format, invalid, render, symbol_search,
 };
@@ -9,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+
+const PICKER_LIMIT: usize = 40;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Source {
@@ -443,7 +448,7 @@ impl Library {
         let mut stmt = self.db.prepare_cached(&format!(
             "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug{ranking}
              FROM sources s JOIN symbols i {scan} ON s.key=i.source_key
-             WHERE {filter} {eligible} ORDER BY {order} LIMIT 40"
+             WHERE {filter} {eligible} ORDER BY {order} LIMIT {PICKER_LIMIT}"
         ))?;
         let mut bindings: Vec<(&str, &dyn rusqlite::ToSql)> = Vec::with_capacity(4);
         if !term.is_empty() {
