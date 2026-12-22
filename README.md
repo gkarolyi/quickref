@@ -21,16 +21,19 @@ mise install
 mise run install
 ```
 
-This installs `QuickRef.app` in `~/Applications` on macOS or `quickref` in `~/.local/bin` on Linux. Set `QUICKREF_INSTALL_DIR` to install elsewhere. To update, check out the release you want and rerun the install task. Windows packaging and support are not verified for this release.
+`mise run install` installs `QuickRef.app` in `~/Applications` on macOS or `quickref` in `~/.local/bin` on Linux. Both platforms also install `quickref-cli` in `~/.local/bin`; add that directory to your `PATH`. Set `QUICKREF_INSTALL_DIR` to put both in a different directory. To update, check out the release you want and rerun the install task. Windows packaging and support are not verified for this release.
 
 ## Use QuickRef
 
 First launch starts with an empty library. Install popular docsets from onboarding, use **Settings → Discover** to browse the DevDocs and Dash catalogs, or **Settings → Import** to open a local pack. Downloads require a connection; installed documentation works offline.
 
+To open or install a docset without leaving the reader, press **⌘Shift+P / Ctrl+Shift+P** and type its name. Pick **Open** for an installed version. If the catalogs haven't loaded yet, select **Search docset catalogs** to load DevDocs and Dash, then choose **Install**. The palette shows progress and opens the new docset when ready. Esc dismisses the palette without cancelling a download or switching pages when it finishes.
+
 With documentation installed, QuickRef opens global search over the last page you viewed. Press Esc to resume reading. Click the docset name in the outline to browse installed versions. **Settings → Help** lists keyboard shortcuts.
 
 | Shortcut (macOS / Linux) | Action |
 | --- | --- |
+| Control+Option+Space / Ctrl+Alt+Space | [Summon the running app](docs/shortcut.md) and search globally (macOS and Linux/X11) |
 | ⌘L / Ctrl+L | Search all installed docsets |
 | ⌘K / Ctrl+K | Search the current docset version |
 | Tab | Accept a suggested scope or choose among matching docsets and versions |
@@ -47,6 +50,34 @@ Search also accepts `source:query`. The picker favors exact matches, highlights 
 
 See [reader behavior and limits](docs/native-reader.md), [pack authoring](docs/packs.md), and [planned work](TODO.md).
 
+## Terminal and agents
+
+`quickref-cli` uses the same `QUICKREF_HOME` as the desktop app, even when the app isn't running. For a terminal-only build, run `mise exec -- cargo build --release --locked -p quickref-cli`.
+
+```sh
+quickref-cli list
+quickref-cli search 'HashMap::entry' --limit 5
+quickref-cli show installed-9         # substitute a result ID from search
+quickref-cli search 'get' --source rust --json  # use a source ID from list
+quickref-cli help search
+```
+
+These lookups work offline and don't change your history. `show` prints the full page with the symbol's fragment. IDs are local to this profile; search again after changing libraries or using an older desktop build. With `--json`, a search with no matches returns `[]`. Errors go to stderr with nonzero status.
+
+```sh
+quickref-cli discover rust --provider devdocs
+quickref-cli install devdocs rust    # provider and exact catalog ID from discover
+```
+
+Catalog discovery can access the network. Installation downloads and indexes a docset in the shared library. Refocus the desktop window to pick up new installations. Run `quickref-cli help <command>` for version selection, cache refresh and examples.
+
+To give an agent the [offline lookup skill](crates/quickref-cli/SKILL.md), save `quickref-cli skill` as `quickref/SKILL.md` in its skills directory. For example, if your agent uses `~/.agents/skills`:
+
+```sh
+mkdir -p ~/.agents/skills/quickref
+quickref-cli skill > ~/.agents/skills/quickref/SKILL.md
+```
+
 ## Develop
 
 After `mise trust && mise install`, fetch dependencies once with `mise run setup`:
@@ -57,7 +88,7 @@ mise run check         # formatting, core tests, simulated GPUI interaction
 mise run render        # render offline screenshots into artifacts/gpui/
 mise run bench:search  # offline search-latency benchmark
 mise run bench:paint   # headless key-to-paint benchmark
-mise run build         # release binary at target/release/quickref
+mise run build         # target/release/{quickref,quickref-cli}
 ```
 
 Core import and safety tests use bundled offline fixtures. Headless GPUI captures on Linux need a Vulkan implementation and fonts (for example, `mesa-vulkan-drivers` and `fonts-dejavu-core`). If available, the render task selects Lavapipe; set `VK_DRIVER_FILES` to override that choice. These captures do not test native OS integration or hardware performance.
