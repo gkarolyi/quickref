@@ -9,7 +9,7 @@ mod symbol_search;
 
 pub use format::{Manifest, build_pack, validate_pack};
 pub use links::{DocumentLink, LocalTarget};
-pub use remote::{DASH, DEVDOCS, Docset, DocsetVersion};
+pub use remote::{DEVDOCS, Docset, DocsetVersion};
 pub use store::{BrowsePage, Document, Hit, Library, PickerCache, Source};
 pub use symbol_search::SymbolMatch;
 

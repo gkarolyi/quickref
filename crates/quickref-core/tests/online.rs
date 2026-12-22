@@ -50,22 +50,3 @@ fn installs_and_opens_devdocs_rails() {
         .unwrap();
     assert!(!library.document(&hit.id, None).unwrap().html.is_empty());
 }
-
-#[test]
-#[ignore = "needs a network connection"]
-fn installs_the_dash_ruby_documentation() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut library = library(&temp.path().join("app"));
-    let catalog = library.catalog(remote::DASH, false).unwrap();
-    assert!(catalog.iter().any(|docset| docset.id == "Ruby_3"));
-    let versions = library.versions(remote::DASH, "Ruby_3").unwrap();
-    assert!(!versions.is_empty());
-    assert!(versions.iter().all(|version| version.id.starts_with("3.")));
-    let source = library
-        .install_docset(remote::DASH, "Ruby_3", None)
-        .expect("Dash Ruby documentation");
-    assert_eq!(source.name, "Ruby 3");
-    assert_eq!(source.version, versions[0].id);
-    let hits = library.search("Array", Some(&source.id)).unwrap();
-    assert!(!hits.is_empty(), "no symbols were indexed");
-}

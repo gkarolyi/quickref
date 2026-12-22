@@ -1,14 +1,6 @@
-//! Browse and install documentation from free, open sources.
-//!
-//! Two providers are supported:
-//!
-//! * `devdocs` reads the public catalog of [devdocs.io](https://devdocs.io) and
-//!   downloads the raw documentation pages and search index it publishes.
-//! * `dash` reads the docset feeds that [Dash](https://kapeli.com/dash) and
-//!   [Zeal](https://zealdocs.org) use, and downloads the same `.docset`
-//!   archives that Dash installs.
+//! Browse and install documentation from [DevDocs](https://devdocs.io).
 use crate::store::{Library, Source};
-use crate::{Error, Result, archive, at, format, http, invalid};
+use crate::{Result, at, format, http, invalid};
 use scraper::Html;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -20,14 +12,9 @@ use std::{
 
 /// The devdocs.io provider.
 pub const DEVDOCS: &str = "devdocs";
-/// The Dash and Zeal docset feed provider.
-pub const DASH: &str = "dash";
 
 const DEVDOCS_CATALOG: &str = "https://devdocs.io/docs.json";
 const DEVDOCS_DOCUMENTS: &str = "https://documents.devdocs.io";
-const DASH_MANIFEST: &str = "https://raw.githubusercontent.com/zealdocs/backend/main/docsets.json";
-const DASH_CATALOG: &str = "https://api.zealdocs.org/v1/docsets";
-const DASH_FEEDS: &str = "https://kapeli.com/feeds";
 
 /// How long a downloaded catalog stays fresh.
 const CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -56,14 +43,14 @@ pub struct Docset {
 /// One installable version of a documentation set.
 #[derive(Clone, Debug, Serialize)]
 pub struct DocsetVersion {
-    /// The identifier to request, a slug for devdocs and a version for Dash.
+    /// The exact DevDocs slug to request.
     pub id: String,
     /// The label to show in the version list.
     pub label: String,
 }
 
 /// Progress for an individual install. Byte counts are per HTTP response, not
-/// estimates for the whole install; a fallback download starts at zero again.
+/// estimates for the whole install.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 pub enum InstallProgress {
@@ -81,7 +68,6 @@ pub enum InstallProgress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DownloadPart {
-    Archive,
     Pages,
     SymbolIndex,
 }
@@ -105,26 +91,6 @@ struct DevDocsEntry {
 }
 
 #[derive(Deserialize)]
-struct DashManifestEntry {
-    title: Option<String>,
-    source: Option<String>,
-    #[serde(rename = "versionPrefix")]
-    version_prefix: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct DashCatalogEntry {
-    name: String,
-    title: String,
-    #[serde(default)]
-    versions: Vec<Option<String>>,
-    #[serde(default)]
-    icon: Option<String>,
-    #[serde(default)]
-    size: Option<u64>,
-}
-
-#[derive(Deserialize)]
 pub struct DevDocsIndex {
     #[serde(default)]
     pub entries: Vec<DevDocsIndexEntry>,
@@ -136,86 +102,6 @@ pub struct DevDocsIndexEntry {
     pub path: String,
     #[serde(default, rename = "type")]
     pub kind: String,
-}
-
-/// The versions and download locations published by a Dash docset feed.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DashFeed {
-    pub latest: String,
-    pub versions: Vec<String>,
-    pub urls: Vec<String>,
-}
-
-fn text(element: ego_tree::NodeRef<'_, scraper::Node>) -> String {
-    element
-        .descendants()
-        .filter_map(|node| node.value().as_text())
-        .map(|text| text.text.to_string())
-        .collect::<String>()
-        .trim()
-        .to_string()
-}
-
-/// Parse a Dash docset feed.
-///
-/// The feed is XML, but it only uses elements and text, so the HTML parser
-/// reads it faithfully enough for the handful of values QuickRef needs.
-pub fn parse_feed(xml: &str) -> DashFeed {
-    let document = Html::parse_document(xml);
-    let mut feed = DashFeed::default();
-    let mut entry = None;
-    for node in document.tree.root().descendants() {
-        if let Some(element) = node.value().as_element()
-            && element.name() == "entry"
-            && entry.is_none()
-        {
-            entry = Some(node);
-        }
-    }
-    let Some(entry) = entry else {
-        return feed;
-    };
-    for child in entry.children() {
-        let Some(element) = child.value().as_element() else {
-            continue;
-        };
-        match element.name() {
-            "version" if feed.latest.is_empty() => feed.latest = text(child),
-            "url" => {
-                let value = text(child);
-                if !value.is_empty() {
-                    feed.urls.push(value);
-                }
-            }
-            "other-versions" => {
-                for version in child.descendants() {
-                    let Some(element) = version.value().as_element() else {
-                        continue;
-                    };
-                    if element.name() != "version" {
-                        continue;
-                    }
-                    let mut name = String::new();
-                    for named in version.children() {
-                        if let Some(element) = named.value().as_element()
-                            && element.name() == "name"
-                        {
-                            name = text(named);
-                        }
-                    }
-                    if !name.is_empty() {
-                        feed.versions.push(name);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    if !feed.latest.is_empty() {
-        feed.versions.retain(|version| version != &feed.latest);
-        feed.versions.insert(0, feed.latest.clone());
-    }
-    feed
 }
 
 /// Turn a devdocs.io slug into a stable source identifier.
@@ -261,14 +147,9 @@ pub fn devdocs_page(path: &str) -> Option<String> {
     format::safe_path(&page).then_some(page)
 }
 
-fn cached(
-    root: &Path,
-    key: &str,
-    refresh: bool,
-    load: impl FnOnce() -> Result<Vec<u8>>,
-) -> Result<Vec<u8>> {
+fn cached_catalog(root: &Path, refresh: bool) -> Result<Vec<u8>> {
     let directory = root.join("cache");
-    let path = directory.join(format!("{key}.json"));
+    let path = directory.join("devdocs-catalog.json");
     if !refresh
         && let Ok(meta) = fs::metadata(&path)
         && let Ok(modified) = meta.modified()
@@ -279,7 +160,7 @@ fn cached(
     {
         return Ok(bytes);
     }
-    let bytes = load()?;
+    let bytes = http::get(DEVDOCS_CATALOG, http::MAX_METADATA)?;
     at(&directory, fs::create_dir_all(&directory))?;
     // Another client may be reading the catalog during a refresh. Publish only
     // complete responses; a failed cache write still leaves the old one intact.
@@ -291,47 +172,36 @@ fn cached(
     Ok(bytes)
 }
 
+fn require_devdocs(provider: &str) -> Result<()> {
+    if provider != DEVDOCS {
+        return Err(invalid(format!("Unknown documentation source: {provider}")));
+    }
+    Ok(())
+}
+
 impl Library {
-    /// List the documentation sets offered by a provider.
+    /// List the documentation sets offered by DevDocs.
     pub fn catalog(&self, provider: &str, refresh: bool) -> Result<Vec<Docset>> {
-        match provider {
-            DEVDOCS => self.devdocs_catalog(refresh),
-            DASH => self.dash_catalog(refresh),
-            other => Err(invalid(format!("Unknown documentation source: {other}"))),
-        }
+        require_devdocs(provider)?;
+        self.devdocs_catalog(refresh)
     }
 
     /// List the installable versions of one documentation set.
     pub fn versions(&self, provider: &str, id: &str) -> Result<Vec<DocsetVersion>> {
-        match provider {
-            DEVDOCS => {
-                let entries = self.devdocs_entries(false)?;
-                let name = devdocs_name(id, &entries);
-                Ok(entries
-                    .iter()
-                    .filter(|entry| entry.name == name)
-                    .map(|entry| DocsetVersion {
-                        id: entry.slug.clone(),
-                        label: devdocs_label(entry),
-                    })
-                    .collect())
-            }
-            DASH => {
-                let (_, feed) = self.dash_feed(id)?;
-                Ok(feed
-                    .versions
-                    .iter()
-                    .map(|version| DocsetVersion {
-                        id: version.clone(),
-                        label: version.clone(),
-                    })
-                    .collect())
-            }
-            other => Err(invalid(format!("Unknown documentation source: {other}"))),
-        }
+        require_devdocs(provider)?;
+        let entries = self.devdocs_entries(false)?;
+        let name = devdocs_name(id, &entries);
+        Ok(entries
+            .iter()
+            .filter(|entry| entry.name == name)
+            .map(|entry| DocsetVersion {
+                id: entry.slug.clone(),
+                label: devdocs_label(entry),
+            })
+            .collect())
     }
 
-    /// Download and install a documentation set.
+    /// Install an exact DevDocs slug. Versions are encoded in the slug; pass `None` for `version`.
     pub fn install_docset(
         &mut self,
         provider: &str,
@@ -349,18 +219,16 @@ impl Library {
         version: Option<&str>,
         mut progress: impl FnMut(InstallProgress),
     ) -> Result<Source> {
-        progress(InstallProgress::Preparing);
-        match provider {
-            DEVDOCS => self.install_devdocs(id, &mut progress),
-            DASH => self.install_dash(id, version, &mut progress),
-            other => Err(invalid(format!("Unknown documentation source: {other}"))),
+        require_devdocs(provider)?;
+        if version.is_some() {
+            return Err(invalid("DevDocs versions are part of the catalog ID"));
         }
+        progress(InstallProgress::Preparing);
+        self.install_devdocs(id, &mut progress)
     }
 
     fn devdocs_entries(&self, refresh: bool) -> Result<Vec<DevDocsEntry>> {
-        let bytes = cached(&self.root, "devdocs-catalog", refresh, || {
-            http::get(DEVDOCS_CATALOG, http::MAX_METADATA)
-        })?;
+        let bytes = cached_catalog(&self.root, refresh)?;
         serde_json::from_slice(&bytes)
             .map_err(|e| invalid(format!("devdocs.io returned an unexpected catalog: {e}")))
     }
@@ -380,139 +248,6 @@ impl Library {
                 attribution: entry.attribution.as_deref().map(attribution),
             })
             .collect())
-    }
-
-    fn dash_manifest(&self, refresh: bool) -> Result<HashMap<String, DashManifestEntry>> {
-        let bytes = cached(&self.root, "dash-manifest", refresh, || {
-            http::get(DASH_MANIFEST, http::MAX_METADATA)
-        })?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| invalid(format!("The Dash manifest is unexpected: {e}")))
-    }
-
-    fn dash_catalog_entries(&self, refresh: bool) -> Result<HashMap<String, DashCatalogEntry>> {
-        let bytes = cached(&self.root, "dash-catalog", refresh, || {
-            http::get(DASH_CATALOG, http::MAX_METADATA)
-        })?;
-        let entries: Vec<DashCatalogEntry> = serde_json::from_slice(&bytes)
-            .map_err(|e| invalid(format!("The Dash catalog is unexpected: {e}")))?;
-        Ok(entries
-            .into_iter()
-            .map(|entry| (entry.name.clone(), entry))
-            .collect())
-    }
-
-    fn dash_feed(&self, id: &str) -> Result<(String, DashFeed)> {
-        let manifest = self.dash_manifest(false)?;
-        let entry = manifest
-            .get(id)
-            .ok_or_else(|| invalid(format!("Unknown Dash docset: {id}")))?;
-        let feed_name = entry.source.as_deref().unwrap_or(id);
-        let url = format!("{DASH_FEEDS}/{feed_name}.xml");
-        let xml = http::get_text(&url, http::MAX_METADATA)?;
-        let mut feed = parse_feed(&xml);
-        // Zeal splits families such as Ruby into entries that share one Dash feed.
-        // Keep the feed's actual latest version for the unversioned download URL.
-        if let Some(prefix) = &entry.version_prefix {
-            feed.versions.retain(|version| version.starts_with(prefix));
-        }
-        if feed.versions.is_empty() {
-            return Err(invalid(format!(
-                "The Dash feed does not list an installable version for {id}."
-            )));
-        }
-        Ok((feed_name.to_string(), feed))
-    }
-
-    fn dash_catalog(&self, refresh: bool) -> Result<Vec<Docset>> {
-        let manifest = self.dash_manifest(refresh)?;
-        let catalog = self.dash_catalog_entries(refresh)?;
-        let mut docsets = Vec::with_capacity(manifest.len());
-        for (id, entry) in manifest {
-            let published = catalog.get(&id);
-            docsets.push(Docset {
-                id: id.clone(),
-                name: entry
-                    .title
-                    .clone()
-                    .or_else(|| published.as_ref().map(|entry| entry.title.clone()))
-                    .unwrap_or_else(|| id.clone()),
-                provider: DASH.to_string(),
-                version: published
-                    .and_then(|entry| entry.versions.iter().flatten().next().cloned())
-                    .unwrap_or_default(),
-                size: published.and_then(|entry| entry.size).unwrap_or(0),
-                icon: published.and_then(|entry| entry.icon.clone()),
-                home: None,
-                attribution: Some(format!(
-                    "Dash docset feed: {id}. See the documentation for its license."
-                )),
-            });
-        }
-        docsets.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
-        Ok(docsets)
-    }
-
-    fn install_dash(
-        &mut self,
-        id: &str,
-        version: Option<&str>,
-        progress: &mut impl FnMut(InstallProgress),
-    ) -> Result<Source> {
-        let (feed_name, feed) = self.dash_feed(id)?;
-        let requested = version
-            .filter(|value| !value.is_empty())
-            .unwrap_or(&feed.versions[0]);
-        if !feed.versions.iter().any(|version| version == requested) {
-            return Err(invalid(format!(
-                "The Dash feed does not list {id} {requested}."
-            )));
-        }
-        let temporary = at(Path::new("."), tempfile::tempdir())?;
-        let archive_path = temporary.path().join("download.tgz");
-        let mut candidates = Vec::new();
-        if requested == feed.latest {
-            // The unversioned feed always serves the newest build.
-            candidates.push(format!("{DASH_FEEDS}/{feed_name}.tgz"));
-        }
-        candidates.push(format!(
-            "{DASH_FEEDS}/zzz/versions/{feed_name}/{}/{feed_name}.tgz",
-            percent_encoding::utf8_percent_encode(requested, percent_encoding::NON_ALPHANUMERIC)
-        ));
-        let mut errors = Vec::new();
-        let mut downloaded = false;
-        for url in &candidates {
-            let report = |received, total| InstallProgress::Downloading {
-                part: DownloadPart::Archive,
-                received,
-                total,
-            };
-            progress(report(0, None));
-            match http::download_archive(url, &archive_path, |received, total| {
-                progress(report(received, total))
-            }) {
-                Ok(()) => {
-                    downloaded = true;
-                    break;
-                }
-                Err(error) => errors.push(error.to_string()),
-            }
-        }
-        if !downloaded {
-            return Err(Error::Network(format!(
-                "Could not download {id}: {}",
-                errors.join("; ")
-            )));
-        }
-        progress(InstallProgress::Extracting);
-        let extracted = temporary.path().join("extracted");
-        archive::extract(&archive_path, &extracted)?;
-        let docset = archive::find_docset(&extracted)?;
-        progress(InstallProgress::Installing);
-        // A downloaded bundle's plist may omit the version; the feed selected this release.
-        self.import_directory(&docset, Some(requested), || {
-            progress(InstallProgress::Indexing)
-        })
     }
 
     fn install_devdocs(
@@ -553,7 +288,7 @@ impl Library {
                 progress(report(received, total))
             })
         };
-        let pages = download("db.json", DownloadPart::Pages, http::MAX_ARCHIVE)?;
+        let pages = download("db.json", DownloadPart::Pages, http::MAX_PAGES)?;
         let index = download("index.json", DownloadPart::SymbolIndex, http::MAX_METADATA)?;
         progress(InstallProgress::Extracting);
         let pages: HashMap<String, String> = serde_json::from_slice(&pages).map_err(|e| {

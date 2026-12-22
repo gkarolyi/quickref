@@ -7,52 +7,52 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const GO_FEED: &str = r#"<entry>
-    <version>1.27.4</version>
-    <ios_version>1</ios_version>
-    <url>http://sanfrancisco.kapeli.com/feeds/Go.tgz</url>
-    <url>http://tokyo.kapeli.com/feeds/Go.tgz</url>
-    <other-versions>
-        <version><name>1.27.4</name></version>
-        <version><name>1.26.5</name></version>
-        <version><name>1.25.6</name></version>
-    </other-versions>
-</entry>"#;
-
 #[test]
-fn reads_the_version_and_mirrors_of_a_dash_feed() {
-    let feed = remote::parse_feed(GO_FEED);
-    assert_eq!(feed.latest, "1.27.4");
-    assert_eq!(feed.versions, ["1.27.4", "1.26.5", "1.25.6"]);
-    assert_eq!(feed.urls.len(), 2);
-    assert!(feed.urls[0].ends_with("/feeds/Go.tgz"));
-}
-
-#[test]
-fn a_feed_without_a_version_is_not_a_catalog() {
-    let feed = remote::parse_feed("<entry><url>http://example.org/Go.tgz</url></entry>");
-    assert_eq!(feed.latest, "");
-    assert!(feed.versions.is_empty());
-}
-
-#[test]
-fn a_null_version_in_zeal_metadata_does_not_break_the_catalog() {
+fn rejects_removed_providers_before_loading_metadata_or_downloading() {
     let temp = tempfile::tempdir().unwrap();
-    let library = Library::open(temp.path()).unwrap();
+    let mut library = Library::open(temp.path()).unwrap();
+    for provider in ["dash", "zeal"] {
+        for error in [
+            library.catalog(provider, true).unwrap_err(),
+            library.versions(provider, "Go").unwrap_err(),
+            library
+                .install_docset_with_progress(provider, "Go", None, |_| {
+                    panic!("unexpected install")
+                })
+                .unwrap_err(),
+            library
+                .install_docset(provider, "Go", Some("1.27"))
+                .unwrap_err(),
+        ] {
+            assert_eq!(
+                error.to_string(),
+                format!("Unknown documentation source: {provider}")
+            );
+        }
+    }
+    assert!(!temp.path().join("cache").exists());
+}
+
+#[test]
+fn devdocs_versions_are_selected_by_catalog_id() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut library = Library::open(temp.path()).unwrap();
     let cache = temp.path().join("cache");
     fs::create_dir(&cache).unwrap();
     fs::write(
-        cache.join("dash-manifest.json"),
-        r#"{"Sample":{"title":"Sample"}}"#,
+        cache.join("devdocs-catalog.json"),
+        r#"[{"name":"Ruby","slug":"ruby~4.0","release":"4.0.1"},{"name":"Ruby","slug":"ruby~3.2","version":"3.2"}]"#,
     )
     .unwrap();
-    fs::write(
-        cache.join("dash-catalog.json"),
-        r#"[{"name":"Sample","title":"Sample","versions":[null,"3.2"]}]"#,
-    )
-    .unwrap();
-    let catalog = library.catalog(remote::DASH, false).unwrap();
-    assert_eq!(catalog[0].version, "3.2");
+    let versions = library.versions(remote::DEVDOCS, "ruby~4.0").unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].id, "ruby~4.0");
+    assert_eq!(versions[0].label, "4.0.1");
+    assert_eq!(versions[1].id, "ruby~3.2");
+    let error = library
+        .install_docset(remote::DEVDOCS, "ruby", Some("4.0"))
+        .unwrap_err();
+    assert!(error.to_string().contains("catalog ID"));
 }
 
 #[test]
