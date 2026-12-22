@@ -251,7 +251,8 @@ impl Reader {
                 ("Forward", "Mod ]"),
                 ("Command palette", "Mod Shift P"),
                 ("Settings", "Mod ,"),
-                ("Help", "F1"),
+                ("Reader size: larger / smaller / reset", "Mod + / − / 0"),
+                ("Help", "?"),
                 ("Dismiss or return to reader", "Esc"),
             ];
             return div().flex().flex_1().min_h_0().child(sidebar).child(

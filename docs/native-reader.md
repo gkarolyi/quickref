@@ -10,7 +10,7 @@ Tree-sitter supports Rust, Go, Python, JavaScript/JSX, TypeScript/TSX, Bash, C, 
 
 Drag the right edge of the outline to resize it. The highlighted row follows the top visible block, using document fragments rather than symbol names. QuickRef remembers the preferred width and the last page’s block and pixel offset. Changing the window width or font size can reflow the text within that block.
 
-Use A− and A+ or Ctrl/Cmd with minus and plus to change the reader size (12–24 px). Click the size or press Ctrl/Cmd+0 to reset to 16 px. Code actions move above the text in narrow layouts. Copy briefly changes to Copied without adding the language label to the clipboard.
+Use Ctrl/Cmd with minus and plus to change the reader size (12–24 px). Press Ctrl/Cmd+0 to reset to 16 px. Press `?` in the reader for keyboard shortcuts. Code actions move above the text in narrow layouts. Copy briefly changes to Copied without adding the language label to the clipboard.
 
 Hover an outline symbol or a linked token in code or simple prose for a local excerpt. Previews do not open external links or change history. Complex rich HTML remains with the HTML renderer. The original examples in `fixtures/fidelity.quickref` exercise Go, Python, MDN, PostgreSQL and Rails markup through the offline importer.
 

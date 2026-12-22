@@ -40,7 +40,8 @@ With documentation installed, QuickRef opens global search over the last page yo
 | ⌘[ / Ctrl+[ and ⌘] / Ctrl+] | Back and forward |
 | ⌘Shift+P / Ctrl+Shift+P | Open the command palette |
 | ⌘, / Ctrl+, | Open Settings |
-| F1 | Open keyboard shortcut help |
+| ⌘ or Ctrl with + / − / 0 | Increase, decrease, or reset reader text size |
+| ? | Open keyboard shortcut help in the reader |
 
 Search also accepts `source:query`. The picker favors exact matches, highlights fuzzy matches, and shows recent symbols when the query is empty. The library and preferences live in `~/.quickref-gpui` to preserve existing native profiles; set `QUICKREF_HOME` to use a different directory. `v0.1.0` does not automatically migrate old desktop profiles or support the old Quicklink handoff. The [final legacy release](https://github.com/gkarolyi/quickref/releases/tag/v0.0.1) remains available. Reimport your docsets into the native library as needed.
 

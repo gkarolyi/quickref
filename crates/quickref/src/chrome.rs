@@ -492,7 +492,7 @@ impl Reader {
             )
             .child(
                 div().border_t_1().border_color(rgb(RULE)).pt_1().child(
-                    shortcut("Help", "F1")
+                    shortcut("Help", "?")
                         .id("reader-help")
                         .debug_selector(|| "reader-help".into())
                         .on_click(cx.listener(|this, _, _, cx| {

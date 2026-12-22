@@ -74,7 +74,16 @@ impl Reader {
 
     fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> Result<()> {
         let key = &event.keystroke;
-        if key.key == "f1" {
+        if self.library.screen == Screen::Reader
+            && self.session.picker.is_none()
+            && self.find.is_none()
+            && !key.modifiers.control
+            && !key.modifiers.platform
+            && !key.modifiers.alt
+            && (key.key == "?"
+                || key.key_char.as_deref() == Some("?")
+                || (key.modifiers.shift && key.key == "/"))
+        {
             self.switch(Screen::Help);
             return Ok(());
         }
@@ -698,7 +707,7 @@ mod tests {
             restored == back,
             "Closing Library must restore the entire frame"
         );
-        assert_ne!(capture("help", "f1"), back);
+        assert_ne!(capture("help", "?"), back);
         assert_eq!(capture("help-closed", "escape"), back);
         capture("find", "ctrl-f e n t r y");
         capture("find-closed", "escape");
@@ -902,7 +911,7 @@ mod tests {
                 r.session.current.as_ref().unwrap().blocks[5].text
             );
         });
-        click(&mut cx, "zoom-2");
+        cx.simulate_keystrokes("cmd-=");
         view.read_with(&cx, |r, _| {
             assert_eq!(r.font_size, 17);
             assert_eq!(
@@ -910,7 +919,7 @@ mod tests {
                 "17"
             );
         });
-        click(&mut cx, "zoom-1");
+        cx.simulate_keystrokes("cmd--");
         let handle = cx.debug_bounds("resize-outline").unwrap().center();
         let end = gpui::point(px(290.), handle.y);
         cx.simulate_mouse_down(handle, gpui::MouseButton::Left, Default::default());

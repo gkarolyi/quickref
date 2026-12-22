@@ -161,10 +161,8 @@ pub fn article(
                 .flex_none()
                 .text_xs()
                 .text_color(rgb(MUTED))
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().flex_1().min_w_0().truncate().child(format!(
+                .truncate()
+                .child(format!(
                     "{} {}   ›   {}",
                     page.hit.source,
                     page.hit.version,
@@ -172,27 +170,7 @@ pub fn article(
                         .iter()
                         .find(|b| b.tag == "h1")
                         .map_or(page.hit.kind.as_str(), |b| b.text.as_str())
-                )))
-                .children(
-                    [
-                        ("A−".to_owned(), -1),
-                        (format!("{size}px"), 0),
-                        ("A+".to_owned(), 1),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (label, delta))| {
-                        div()
-                            .id(("zoom", i))
-                            .debug_selector(|| format!("zoom-{i}"))
-                            .px_1()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(rgb(ACTIVE)))
-                            .child(label)
-                            .on_click(cx.listener(move |this, _, _, cx| this.zoom(delta, cx)))
-                    }),
-                ),
+                )),
         )
         .child(
             list(scroll.clone(), move |i, _, _| {
