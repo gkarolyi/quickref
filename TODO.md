@@ -12,3 +12,4 @@
 	- quickref-cli: human-readable terminal text by default, `--json` for machines, and thorough help for every command. Consider a command to output an installable agent skill.
 	- discover and install docsets from command palette
 	- website importer to install arbitrary documentation from the docsite
+	- font picker / improve default font
