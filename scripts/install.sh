@@ -8,7 +8,7 @@ case "$platform" in
   *) printf 'This install task supports macOS and Linux.\n' >&2; exit 1 ;;
 esac
 export CARGO_TARGET_DIR="$PWD/target"
-cargo build --release --locked -p quickref
+cargo build --release --locked -p quickref -p quickref-cli
 binary="$CARGO_TARGET_DIR/release/quickref"
 
 if [[ "$platform" == Linux ]]; then
@@ -35,3 +35,8 @@ else
   fi
   printf 'Installed %s/QuickRef.app\n' "$destination"
 fi
+
+bindir=${QUICKREF_INSTALL_DIR:-"$HOME/.local/bin"}
+mkdir -p "$bindir"
+install -m 755 "$CARGO_TARGET_DIR/release/quickref-cli" "$bindir/quickref-cli"
+printf 'Installed %s/quickref-cli\n' "$bindir"

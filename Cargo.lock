@@ -4827,6 +4827,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "quickref-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ego-tree",
+ "quickref-core",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "quickref-core"
 version = "0.1.0"
 dependencies = [

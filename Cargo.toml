@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/quickref", "crates/quickref-core"]
+members = ["crates/quickref", "crates/quickref-cli", "crates/quickref-core"]
 default-members = ["crates/quickref"]
 resolver = "3"
 

@@ -21,6 +21,7 @@ pub struct Source {
 #[derive(Clone, Debug, Serialize)]
 pub struct Hit {
     pub id: String,
+    pub source_id: String,
     pub source: String,
     pub version: String,
     pub name: String,
@@ -55,6 +56,7 @@ pub struct Library {
 fn hit(row: &Row<'_>) -> rusqlite::Result<Hit> {
     Ok(Hit {
         id: format!("installed-{}", row.get::<_, i64>(0)?),
+        source_id: row.get(5)?,
         source: row.get(1)?,
         version: row.get(2)?,
         name: row.get(3)?,
@@ -417,7 +419,7 @@ impl Library {
             )
         };
         let mut stmt = self.db.prepare_cached(&format!(
-            "SELECT i.id,s.name,s.version,i.name,i.kind{ranking}
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug{ranking}
              FROM sources s JOIN symbols i ON s.key=i.source_key
              WHERE {filter} {eligible} ORDER BY {order} LIMIT 40"
         ))?;
@@ -482,11 +484,11 @@ impl Library {
 
     pub fn last_page(&self) -> Result<Option<(Hit, Option<LocalTarget>)>> {
         Ok(self.db.query_row(
-            "SELECT i.id,s.name,s.version,i.name,i.kind,r.page,r.fragment FROM reader_page r
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug,r.page,r.fragment FROM reader_page r
              JOIN symbols i ON i.id=r.symbol_id JOIN sources s ON s.key=i.source_key WHERE r.slot=1",
             [], |row| {
-                let path: Option<String> = row.get(5)?;
-                let fragment = row.get(6)?;
+                let path: Option<String> = row.get(6)?;
+                let fragment = row.get(7)?;
                 Ok((hit(row)?, path.map(|path| LocalTarget { path, fragment })))
             }).optional()?)
     }
@@ -526,7 +528,7 @@ impl Library {
             .map(|s| (Some(&s.id), Some(&s.version)))
             .unwrap_or_default();
         let mut stmt = self.db.prepare_cached(
-            "SELECT i.id,s.name,s.version,i.name,i.kind FROM picker_recent r
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug FROM picker_recent r
              JOIN symbols i ON i.id=r.symbol_id JOIN sources s ON s.key=i.source_key
              WHERE (?1 IS NULL OR (s.slug=?1 AND s.version=?2)) ORDER BY r.opened DESC LIMIT 4",
         )?;
@@ -570,7 +572,7 @@ impl Library {
         let split = name.rsplit_once('.').or_else(|| name.rsplit_once("::"));
         let (prefix, member) = split.unwrap_or(("", name));
         let mut stmt = self.db.prepare_cached(
-            "SELECT i.id,s.name,s.version,i.name,i.kind,i.page FROM symbols origin
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug,i.page FROM symbols origin
              JOIN symbols i ON i.source_key=origin.source_key JOIN sources s ON s.key=i.source_key
              WHERE origin.id=?1 AND i.folded IN (?2,?3) AND i.name IN (?4,?5)
              ORDER BY i.name=?4 DESC, i.id",
@@ -591,7 +593,7 @@ impl Library {
                 if found.as_ref().is_some_and(|h: &Hit| h.name == name) {
                     break;
                 }
-                let path: String = row.get(5)?;
+                let path: String = row.get(6)?;
                 if Path::new(&path).file_stem().and_then(|s| s.to_str()) != Some(prefix) {
                     continue;
                 }
@@ -606,7 +608,7 @@ impl Library {
 
     fn ranked(&self, term: &str, scoped: Option<&str>, version: Option<&str>) -> Result<Vec<Hit>> {
         let mut stmt = self.db.prepare(
-            "SELECT i.id,s.name,s.version,i.name,i.kind,symbol_rank(i.folded,?1) AS rank
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug,symbol_rank(i.folded,?1) AS rank
             FROM symbols i JOIN sources s ON s.key=i.source_key
             WHERE (?2 IS NULL OR instr(',' || ?2 || ',', ',' || s.slug || ',') > 0)
               AND (?3 IS NULL OR s.version=?3) AND rank IS NOT NULL
@@ -620,7 +622,7 @@ impl Library {
     pub fn browse(&self, source: &str, version: &str, page: u32) -> Result<BrowsePage> {
         const PAGE_SIZE: u32 = 50;
         let mut stmt = self.db.prepare(
-            "SELECT i.id,s.name,s.version,i.name,i.kind FROM sources s JOIN symbols i ON i.source_key=s.key
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug FROM sources s JOIN symbols i ON i.source_key=s.key
             WHERE s.slug=?1 AND s.version=?2 ORDER BY i.folded,i.id LIMIT ?3 OFFSET ?4",
         )?;
         let rows = stmt.query_map(
@@ -640,7 +642,7 @@ impl Library {
 
     pub fn symbol(&self, id: i64) -> Result<Option<Hit>> {
         Ok(self.db.query_row(
-            "SELECT i.id,s.name,s.version,i.name,i.kind FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
             [id], hit,
         ).optional()?)
     }
@@ -673,12 +675,12 @@ impl Library {
         };
         // Include the current symbol even on very large pages, but display
         // the resulting outline in index order.
-        let mut stmt = self.db.prepare("SELECT id,name,version,symbol,kind,fragment FROM (
-            SELECT i.id,s.name,s.version,i.name AS symbol,i.kind,i.fragment FROM symbols i JOIN sources s ON s.key=i.source_key
+        let mut stmt = self.db.prepare("SELECT id,name,version,symbol,kind,slug,fragment FROM (
+            SELECT i.id,s.name,s.version,i.name AS symbol,i.kind,s.slug,i.fragment FROM symbols i JOIN sources s ON s.key=i.source_key
             WHERE i.source_key=?1 AND i.page=?2 ORDER BY (i.id=?3) DESC,i.id LIMIT 500
         ) ORDER BY id")?;
         let rows = stmt.query_map(params![key, page, active.unwrap_or(-1)], |r| {
-            Ok((hit(r)?, r.get::<_, Option<String>>(5)?))
+            Ok((hit(r)?, r.get::<_, Option<String>>(6)?))
         })?;
         let (outline, outline_fragments): (Vec<_>, Vec<_>) = rows
             .collect::<rusqlite::Result<Vec<_>>>()?

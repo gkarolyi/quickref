@@ -10,7 +10,7 @@ description = "Run the native QuickRef desktop app"
 run = "cargo run --locked -p quickref"
 
 [tasks.check]
-description = "Check formatting and run the offline core and GPUI interaction tests"
+description = "Check formatting and run offline core, CLI and GPUI interaction tests"
 run = ["cargo fmt --all --check", "cargo test --workspace --features quickref/ui-tests --frozen"]
 
 [tasks.render]
@@ -38,8 +38,8 @@ description = "Measure warm picker queries over a synthetic offline library"
 run = "cargo test --frozen --release -p quickref-core --test picker_latency -- --ignored --nocapture"
 
 [tasks.build]
-description = "Build the native release binary"
-run = "cargo build --release --locked -p quickref"
+description = "Build the desktop and CLI release binaries"
+run = "cargo build --release --locked -p quickref -p quickref-cli"
 
 [tasks.install]
 description = "Build and install QuickRef for the current user"

@@ -47,6 +47,8 @@ jobs:
           name="QuickRef-$version-linux-$RELEASE_ARCH"
           mkdir -p artifacts "artifacts/$name"
           install -m 755 target/release/quickref "artifacts/$name/quickref"
+          install -m 755 target/release/quickref-cli "artifacts/$name/quickref-cli"
+          "artifacts/$name/quickref-cli" --help
           tar -czf "artifacts/$name.tar.gz" -C artifacts "$name"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -79,6 +81,9 @@ jobs:
           staging=$(mktemp -d)
           trap 'rm -rf "$staging"' EXIT
           bash scripts/bundle-macos.sh target/release/quickref "$staging/QuickRef.app"
+          install -m 755 target/release/quickref-cli "$staging/quickref-cli"
+          codesign --force --sign - "$staging/quickref-cli"
+          "$staging/quickref-cli" --help
           lipo "$staging/QuickRef.app/Contents/MacOS/quickref" -verify_arch arm64
           ln -s /Applications "$staging/Applications"
           dmg="artifacts/QuickRef-$version-macos-arm64.dmg"

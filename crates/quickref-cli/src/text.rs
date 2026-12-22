@@ -1,0 +1,88 @@
+use ego_tree::iter::Edge;
+use scraper::{Html, Node};
+
+// Catalog metadata, page contents and errors can all contain terminal escapes.
+pub fn terminal(mut text: String) -> String {
+    text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+    text
+}
+
+/// Render core's sanitized HTML, preserving code whitespace and inline boundaries.
+pub fn page(html: &str) -> String {
+    let dom = Html::parse_fragment(html);
+    let mut out = String::new();
+    let mut pre = false;
+    let mut space = false;
+    for edge in dom.tree.root().traverse() {
+        let (node, open) = match edge {
+            Edge::Open(node) => (node, true),
+            Edge::Close(node) => (node, false),
+        };
+        let inline = match node.value() {
+            Node::Text(text) if open => Some(text.text.as_ref()),
+            Node::Element(el) if open && el.name() == "img" => el.attr("alt"),
+            _ => None,
+        };
+        if let Some(text) = inline {
+            if pre {
+                out.push_str(text);
+                continue;
+            }
+            for c in text.chars() {
+                if c.is_whitespace() {
+                    space = true;
+                } else {
+                    if space && !out.is_empty() && !out.ends_with(['\n', ' ', '\t']) {
+                        out.push(' ');
+                    }
+                    out.push(c);
+                    space = false;
+                }
+            }
+        } else if let Node::Element(el) = node.value() {
+            match el.name() {
+                "td" | "th" if open && !out.ends_with('\n') && !out.is_empty() => out.push('\t'),
+                "p" | "div" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "br" | "hr"
+                | "li" | "tr" | "dt" | "dd" | "blockquote" | "section" | "article" | "figure"
+                | "figcaption" | "caption" | "header" | "footer" | "aside" | "main" | "nav" => {
+                    if el.name() == "pre" {
+                        pre = open;
+                    }
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    if open && el.name() == "li" {
+                        out.push_str("- ");
+                    }
+                    space = false;
+                }
+                _ => {}
+            }
+        }
+    }
+    terminal(out.trim_end().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_alt_text_obeys_inline_whitespace() {
+        assert_eq!(page(r#"Press <img alt="Enter">."#), "Press Enter.");
+        assert_eq!(page(r#"<img alt="Go   back"> now"#), "Go back now");
+        assert_eq!(page(r#"a <img alt="">b"#), "a b");
+    }
+
+    #[test]
+    fn plain_text_keeps_inline_boundaries_code_and_cells_without_terminal_escapes() {
+        let html = "<p>Open   <a>file</a>.<br>Returns <code>Vec&lt;T&gt;</code>.</p>\
+                    <pre><code>  first\n\tsecond</code></pre>\
+                    <table><tr><th>Name</th><th>Type</th></tr><tr><td>n</td><td>int</td></tr></table>\
+                    <ul><li>Done\x1b[0m</li></ul>";
+        assert_eq!(
+            page(html),
+            "Open file.\nReturns Vec<T>.\n  first\n\tsecond\nName\tType\nn\tint\n- Done[0m"
+        );
+    }
+}
