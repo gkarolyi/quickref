@@ -2,7 +2,13 @@
 
 While QuickRef is running, press **Control+Option+Space** on macOS or **Ctrl+Alt+Space** on Linux/X11 from another app. QuickRef asks the desktop to bring its existing window forward and focuses a fresh search across all installed docsets. Type immediately, then press Enter to open a result or Esc to dismiss the picker. Summoning again clears the query and scope; it does not navigate away from the current page.
 
-Closing the window quits QuickRef and releases the shortcut. The shortcut does not launch a stopped copy. To skip registration, set `QUICKREF_DISABLE_GLOBAL_SHORTCUT=1` in QuickRef's launch environment before starting it.
+On **macOS**, **⌘W** or the red close button closes the window without quitting. Click QuickRef in the Dock or choose **File → Show QuickRef** (**⌘N**) to reopen it. **Control+Option+Space** also reopens it with the search field focused. **⌘Q** quits and releases the shortcut. On **Linux**, closing the last window quits QuickRef.
+
+The shortcut does not launch a stopped copy. To skip registration, set `QUICKREF_DISABLE_GLOBAL_SHORTCUT=1` in QuickRef's launch environment before starting it.
+
+## macOS menus
+
+Use **⌘,** for Settings, **⌘M** to minimize, **⌘H** to hide QuickRef, **⌥⌘H** to hide other apps, and **⌃⌘F** to toggle full screen. The Edit menu targets the focused text field. **View → Command Palette…** (**⇧⌘P**) and **Help → QuickRef Help** (**⇧⌘/**) list QuickRef commands and shortcuts.
 
 ## If nothing happens
 
