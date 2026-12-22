@@ -27,17 +27,20 @@ This installs `QuickRef.app` in `~/Applications` on macOS or `quickref` in `~/.l
 
 First launch starts with an empty library. Install popular docsets from onboarding, use **Settings → Discover** to browse the DevDocs and Dash catalogs, or **Settings → Import** to open a local pack. Downloads require a connection; installed documentation works offline.
 
+With documentation installed, QuickRef opens global search over the last page you viewed. Press Esc to resume reading. Click the docset name in the outline to browse installed versions. **Settings → Help** lists keyboard shortcuts.
+
 | Shortcut (macOS / Linux) | Action |
 | --- | --- |
 | ⌘L / Ctrl+L | Search all installed docsets |
 | ⌘K / Ctrl+K | Search the current docset version |
-| Tab | Accept a suggested docset scope after typing its name |
+| Tab | Accept a suggested scope or choose among matching docsets and versions |
 | ↑/↓, Enter, Esc | Select, open the exact result, or dismiss the picker |
 | ⌘F / Ctrl+F | Find text on the current page; Enter / Shift+Enter cycle matches |
 | ⌘B / Ctrl+B | Toggle the outline |
 | ⌘[ / Ctrl+[ and ⌘] / Ctrl+] | Back and forward |
 | ⌘Shift+P / Ctrl+Shift+P | Open the command palette |
 | ⌘, / Ctrl+, | Open Settings |
+| F1 | Open keyboard shortcut help |
 
 Search also accepts `source:query`. The picker favors exact matches, highlights fuzzy matches, and shows recent symbols when the query is empty. The library and preferences live in `~/.quickref-gpui` to preserve existing native profiles; set `QUICKREF_HOME` to use a different directory. `v0.1.0` does not automatically migrate old desktop profiles or support the old Quicklink handoff. The [final legacy release](https://github.com/gkarolyi/quickref/releases/tag/v0.0.1) remains available. Reimport your docsets into the native library as needed.
 
@@ -52,6 +55,7 @@ mise run dev           # launch QuickRef
 mise run check         # formatting, core tests, simulated GPUI interaction
 mise run render        # render offline screenshots into artifacts/gpui/
 mise run bench:search  # offline search-latency benchmark
+mise run bench:paint   # headless key-to-paint benchmark
 mise run build         # release binary at target/release/quickref
 ```
 

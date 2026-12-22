@@ -21,4 +21,6 @@ One ARM64 Linux run (p95 in ms):
 | All 100,000 symbols | 0.03 | 15.68 | 17.12 | 11.60 | 9.45 |
 | One 25,000-symbol version | 0.02 | 4.44 | 6.17 | 3.68 | 2.92 |
 
-Indexed browsing reduced global empty-query p95 from 17.81 ms to 0.03 ms. Nonempty global queries still scan the index synchronously; these results do not establish that multi-docset libraries stay within a frame budget.
+Indexed browsing reduced global empty-query p95 from 17.81 ms to 0.03 ms. Typed nonempty queries now scan the index on a background task using a read-only connection. Changing the query or closing the picker cancels delivery of old results. Enter during a lookup opens the selection when the latest results arrive.
+
+`mise run bench:paint` generates 100,000 symbols across two docsets with two versions each and dispatches 30 edits. It measures through the first GPUI draw, then through a second draw after pending tasks settle. In a Linux headless debug run, first-paint p95 went from 173 ms to 5.8 ms; settled p95 was 175 ms before and 173 ms after. This measures responsiveness, not a faster index scan. It excludes OS presentation and is not comparable to the release-mode SQLite timings above.
