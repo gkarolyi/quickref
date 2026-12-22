@@ -39,7 +39,9 @@ The desktop runs typed searches on a background task with a read-only connection
 
 ### Million-symbol desktop benchmark
 
-`mise run bench:scale` runs headless GPUI in **release** mode. A separate process imports four synthetic versions of 250,000 distinct names each, keeping import allocations out of the reader's memory measurements. The benchmark types `hmgkv` and backspaces to empty five times, settling each edit. The first `h` includes cache construction (not a cold filesystem). It then submits each independent query 20 times from empty, measuring query change through settled draw without keystroke dispatch. The numbers below are one ARM64 Linux comparison against the optimized SQLite path (`af599e2`), in ms. No timing assertions or OS presentation are involved.
+`mise run bench:scale` runs headless GPUI in **release** mode. A separate process imports four synthetic versions of 250,000 distinct names each, keeping import allocations out of the reader's memory measurements. The benchmark types `hmgkv` and backspaces to empty five times, settling each edit. It then submits each independent query 20 times from empty, measuring query change through settled draw without keystroke dispatch. No timing assertions or OS presentation are involved.
+
+The following historical ARM64 Linux comparison measures the optimized SQLite path (`af599e2`) and lazy cache (`9a92971`), in ms. Only the lazy version includes cache construction in the first `h`. See below for the current startup warm-up.
 
 | Measurement | SQLite p50 | SQLite p95 | Cached p50 | Cached p95 |
 | --- | ---: | ---: | ---: | ---: |
@@ -61,6 +63,26 @@ The desktop runs typed searches on a background task with a read-only connection
 
 Linux `/proc/self/status` reports whole-process RSS and high-water mark, including the renderer. Comparing growth from each run's own starting point suggests about **48 MiB extra resident memory**. The index is not written to disk. Two repeat runs measured 18.61 and 18.64 ms settled typing p95, but 251.84 and 191.37 ms for the first lookup. A prototype retaining both original and lowercase names used 86.77 MiB of RSS growth for 15.44 ms settled p95; the shipped version stores names once and folds candidates on demand.
 
-The first ordinary global query builds a per-reader index on the background task. Each block of 64 symbols has 26 ASCII letter bitmaps. Intersecting those maps rejects impossible candidates; other characters are checked by the normal Unicode matcher. Extending the folded query can narrow the previous complete set of matches, not just the displayed 40. A bounded heap reranks survivors using the same tie breakers as SQLite. Broad queries can still require linear work.
+### Background warm-up
 
-The reader keeps the index across picker openings. A change to installed pack folders invalidates it at the next global lookup. The main allocations are limited to 2,097,152 entries, 64 MiB of name text and about 6.75 MiB of bitmaps including the previous matches. Larger libraries fall back to SQLite rather than returning a partial result. Exceeding the text limit can incur a partial build before fallback; the reader remembers that decision for the current installations. Scoped searches, source directives, browsing and CLI queries continue to use SQLite.
+The desktop schedules a background build after the first draw and on library refresh. Builders take turns and skip unchanged installations. Each build checks the installed folders again in a fresh SQLite snapshot before publishing; a concurrent replacement discards the obsolete build. Searches never wait for the cache lock: if it is busy or the snapshot is stale, they use a read-only SQLite lookup. A stale lookup also requests a refresh, including for a CLI reinstall under the same slug and version.
+
+`bench:scale` starts its startup timer just before refreshing the seeded session, including picker setup and headless renderer initialization but not process launch or import. It reports first draw separately, drains scheduled work and checks that the index is ready **before** the first keystroke. Here is one lazy baseline and the range of three background runs on ARM64 Linux:
+
+| Measurement | Lazy | Background |
+| --- | ---: | ---: |
+| Startup through first draw | 148.12 ms | 56.37–210.16 ms |
+| Startup through index-ready idle | Not built at idle | 229.64–396.07 ms |
+| First draw to index-ready idle | — | 173.26–185.91 ms |
+| First `h` after idle through settled draw | 189.98 ms | 17.61–19.68 ms |
+| Typing first draw p95 | 0.89 ms | 0.91–0.95 ms |
+| Typing settled p95 | 18.11 ms | 18.27–18.44 ms |
+| RSS growth from first draw to idle | 0 MiB | 50.00–50.73 MiB |
+| RSS growth from first draw to end of searches | 50.62 MiB | 50.09–50.77 MiB |
+| SQLite size | 196.38 MiB | 196.38 MiB |
+
+First-draw variability precludes inferring a startup speed change. The trade-off is about 50 MiB of resident memory and a background scan even if no search occurs. Since the simulated executor runs synchronous jobs serially, a separate two-thread probe after the searches drops the cache and starts an `h` lookup alongside a rebuild. SQLite returned in 133.46–137.91 ms while construction took 177.59–183.53 ms. This probe excludes GPUI draws; its extra allocations are reported separately.
+
+Each block of 64 symbols has 26 ASCII letter bitmaps. Intersecting those maps rejects impossible candidates; other characters are checked by the normal Unicode matcher. Extending the folded query can narrow the previous complete set of matches, not just the displayed 40. A bounded heap reranks survivors using the same tie breakers as SQLite. Broad queries can still require linear work.
+
+The reader keeps the index across picker openings. The main allocations are limited to 2,097,152 entries, 64 MiB of name text and about 6.75 MiB of bitmaps including the previous matches. Larger libraries fall back to SQLite rather than returning a partial result. Exceeding the text limit can incur a partial build before fallback; the reader remembers that decision for the current installations. Scoped searches, source directives, browsing and CLI queries continue to use SQLite.
