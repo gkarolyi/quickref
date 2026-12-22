@@ -562,6 +562,15 @@ impl Builder<'_> {
             {
                 "div"
             }
+            // Keep `Name = Value` together. Only the separate description
+            // row needs to expose nested headings as individual blocks.
+            "tr" if self.site == Site::RailsApi
+                && block.is_none()
+                && el.child_elements().any(|cell| class(cell, "attr-value")) =>
+            {
+                "p"
+            }
+            "td" if self.site == Site::RailsApi && block == Some("p") => "span",
             "tbody" | "tr" | "td" if self.site == Site::RailsApi && block.is_none() => {
                 if class(el, "attr-name") {
                     "strong"

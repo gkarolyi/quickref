@@ -64,7 +64,9 @@ fn rails_layout_tables_preserve_headings_and_unique_attribute_targets() -> Resul
     let page = extract::extract(
         &url,
         r##"<title>Pool</title><div id="bodyContent">
-        <h2 class="sectiontitle">Constants</h2><table><tr><td class="attr-desc">
+        <h2 class="sectiontitle">Constants</h2><table>
+        <tr><td class="attr-name">Int</td><td>=</td><td class="attr-value">Integer</td></tr>
+        <tr><td class="attr-desc">
         <h1 id="integer-type">Integer type</h1><p>Description</p></td></tr></table>
         <h2 class="sectiontitle">Attributes</h2><table>
         <tr><td class="attr-rw">[RW]</td><td class="attr-name">max_age</td></tr>
@@ -75,6 +77,7 @@ fn rails_layout_tables_preserve_headings_and_unique_attribute_targets() -> Resul
     assert!(page.anchors.contains("integer-type") && page.anchors.contains("attribute-i-max_age"));
     assert!(!page.anchors.contains("attribute-i-ambiguous") && !page.anchors.contains("ordinary"));
     let html = page.rewrite(&|_| None);
+    assert!(html.contains("<p><span>Int</span><span>=</span><span>Integer</span></p>"));
     assert!(html.contains(r#"<strong id="attribute-i-max_age">max_age</strong>"#));
     assert!(html.contains("<table><tbody><tr><td>Data"));
     Ok(())
