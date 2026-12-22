@@ -350,15 +350,7 @@ impl Session {
     }
 
     pub fn desktop() -> Result<Self> {
-        let root = match std::env::var_os("QUICKREF_HOME")
-            .or_else(|| std::env::var_os("QUICKREF_GPUI_HOME"))
-        {
-            Some(path) => PathBuf::from(path),
-            None => std::env::home_dir()
-                .ok_or("No home directory")?
-                .join(".quickref-gpui"),
-        };
-        let mut session = Self::load(root)?;
+        let mut session = Self::load(quickref_core::profile_dir()?)?;
         session.welcome = !session.root.join("onboarded").is_file();
         if !session.welcome {
             session.resume()?;

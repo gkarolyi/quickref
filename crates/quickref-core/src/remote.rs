@@ -281,7 +281,13 @@ fn cached(
     }
     let bytes = load()?;
     at(&directory, fs::create_dir_all(&directory))?;
-    let _ = fs::write(&path, &bytes);
+    // Another client may be reading the catalog during a refresh. Publish only
+    // complete responses; a failed cache write still leaves the old one intact.
+    if let Ok(mut file) = tempfile::NamedTempFile::new_in(&directory)
+        && std::io::Write::write_all(&mut file, &bytes).is_ok()
+    {
+        let _ = file.persist(&path);
+    }
     Ok(bytes)
 }
 

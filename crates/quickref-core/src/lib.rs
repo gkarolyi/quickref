@@ -27,6 +27,18 @@ pub enum Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
+/// Shared desktop and command-line library and preferences directory.
+pub fn profile_dir() -> Result<std::path::PathBuf> {
+    if let Some(path) =
+        std::env::var_os("QUICKREF_HOME").or_else(|| std::env::var_os("QUICKREF_GPUI_HOME"))
+    {
+        return Ok(path.into());
+    }
+    std::env::home_dir()
+        .map(|home| home.join(".quickref-gpui"))
+        .ok_or_else(|| invalid("No home directory; set QUICKREF_HOME"))
+}
+
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
