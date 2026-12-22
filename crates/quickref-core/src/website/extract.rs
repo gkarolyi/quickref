@@ -438,6 +438,18 @@ impl Builder<'_> {
                 .is_some_and(|p| p.value().name() == "pre");
         let tag = match source {
             "body" | "details" => "div",
+            // pkg.go.dev wraps deprecated declarations in a summary. A paragraph
+            // would swallow the heading's target and be auto-closed on reparse.
+            "summary"
+                if el.child_elements().any(|child| {
+                    matches!(
+                        child.value().name(),
+                        "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+                    )
+                }) =>
+            {
+                "div"
+            }
             "summary" => "p",
             "button" => "strong",
             "br" if block == Some("pre") => {

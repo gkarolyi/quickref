@@ -21,6 +21,49 @@ fn response(path: &str, content: &str) -> Response {
     }
 }
 
+fn install_page(dir: &std::path::Path, url: &str, html: &str) -> Result<(Library, Report)> {
+    let mut library = Library::open(dir)?;
+    let plan = inspect(&response(url, html))?;
+    let report = crawl::compile(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |u, _, allowed| {
+            assert!(allowed(u));
+            assert_eq!(u.as_str(), url);
+            Ok(response(url, html))
+        },
+    )?;
+    Ok((library, report))
+}
+
+#[test]
+fn deprecated_go_summary_keeps_search_and_link_on_the_declaration() -> Result<()> {
+    let url = "https://pkg.go.dev/net/http@go1.27.5";
+    let html = r##"<a data-test-id="UnitHeader-breadcrumbCurrent" href="/net/http@go1.27.5">http</a>
+        <h1 class="UnitHeader-titleHeading">http</h1><main class="UnitDetails-content">
+        <img src="/static/shared/icon/code_gm_grey_24dp.svg" alt="">
+        <p><a href="/net/http#ProtocolError">Old type</a></p>
+        <details class="Documentation-deprecatedDetails"><summary>
+        <h4 id="ProtocolError" data-kind="type">type ProtocolError</h4>
+        </summary><p>Deprecated.</p></details></main>"##;
+    let dir = tempfile::tempdir().unwrap();
+    let (library, report) = install_page(dir.path(), url, html)?;
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let hit = library
+        .search("http.ProtocolError", Some(&report.source.id))?
+        .remove(0);
+    let doc = library.document(&hit.id, None)?;
+    assert_eq!(doc.fragment.as_deref(), Some("ProtocolError"));
+    assert!(doc.html.contains("href=\"index.html#ProtocolError\""));
+    assert!(
+        doc.html
+            .contains("<h4 id=\"ProtocolError\">type ProtocolError</h4>")
+    );
+    Ok(())
+}
+
 #[test]
 fn offline_snapshot_round_trip() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
