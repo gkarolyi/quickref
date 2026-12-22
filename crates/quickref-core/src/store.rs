@@ -566,6 +566,25 @@ impl Library {
         Ok(self.db.query_row("SELECT s.slug,s.name,s.version,s.attribution FROM sources s JOIN symbols i ON i.source_key=s.key WHERE i.id=?1", [id], |r| Ok(Source { id:r.get(0)?,name:r.get(1)?,version:r.get(2)?,attribution:r.get(3)? }))?)
     }
 
+    /// Return every case-sensitive match, including overloads and distinct versions.
+    pub fn exact_symbols(
+        &self,
+        source: &str,
+        version: Option<&str>,
+        name: &str,
+    ) -> Result<Vec<Hit>> {
+        // Keep sources first so each installation probes symbols_browse by both keys.
+        let mut stmt = self.db.prepare(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug
+             FROM sources s CROSS JOIN symbols i ON i.source_key=s.key
+             WHERE s.slug=?1 AND (?2 IS NULL OR s.version=?2)
+               AND i.folded=?3 AND i.name=?4
+             ORDER BY s.version,i.id",
+        )?;
+        let rows = stmt.query_map(params![source, version, name.to_lowercase(), name], hit)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Resolve a unique, case-sensitive symbol in the installation containing `from`.
     /// Some indexes record `io.Writer`, others `Writer` on the `io` page.
     pub fn reference(&self, from: &str, name: &str) -> Result<Option<Hit>> {
