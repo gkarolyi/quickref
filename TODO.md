@@ -5,8 +5,8 @@
 - [x] Polish tables, code language labels, copy confirmation, and adjustable reader typography.
 - [x] Add offline documentation-fidelity fixtures for Go, Python, MDN, PostgreSQL, and Rails.
 - [x] Preview linked symbols on hover.
-- [ ] Evaluate [website import approaches](docs/document-import-research.md) without replacing existing importers.
-- [ ] Import arbitrary documentation sites directly from a URL.
+- [x] Evaluate [website import approaches](docs/website-import-evaluation.md) without replacing existing importers.
+- [x] Import [static documentation sites directly from a URL](docs/packs.md#website-snapshots).
 - [x] Browse installed docset versions and open their home page or paginated symbol index.
 - [x] Search, install and open docsets from the command palette.
 - [x] Add `quickref-cli` with offline lookup, discovery, installation, JSON, command help and an exportable agent skill.
@@ -15,3 +15,4 @@
 - [ ] Add native menus, broader app state restoration and accessibility coverage.
 - [ ] Add developer integrations: Raycast, MCP and Zed.
 - [ ] Add a font picker and improve the default font.
+- [x] Limit discovery and automatic installation to DevDocs in the app and CLI. Remove Dash/Zeal catalog and feed requests and direct Dash downloads, but keep local `.docset` imports.

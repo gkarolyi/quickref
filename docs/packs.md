@@ -2,6 +2,8 @@
 
 Choose **Discover** to search the DevDocs catalog. Choose **Install** next to the version you want. Try **Ruby on Rails** or **Go**. Discovery and downloading require a connection; the installed documentation does not.
 
+For public static websites, choose **Settings → Import**, paste an HTTPS URL and preview the [website snapshot](#website-snapshots).
+
 For local documentation, choose **Settings → Import** and enter the path to a QuickRef pack, Dash `.docset` directory, or `.zip`, `.tgz`, or `.tar.gz` archive. The archive must contain a single top-level `.docset` directory or the QuickRef pack files at its root. QuickRef copies the content to its app data directory and indexes it into SQLite, so the original can be moved or removed. A source ID and version can be installed only once.
 
 In **Settings → Installed**, you can copy a docset's source ID or remove a particular installed version after confirmation. Use the picker to browse or open symbols, rather than managing symbols in Settings.
@@ -9,6 +11,36 @@ In **Settings → Installed**, you can copy a docset's source ID or remove a par
 Type an installed source name or ID and press **Tab** on its suggestion to scope the picker. For example, type `go`, press **Tab**, then type `struct` to search Go only. Use **All docs** or **Cmd/Ctrl+L** to widen search without clearing the text. `orbit:rotate` works as a one-query scope.
 
 Use **↑/↓** to select a result and **Enter** to open its exact section. **Esc** leaves search, and the Back and Forward buttons (or **Cmd/Ctrl+[** and **Cmd/Ctrl+]**) navigate reader history.
+
+## Website snapshots
+
+Paste a page URL, preview it, then check the source ID, name, snapshot version and scope before choosing **Install offline**. Preview requests the page and checks crawl policy. Installation fetches the documentation again. Use **Cancel** to stop staging. After installation, review any warnings and choose **Open documentation**. Scripts, sign-in flows and interactive widgets aren't supported. Only import material you have permission to copy.
+
+| Start URL | Collection and search examples |
+| --- | --- |
+| `https://pkg.go.dev/net/http` | Individual Go package; search `http.Get`. |
+| `https://pkg.go.dev/github.com/spf13/cobra` | Choose this package or the module's public packages; search `cobra.Command`. |
+| `https://pkg.go.dev/std` | Public standard library packages for the detected Go release, not the whole registry. |
+| `https://api.rubyonrails.org/` | Rails API classes, modules and methods. The publisher's search index supplies page URLs without executing JavaScript. |
+| `https://guides.rubyonrails.org/` | Rails guides and their sections. |
+| `https://actualbudget.org/docs/` | Guides and API sections, including `getBudgetMonths`. |
+
+Other sites use page titles, headings and definition terms. This is symbol search, not a full-text index. For a site, use an origin and path that contain the start page, e.g. `https://example.org/docs/`, not an entire domain unless necessary. The crawler follows in-scope links and can also fetch publisher indexes and same-origin images outside that path. For Go, package/module scope comes from the pinned publisher URL; external dependencies and `internal` subtrees aren't recursively imported. Specify an older release in the **URL** to download it. Editing the version field only changes the local label. A `snapshot-…` default identifies the seed response, not a digest of every child page. Reimport with a distinct version label to keep both copies. No automatic refresh.
+
+The CLI uses the same library and importer:
+
+```sh
+quickref-cli website preview https://pkg.go.dev/github.com/spf13/cobra --json
+quickref-cli website install https://pkg.go.dev/github.com/spf13/cobra@v1.10.2 --mode module
+quickref-cli website install https://actualbudget.org/docs/ --name 'Actual Budget' --json
+quickref-cli search getBudgetMonths
+```
+
+Preview is not a saved job. Installation generates a fresh plan; pass overrides explicitly. Progress goes to stderr. JSON reports include the installed source, page, asset and symbol counts and warnings. External links open in the browser only when clicked. Missing internal targets may be unlinked, not redirected to the page top. Inline and table-row targets aren't guaranteed. Check the report before relying on a snapshot offline.
+
+The crawler is serial, checks robots rules and stops on server backoff. It rejects private addresses, credentials, nonstandard ports, query variants and cross-origin page redirects. Limits include 2,500 pages, depth 16, 4,096 image URLs and 512 MiB of decoded responses. The importer supports bounded PNG, JPEG and WebP images, not remote embeds or SVG. The reader embeds at most 1 MiB per image and 2 MiB per page. Large imports can take minutes and need temporary space for staging plus the installed copy.
+
+For a manual live GPUI smoke test, set `QUICKREF_WEBSITE_URL` and optionally `QUICKREF_WEBSITE_OUTPUT` (absolute directory), then run `mise exec -- cargo test -p quickref --features ui-tests --frozen --bin quickref capture_live_website -- --ignored --nocapture` with the same headless graphics environment as `mise run render`. This downloads a real snapshot into a temporary library. Normal checks and render tests never run it.
 
 ## QuickRef pack v1
 
