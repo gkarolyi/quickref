@@ -73,4 +73,24 @@ The original summaries lack destination URLs. In particular, `simd/archsimd` (30
 - **Go net/http: 12 → 0 unresolved same-page links.** Deprecated `CloseNotifier`, `ProtocolError` and `Transport.CancelRequest` headings were inside disclosure summaries. Preserving their heading blocks also restores declaration search. The baseline extractor already skipped shared icons in this capture; don't attribute the historical icon warnings to the heading fix.
 - **Actual `/docs/install/`: 6 → 3 unresolved same-page links.** Three references now reach two individually numbered footnotes. Three return links still point to inline positions, two inside table cells. Landing at the enclosing block would be misleading.
 
-These are extraction replays, not new full-site measurements. The static response for the unreadable Actual page was not available to diagnose. SVG, off-origin image downloads, unsafe redirects and script execution remain excluded. Reproduce the reduced installation, search and navigation cases with `mise exec -- cargo test --frozen -p quickref-core --lib website::tests` (no network or cached pages required).
+These were extraction replays, not new full-site measurements. Reproduce the reduced installation, search and navigation cases with `mise exec -- cargo test --frozen -p quickref-core --lib website::tests` (no network or cached pages required).
+
+### Live follow-up with destination diagnostics
+
+All six imports succeeded in fresh profiles. These runs took place during development, with the Go field fix for std, the layout-table fix for Rails API and the static redirect fix for Actual. They predate the final image candidate preference, constant assignment formatting and `#sidebar` heading fix. Compare as live observations, not a controlled replay of identical publisher bytes.
+
+| Snapshot | Pages / assets | Symbols before → after | Unresolved before → after | Missing fragments / unavailable targets after |
+| --- | ---: | ---: | ---: | ---: |
+| Rails API | 1,384 / 0 | 10,007 → 10,017 | ≥181 → 153 | 34 / 119 |
+| Actual Budget | 126 / 373 | 1,639 → 1,639 | 10 → 5 | 5 / 0 |
+| Rails Guides | 76 / 18 | 3,703 → 3,703 | 20 → 20 | 8 / 12 |
+| Go std | 186 / 0 | 18,534 → 19,003 | 509 → 327 | 11 / 316 |
+| Go net/http | 1 / 0 | 422 → 425 | 12 → 0 | 0 / 0 |
+| Cobra | 2 / 0 | 285 → 287 | 2 → 0 | 0 / 0 |
+
+- Go std: `simd/archsimd`, `go/ast` and `net/http/httputil` now report 0, 0 and 2 misses. The original logs don't identify all lost targets. The new sample includes excluded `internal` subtrees, commands outside the standard library inventory and platform-specific syscall fragments. Package-only `net/http` has a different scope: dependencies are external, not promised offline.
+- Rails API: `ActiveRecord::Type` and `ConnectionPool` went from nine misses each to zero. `FixtureSet` still reports 15 unavailable targets. Publisher `/files/` paths account for 69 sampled source/destination pairs across the API. Rails Guides still references older versions. Don't alias those to the current release.
+- Actual: `actual-server-repo-move` is an empty zero-delay refresh stub with a matching canonical. The importer maps it to the already installed install guide without following a script or enqueuing a new URL. Four misses are inline footnote returns. The fifth, `/docs/settings/#sidebar`, was a real heading mistaken for chrome; a subsequent replay verified the restored heading, symbol and anchor.
+- Cobra still excludes five external images and one SVG badge. Guides still excludes an external GIF and an unsafe or out-of-scope page. The historical Go icon warnings did not recur. The raster fallback fixture checks that a local alternative is embedded without downloading an external primary or an extra resolution.
+
+Headless reader spot checks landed on `ast.File.Comments`, `http.ProtocolError` and the `Active Model BigInteger Type` heading inside `ActiveRecord::Type`. This checks the rendered blocks, not OS integration or every link.
