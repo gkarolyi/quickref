@@ -1,12 +1,12 @@
-# Website-first documentation import for QuickRef
+# Website import research for QuickRef
 
-**Status: research for a design decision, not an agreed direction.** This is a review of published APIs, selected source files and live website markup. No converters were run or benchmarked. In particular, a library having a suitable output type does not prove it produces good documents from real sites.
+**Follow-up: [offline measurements and phased recommendation](website-import-evaluation.md).** The notes below are the initial literature and markup review, not a chosen architecture. The follow-up tested the two representation paths, not every library or live site listed here.
 
 ## Decision to make
 
 Should QuickRef primarily consume existing Dash/Zeal and DevDocs packages, or should a user be able to paste a documentation URL and build a searchable offline library directly from upstream?
 
-The working recommendation is **website-first, with existing packages as optional import sources**. Don't remove working importers to explore this. Instead, find out whether a website import can deliver the things users value about a curated docset: complete pages, useful search entries, precise destinations, offline links and the right version.
+The initial hypothesis was **website-first, with existing packages as optional import sources**. The experiment instead supports an additional import path alongside existing packages. Evaluate complete pages, useful search entries, precise destinations, offline links and version identity separately.
 
 Three decisions can be made independently:
 

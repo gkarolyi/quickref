@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "site-import-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+quickref-core = { path = "../../crates/quickref-core" }
+html-to-markdown-rs = { version = "=4.1.0", features = ["serde"] }
+scraper = { version = "0.25", default-features = false }
+serde_json = "1"
+tempfile = "3"
