@@ -3,6 +3,25 @@ use crate::DocumentLink;
 use std::cell::Cell;
 
 #[test]
+fn documentation_headings_named_after_chrome_remain_navigable() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r##"<main><h1>Settings</h1><a href="#sidebar">View sidebar</a>
+        <div id="toc">Navigation only</div><h3 id="sidebar">Sidebar</h3>
+        <h3 id="page-header" hidden>Hidden</h3></main>"##;
+    let (library, report) =
+        install_page(dir.path(), "https://docs.example.org/docs/settings/", body)?;
+    assert!(report.warnings.is_empty());
+    let hit = library
+        .search("Sidebar", Some(&report.source.id))?
+        .remove(0);
+    let doc = library.document(&hit.id, None)?;
+    assert_eq!(doc.fragment.as_deref(), Some("sidebar"));
+    assert!(doc.html.contains("href=\"index.html#sidebar\""));
+    assert!(!doc.html.contains("Navigation only") && !doc.html.contains("Hidden"));
+    Ok(())
+}
+
+#[test]
 fn static_redirects_only_alias_independently_installed_pages() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let mut library = Library::open(dir.path())?;

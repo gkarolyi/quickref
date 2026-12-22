@@ -294,7 +294,7 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
     let excluded = Selector::parse(
         "head, script, style, template, iframe, frame, object, embed, svg, math, select, textarea,
          noscript, form, nav, footer, dialog, [role=navigation], [role=search], [role=banner],
-         [role=contentinfo], #sidebar, #column-side, #toc, #page-header, .sidebar, .navbar,
+         [role=contentinfo], :is(#sidebar, #column-side, #toc, #page-header):not(h1,h2,h3,h4,h5,h6), .sidebar, .navbar,
          .breadcrumbs, .guide-index, .sr-only, .visually-hidden, .skip-link, .hash-link, .permalink,
          .headerlink, .Documentation-idLink, .Documentation-declarationLink, .Documentation-toc,
          .theme-doc-toc-mobile, .theme-doc-toc-desktop",
