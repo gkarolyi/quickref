@@ -157,6 +157,16 @@ impl Library {
             |ctx| Ok(rank(ctx.get_raw(0).as_str()?, ctx.get_raw(1).as_str()?)),
         )?;
         db.create_scalar_function(
+            "picker_matches",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                let folded = ctx.get_raw(0).as_str()?;
+                let term = ctx.get_raw(1).as_str()?;
+                Ok(symbol_search::matches(folded, term))
+            },
+        )?;
+        db.create_scalar_function(
             "picker_rank",
             4,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
@@ -413,14 +423,26 @@ impl Library {
         } else {
             (
                 ",picker_rank(i.name,i.folded,:query,:term) AS rank",
-                // Let SQLite cheaply skip names that can't contain a subsequence.
-                "instr(i.folded,substr(:term,1,1)) > 0 AND rank IS NOT NULL",
+                // Filtering on rank would score every match twice. Check only
+                // eligibility here, using native substring search for one character.
+                if term.chars().count() == 1 {
+                    "instr(i.folded,:term) > 0"
+                } else {
+                    "picker_matches(i.folded,:term)"
+                },
                 "rank,length(i.name),i.folded,s.slug,s.version,i.id",
             )
         };
+        // Broad global queries need the original names for scoring. Avoid
+        // random table lookups from a scan of the folded-name browse index.
+        let scan = if filter.is_empty() && !term.is_empty() {
+            "NOT INDEXED"
+        } else {
+            ""
+        };
         let mut stmt = self.db.prepare_cached(&format!(
             "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug{ranking}
-             FROM sources s JOIN symbols i ON s.key=i.source_key
+             FROM sources s JOIN symbols i {scan} ON s.key=i.source_key
              WHERE {filter} {eligible} ORDER BY {order} LIMIT 40"
         ))?;
         let mut bindings: Vec<(&str, &dyn rusqlite::ToSql)> = Vec::with_capacity(4);

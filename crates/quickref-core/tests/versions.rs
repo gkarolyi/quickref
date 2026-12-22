@@ -19,6 +19,18 @@ fn scope_before_limit_and_remove_one_copy() {
         .unwrap();
         library.import(pack).unwrap();
     }
+    {
+        let reader = Library::open_read_only(profile.path()).unwrap().unwrap();
+        let short = reader.search_picker("T", None).unwrap();
+        assert_eq!(short.len(), 40);
+        assert_eq!(short[0].hit.name, "item100");
+        assert_eq!(short[0].ranges, [1..2]);
+        let fuzzy = reader.search_picker("itm247", None).unwrap();
+        assert_eq!(fuzzy.len(), 1);
+        assert_eq!(fuzzy[0].hit.name, "item247");
+        assert_eq!(fuzzy[0].ranges, [0..2, 3..7]);
+        assert!(reader.search_picker("tti", None).unwrap().is_empty());
+    }
     let hits = library.search_version("item", "api", "2").unwrap();
     assert_eq!(hits.len(), 40);
     assert!(hits.iter().all(|h| h.version == "2"));

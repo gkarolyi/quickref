@@ -7,6 +7,21 @@ pub struct SymbolMatch {
     pub ranges: Vec<Range<usize>>,
 }
 
+// Every tier requires a subsequence; the last tier accepts any subsequence.
+// ASCII bytes cannot occur inside a multibyte UTF-8 character.
+pub(crate) fn matches(folded: &str, term: &str) -> bool {
+    if term.len() > folded.len() {
+        return false;
+    }
+    if term.is_ascii() {
+        let mut bytes = folded.bytes();
+        term.bytes().all(|c| bytes.any(|b| b == c))
+    } else {
+        let mut chars = folded.chars();
+        term.chars().all(|c| chars.any(|b| b == c))
+    }
+}
+
 // The SQLite scan uses the indexed lowercase name and doesn't allocate ranges.
 // Only the displayed hits are matched again to get their highlights.
 pub(crate) fn score(name: &str, folded: &str, query: &str, term: &str) -> Option<i64> {
@@ -98,9 +113,9 @@ fn match_symbol(
         emit(0..folded.len());
         return Some(score(tier, 0, 0));
     }
-    let leaf = folded.rsplit([':', '.', '/', '#', '\\']).next().unwrap();
-    if leaf == term {
-        let start = folded.len() - leaf.len();
+    // Avoid scanning for leaf separators unless the suffix actually matches.
+    if folded.ends_with(term) && folded.rsplit([':', '.', '/', '#', '\\']).next() == Some(term) {
+        let start = folded.len() - term.len();
         emit(start..folded.len());
         return Some(score(2, 0, start));
     }
@@ -158,6 +173,39 @@ fn match_symbol(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eligibility_agrees_with_ranking() {
+        for name in [
+            "HTTPServer::get",
+            "İtem::Écho",
+            "Σ::ΟΣ",
+            "à©",
+            "foo.bar",
+            "xyz",
+        ] {
+            let folded = name.to_lowercase();
+            for query in [
+                name, "get", "hsg", "hte", "gg", "teh", "ité", "ος", "é", "o.b", "xyz!",
+            ] {
+                let term = query.to_lowercase();
+                assert_eq!(
+                    matches(&folded, &term),
+                    score(name, &folded, query, &term).is_some(),
+                    "{name:?} / {query:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn qualified_suffix_is_not_a_leaf() {
+        let query = "map.get";
+        assert!(
+            score("map.getAll", "map.getall", query, query).unwrap()
+                < score("api.map.get", "api.map.get", query, query).unwrap()
+        );
+    }
 
     #[test]
     fn exact_leaf_boundary_and_compact_matches_win() {
