@@ -36,7 +36,9 @@ quickref-cli website install https://actualbudget.org/docs/ --name 'Actual Budge
 quickref-cli search getBudgetMonths
 ```
 
-Preview is not a saved job. Installation generates a fresh plan; pass overrides explicitly. Progress goes to stderr. JSON reports include the installed source, page, asset and symbol counts and warnings. External links open in the browser only when clicked. Missing internal targets may be unlinked, not redirected to the page top. Inline and table-row targets aren't guaranteed. Check the report before relying on a snapshot offline.
+Preview is not a saved job. Installation generates a fresh plan; pass overrides explicitly. Progress goes to stderr. JSON reports include the installed source, page, asset and symbol counts and warnings.
+
+Links prefer the exact offline destination. If a page or fragment is missing, new website imports keep the original same-origin HTTPS URL, including its fragment, when it passes website URL checks. These links open in the system browser only when clicked, just like external links. QuickRef doesn't substitute the top of the page. The live site may have changed or the original link may itself be broken. Rejected destinations remain unlinked. Warnings still count links unavailable offline, including those with browser fallbacks. Existing snapshots do not change; install a new version to get this behavior.
 
 To investigate missing links, add `--diagnose-links` to `quickref-cli website install`. It prints up to 16 distinct unresolved destinations per page and 512 per installation to stderr, omitting query strings. Paths and fragments may still contain sensitive information. JSON stdout and warning counts are unchanged. A missing fragment means the page was installed but the exact destination was not available. An unavailable target can include a page intentionally outside the selected release or package inventory.
 

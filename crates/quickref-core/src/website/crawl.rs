@@ -188,7 +188,7 @@ impl Snapshot {
             }
             return Ok(target(&page.path, &id));
         }
-        // Unfetched internal pages are not silently turned into online links.
+        // Report missing internal targets even when a browser fallback is possible.
         if (!is_go(root) && within(root, url)) || (plan.mode != "package" && normalized.is_some()) {
             return Err(Missing::Target);
         }
@@ -562,7 +562,14 @@ fn link(
         let raw = stage.join(&saved.path);
         let page = extract::extract(&saved.url, &at(&raw, fs::read_to_string(&raw))?)?;
         let resolve = |u: &Url| snapshot.resolve(u, plan, root);
-        let output = page.rewrite(&|url| resolve(url).ok());
+        // Keep offline resolution and its diagnostics independent of the click-only
+        // fallback. Use the publisher's URL, not a redirect or a synthesized Go pin.
+        // Page::rewrite never writes an absolute URL to an image source.
+        let output = page.rewrite(&|url| {
+            resolve(url).ok().or_else(|| {
+                (url.origin() == root.origin() && safe_url(url)).then(|| url.to_string())
+            })
+        });
         let mut targets = 0;
         let mut fragments = 0;
         let mut sampled = HashSet::new();

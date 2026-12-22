@@ -127,6 +127,38 @@ fn go_grouped_field_wrapper_does_not_hide_later_declarations() -> Result<()> {
 }
 
 #[test]
+fn browser_fallback_preserves_encoded_fragments_but_not_rejected_urls() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r##"<main><h1>Manual</h1><p>
+        <a href="#caf%C3%A9%23A%2520">Online only</a>
+        <a href="?secret=value">Query</a><a href="sub%2Fpage">Unsafe path</a>
+        <a href="https://user@docs.example.org/docs/">Credentials</a>
+        <a href="javascript:alert(1)">Script</a></p></main>"##;
+    let (library, report) = install_page(dir.path(), "https://docs.example.org/docs/", body)?;
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("3 unresolved links"))
+    );
+    let hit = library.search("Manual", Some(&report.source.id))?.remove(0);
+    let doc = library.document(&hit.id, None)?;
+    let html = scraper::Html::parse_document(&doc.html);
+    let selector = scraper::Selector::parse("a[href]").unwrap();
+    let links: Vec<_> = html
+        .select(&selector)
+        .filter_map(|a| a.attr("href"))
+        .collect();
+    let original = "https://docs.example.org/docs/#caf%C3%A9%23A%2520";
+    assert_eq!(links, [original]);
+    assert_eq!(
+        DocumentLink::parse(&doc.path, links[0]),
+        Some(DocumentLink::External(Url::parse(original).unwrap()))
+    );
+    Ok(())
+}
+
+#[test]
 fn diagnostics_sample_distinct_destinations_without_changing_counts() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let mut library = Library::open(dir.path())?;
@@ -176,7 +208,7 @@ fn response(path: &str, content: &str) -> Response {
 }
 
 #[test]
-fn footnotes_land_individually_but_inline_table_backlinks_stay_unavailable() -> Result<()> {
+fn footnotes_land_offline_and_inline_backlinks_keep_the_original_url() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let url = "https://actualbudget.org/docs/install/";
     let html = r##"<main><h1>Install</h1>
@@ -193,7 +225,11 @@ fn footnotes_land_individually_but_inline_table_backlinks_stay_unavailable() -> 
         .remove(0);
     let doc = library.document(&hit.id, None)?;
     let href = "index.html#fn%2D2";
-    assert!(doc.html.contains(href) && !doc.html.contains("#ref"));
+    assert!(doc.html.contains(href));
+    assert!(
+        doc.html
+            .contains(r#"href="https://actualbudget.org/docs/install/#ref""#)
+    );
     let Some(DocumentLink::Offline(target)) = DocumentLink::parse(&doc.path, href) else {
         panic!()
     };
@@ -246,7 +282,9 @@ fn unsupported_images_and_script_shells_remain_reported_and_inert() -> Result<()
     let hit = library.search("Overview", Some(&plan.id))?.remove(0);
     let html = library.document(&hit.id, None)?.html;
     assert!(html.contains("Badge") && html.contains("Diagram"));
-    assert!(!html.contains("src=") && !html.contains("href=") && !html.contains("load()"));
+    assert!(!html.contains("src=") && !html.contains("load()"));
+    assert!(html.contains(r#"href="https://docs.example.org/docs/shell#section""#));
+    assert!(html.contains(r#"href="https://docs.example.org/docs/#missing""#));
     Ok(())
 }
 
@@ -352,7 +390,12 @@ fn offline_snapshot_round_trip() -> Result<()> {
     assert!(
         !home.html.contains("unsafe")
             && !home.html.contains("javascript:")
-            && !home.html.contains("#absent")
+            && home
+                .html
+                .contains(r#"href="https://docs.example.org/docs/alias#absent""#)
+            && home
+                .html
+                .contains(r#"href="https://docs.example.org/docs/old""#)
     );
     assert!(home.html.contains("https://elsewhere.org/docs/"));
     let dest = "p1.html#caf%C3%A9";
@@ -448,7 +491,7 @@ fn scoped_publisher_indexes_discover_otherwise_unlinked_pages() -> Result<()> {
 }
 
 #[test]
-fn go_pins_are_checked_again_on_install_and_missing_members_stay_offline() -> Result<()> {
+fn go_pins_are_checked_and_missing_members_keep_publisher_urls() -> Result<()> {
     let temp = tempfile::tempdir().unwrap();
     let mut library = Library::open(temp.path())?;
     let seed = "https://pkg.go.dev/example.org/tool";
@@ -493,7 +536,14 @@ fn go_pins_are_checked_again_on_install_and_missing_members_stay_offline() -> Re
     );
     let hit = library.search("tool", Some(&plan.id))?.remove(0);
     let html = library.document(&hit.id, None)?.html;
-    assert!(!html.contains("/tool/cli") && !html.contains("@v1.0.0/cli"));
+    assert!(html.contains(r#"href="https://pkg.go.dev/example.org/tool/cli""#));
+    assert!(html.contains(r#"href="https://pkg.go.dev/example.org/tool@v1.0.0/cli""#));
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("2 unresolved links"))
+    );
     assert!(html.contains("https://pkg.go.dev/other.org/dep"));
     Ok(())
 }
