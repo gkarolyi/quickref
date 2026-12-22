@@ -693,12 +693,15 @@ impl Session {
                 }
                 (&hit.id, None)
             }
-            Reference::Url(url) => {
-                let DocumentLink::Offline(target) = DocumentLink::parse(&current.path, url)? else {
-                    return None;
-                };
-                (&current.hit.id, Some(target))
-            }
+            Reference::Url(url) => match DocumentLink::parse(&current.path, url)? {
+                DocumentLink::Offline(target) => (&current.hit.id, Some(target)),
+                DocumentLink::External(url) => {
+                    return Some(format!(
+                        "↗ Opens in browser · {}",
+                        url.origin().ascii_serialization()
+                    ));
+                }
+            },
         };
         let doc = self.db.document(id, target).ok()?;
         let hit = doc.linked_symbol?;
@@ -1035,7 +1038,10 @@ mod tests {
         let refs = references(&s.db, &p.hit.id, &blocks)?;
         let row = &refs[&0];
         assert_eq!(row.len(), 3);
-        assert!(s.preview(&row[0].1).is_none());
+        assert_eq!(
+            s.preview(&row[0].1).as_deref(),
+            Some("↗ Opens in browser · https://example.org")
+        );
         assert!(s.preview(&row[1].1).unwrap().starts_with("HashMap ·"));
         assert!(s.preview(&row[2].1).unwrap().contains("HashMap::new"));
         assert!(!s.can_go_back());
