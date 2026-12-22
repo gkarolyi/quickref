@@ -90,19 +90,7 @@ pub fn article(
 ) -> impl IntoElement {
     let view = cx.weak_entity();
     let scale = size as f32 / 16.;
-    let default_language = page
-        .source
-        .name
-        .split_whitespace()
-        .next()
-        .and_then(language)
-        .or_else(|| {
-            page.source
-                .id
-                .split(['-', '~', ':'])
-                .next()
-                .and_then(language)
-        });
+    let default_language = super::syntax::source_language(&page.source.name, &page.source.id);
     let references = page.references.clone();
     let blocks = page.blocks.clone();
     let target = page.target;
@@ -310,15 +298,15 @@ fn render_block(
             let hover = view.clone();
             let refs = references.clone();
             InteractiveText::new(("reference", i), content)
-                .tooltip(move |index, window, cx| {
+                .tooltip(move |index, _, cx| {
                     let row = refs.get(&i)?;
                     let (range, reference) =
                         row.get(row.partition_point(|(r, _)| r.end <= index))?;
                     if !range.contains(&index) {
                         return None;
                     }
-                    let text = hover.upgrade()?.read(cx).session.preview(reference)?;
-                    Some(super::chrome::hint(text)(window, cx))
+                    let preview = hover.upgrade()?.read(cx).session.preview(reference)?;
+                    Some(super::chrome::preview_hint(preview, cx))
                 })
                 .on_click(ranges, move |ix, _, cx| {
                     let _ = view.update(cx, |reader, cx| {

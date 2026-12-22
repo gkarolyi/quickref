@@ -15,7 +15,35 @@ macro_rules! icon {
     };
 }
 
-struct Hint(SharedString);
+struct Hint(SharedString, Vec<quickref::Snippet>, Option<&'static str>);
+
+pub(super) fn preview_hint(preview: quickref::Preview, cx: &mut App) -> AnyView {
+    cx.new(|_| Hint::from(preview)).into()
+}
+
+impl From<quickref::Preview> for Hint {
+    fn from(preview: quickref::Preview) -> Self {
+        let lang = super::syntax::source_language(&preview.source, &preview.source_id);
+        Self(preview.title.into(), preview.snippets, lang)
+    }
+}
+
+#[cfg(all(test, feature = "ui-tests"))]
+pub(super) fn capture_preview(cx: &mut HeadlessAppContext, output: &std::path::Path) {
+    let session = quickref::Session::reference_fixture().unwrap();
+    let hit = session.current.as_ref().unwrap().hit.clone();
+    let preview = session.preview(&quickref::Reference::Symbol(hit)).unwrap();
+    let window = cx
+        .open_window(size(px(440.), px(150.)), move |_, cx| {
+            cx.new(|_| Hint::from(preview))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.capture_screenshot(window.into())
+        .unwrap()
+        .save(output.join("quick-preview.png"))
+        .unwrap();
+}
 
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -31,12 +59,37 @@ impl Render for Hint {
             .py_1()
             .max_w(px(440.))
             .child(self.0.clone())
+            .children(self.1.iter().map(|snippet| match snippet {
+                quickref::Snippet::Code(text, label) => {
+                    let lang = label.as_deref().map_or(self.2, super::syntax::language);
+                    let spans = super::syntax::highlights(lang, text);
+                    div()
+                        .font_family(MONO)
+                        .my_1()
+                        .p_1()
+                        .rounded_sm()
+                        .bg(rgb(SIDEBAR))
+                        .child(StyledText::new(text.clone()).with_highlights(spans))
+                }
+                quickref::Snippet::Prose(text, inline) => {
+                    let spans = inline.iter().cloned().map(|range| {
+                        (
+                            range,
+                            HighlightStyle {
+                                color: Some(rgb(CYAN).into()),
+                                ..Default::default()
+                            },
+                        )
+                    });
+                    div().child(StyledText::new(text.clone()).with_highlights(spans))
+                }
+            }))
     }
 }
 
 pub(super) fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text = text.into();
-    move |_, cx| cx.new(|_| Hint(text.clone())).into()
+    move |_, cx| cx.new(|_| Hint(text.clone(), Vec::new(), None)).into()
 }
 
 fn tool(id: &'static str, label: &'static str, icon: Svg) -> Stateful<Div> {
@@ -591,11 +644,13 @@ impl Reader {
                                             if section.is_some() {
                                                 return hint(fallback.clone())(window, cx);
                                             }
-                                            let text = view
+                                            match view
                                                 .upgrade()
                                                 .and_then(|v| v.read(cx).session.preview(&symbol))
-                                                .unwrap_or_else(|| fallback.clone());
-                                            hint(text)(window, cx)
+                                            {
+                                                Some(preview) => preview_hint(preview, cx),
+                                                None => hint(fallback.clone())(window, cx),
+                                            }
                                         }
                                     })
                                     .h(px(28.))

@@ -757,6 +757,7 @@ mod tests {
             std::sync::Arc::new(()),
             gpui_platform::current_headless_renderer,
         );
+        chrome::capture_preview(&mut cx, &output);
         let session = Session::reference_fixture().unwrap();
         let window = cx
             .open_window(size(px(1140.), px(724.)), move |window, cx| {

@@ -80,11 +80,25 @@ fn references(db: &Library, from: &str, blocks: &[Block]) -> Result<References> 
     Ok(links)
 }
 
-fn excerpt(hit: &Hit, blocks: &[Block], start: usize) -> String {
-    let mut preview = format!(
+pub struct Preview {
+    pub title: String,
+    pub source: String,
+    pub source_id: String,
+    pub snippets: Vec<Snippet>,
+}
+
+pub enum Snippet {
+    Code(String, Option<String>),
+    Prose(String, Vec<std::ops::Range<usize>>),
+}
+
+fn excerpt(hit: &Hit, blocks: &[Block], start: usize) -> Preview {
+    let title = format!(
         "{} · {} · {} {}",
         hit.name, hit.kind, hit.source, hit.version
     );
+    let mut bytes = title.len();
+    let mut snippets = Vec::new();
     for (offset, b) in blocks.iter().skip(start).take(4).enumerate() {
         if offset > 0 && matches!(b.tag.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
             break;
@@ -92,13 +106,35 @@ fn excerpt(hit: &Hit, blocks: &[Block], start: usize) -> String {
         if b.text == hit.name || b.text.trim().is_empty() {
             continue;
         }
-        preview.push('\n');
-        preview.extend(b.text.trim().chars().take(180));
-        if b.tag == "p" || preview.len() > 240 {
+        let trimmed = b.text.trim();
+        let text: String = trimmed.chars().take(180).collect();
+        bytes += 1 + text.len();
+        snippets.push(if matches!(b.tag.as_str(), "pre" | "code") {
+            Snippet::Code(text, b.language.clone())
+        } else {
+            // Inline ranges refer to the untrimmed block, in UTF-8 bytes.
+            let offset = b.text.len() - b.text.trim_start().len();
+            let inline = b
+                .inline_code
+                .iter()
+                .filter_map(|r| {
+                    let start = r.start.saturating_sub(offset);
+                    let end = r.end.saturating_sub(offset).min(text.len());
+                    (start < end).then_some(start..end)
+                })
+                .collect();
+            Snippet::Prose(text, inline)
+        });
+        if b.tag == "p" || bytes > 240 {
             break;
         }
     }
-    preview
+    Preview {
+        title,
+        source: hit.source.clone(),
+        source_id: hit.source_id.clone(),
+        snippets,
+    }
 }
 
 pub struct Page {
@@ -680,7 +716,7 @@ impl Session {
     }
 
     /// Resolve only on hover. Never visit external URLs or update recents/history.
-    pub fn preview(&self, reference: &Reference) -> Option<String> {
+    pub fn preview(&self, reference: &Reference) -> Option<Preview> {
         let current = self.current.as_ref()?;
         let (id, target) = match reference {
             Reference::Index(_) => return None,
@@ -696,10 +732,15 @@ impl Session {
             Reference::Url(url) => match DocumentLink::parse(&current.path, url)? {
                 DocumentLink::Offline(target) => (&current.hit.id, Some(target)),
                 DocumentLink::External(url) => {
-                    return Some(format!(
-                        "↗ Opens in browser · {}",
-                        url.origin().ascii_serialization()
-                    ));
+                    return Some(Preview {
+                        title: format!(
+                            "↗ Opens in browser · {}",
+                            url.origin().ascii_serialization()
+                        ),
+                        source: String::new(),
+                        source_id: String::new(),
+                        snippets: Vec::new(),
+                    });
                 }
             },
         };
@@ -1039,11 +1080,20 @@ mod tests {
         let row = &refs[&0];
         assert_eq!(row.len(), 3);
         assert_eq!(
-            s.preview(&row[0].1).as_deref(),
-            Some("↗ Opens in browser · https://example.org")
+            s.preview(&row[0].1).unwrap().title,
+            "↗ Opens in browser · https://example.org"
         );
-        assert!(s.preview(&row[1].1).unwrap().starts_with("HashMap ·"));
-        assert!(s.preview(&row[2].1).unwrap().contains("HashMap::new"));
+        assert!(s.preview(&row[1].1).unwrap().title.starts_with("HashMap ·"));
+        assert!(s.preview(&row[2].1).unwrap().title.contains("HashMap::new"));
+        let (blocks, _) = document::parse(
+            "<pre data-language='go'>func Lookup() int</pre><p>  λ <code>item</code></p>",
+            "",
+        )?;
+        let preview = excerpt(&p.hit, &blocks, 0);
+        assert!(matches!(&preview.snippets[0], Snippet::Code(_, Some(lang)) if lang == "go"));
+        assert!(
+            matches!(&preview.snippets[1], Snippet::Prose(text, spans) if &text[spans[0].clone()] == "item")
+        );
         assert!(!s.can_go_back());
         Ok(())
     }

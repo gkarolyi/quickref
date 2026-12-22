@@ -32,6 +32,13 @@ const CAPTURES: &[(&str, u32)] = &[
     ("label", ORANGE),
 ];
 
+pub fn source_language(name: &str, id: &str) -> Option<&'static str> {
+    name.split_whitespace()
+        .next()
+        .and_then(language)
+        .or_else(|| id.split(['-', '~', ':']).next().and_then(language))
+}
+
 pub fn language(label: &str) -> Option<&'static str> {
     Some(match label.to_ascii_lowercase().as_str() {
         "rust" | "rs" => "rust",
