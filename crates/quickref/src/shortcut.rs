@@ -77,6 +77,24 @@ fn summon(reader: &mut Reader, window: &mut Window, cx: &mut Context<Reader>) {
 }
 
 #[cfg(all(test, feature = "ui-tests"))]
+pub(super) fn capture_summon(cx: &mut gpui::HeadlessAppContext, output: &std::path::Path) {
+    use gpui::{px, size};
+    let window = cx
+        .open_window(size(px(1140.), px(724.)), |window, cx| {
+            super::open_reader(super::Session::reference_fixture().unwrap(), window, cx)
+        })
+        .unwrap();
+    super::tests::draw_after_keys(cx, window, "");
+    window.update(cx, summon).unwrap();
+    super::tests::draw_after_keys(cx, window, "");
+    super::tests::draw_after_keys(cx, window, "r o t a t e");
+    cx.capture_screenshot(window.into())
+        .unwrap()
+        .save(output.join("summon.png"))
+        .unwrap();
+}
+
+#[cfg(all(test, feature = "ui-tests"))]
 mod tests {
     use super::*;
     use crate::{Session, open_reader};

@@ -687,7 +687,7 @@ mod tests {
         }
     }
 
-    fn draw_after_keys(
+    pub(super) fn draw_after_keys(
         cx: &mut gpui::HeadlessAppContext,
         window: gpui::WindowHandle<Reader>,
         keys: &'static str,
@@ -863,6 +863,8 @@ mod tests {
         narrow.save(output.join("unified.png")).unwrap();
 
         palette::capture_frames(&mut cx, &output);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        shortcut::capture_summon(&mut cx, &output);
     }
 
     #[gpui::test]
