@@ -329,7 +329,7 @@ impl Reader {
             .sources
             .iter()
             .map(|s| Docset {
-                provider: DEVDOCS.into(),
+                provider: if s.id == "survey" { DASH } else { DEVDOCS }.into(),
                 id: s.id.clone(),
                 name: s.name.clone(),
                 version: s.version.clone(),
@@ -339,6 +339,22 @@ impl Reader {
                 attribution: None,
             })
             .collect();
+        for doc in &self.library.discovery.entries {
+            assert!(
+                self.installed_versions(&doc.provider, &doc.id, &doc.name)
+                    .contains(&doc.version.as_str())
+            );
+        }
+        self.library.discovery.entries.push(Docset {
+            provider: DEVDOCS.into(),
+            id: "python".into(),
+            name: "Python".into(),
+            version: "3.13".into(),
+            size: 0,
+            icon: None,
+            home: None,
+            attribution: None,
+        });
     }
 
     pub(super) fn discover(&self, cx: &mut Context<Self>) -> Div {
