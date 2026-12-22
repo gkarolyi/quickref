@@ -101,7 +101,10 @@ fn commands(query: &str, sources: &[Source], catalog: Catalog, docsets_only: boo
     let mut rows: Vec<_> = [
         ("Manage installed docsets", Screen::Installed),
         ("Discover and install documentation", Screen::Discover),
-        ("Import local documentation", Screen::Import),
+        (
+            "Import documentation from a URL or local files",
+            Screen::Import,
+        ),
         ("Settings: Appearance", Screen::Appearance),
         ("Help: Keyboard shortcuts", Screen::Help),
         ("Open reader", Screen::Reader),

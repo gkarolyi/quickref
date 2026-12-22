@@ -133,7 +133,7 @@ impl Reader {
                             div().flex().gap_2().children(
                                 [
                                     ("empty-discover", "Discover docsets", Screen::Discover),
-                                    ("empty-import", "Import local files…", Screen::Import),
+                                    ("empty-import", "Import URL or files…", Screen::Import),
                                 ]
                                 .into_iter()
                                 .map(|(id, title, screen)| {

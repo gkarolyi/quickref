@@ -275,12 +275,14 @@ impl Reader {
                     div()
                         .flex()
                         .justify_between()
-                        .child(button("local", "Import local files…").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.switch(Screen::Import);
-                                cx.notify();
-                            },
-                        )))
+                        .child(
+                            button("local", "Import URL or files…").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.switch(Screen::Import);
+                                    cx.notify();
+                                },
+                            )),
+                        )
                         .child(
                             button(
                                 "continue-reader",
