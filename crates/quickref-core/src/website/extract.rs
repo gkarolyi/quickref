@@ -246,7 +246,13 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
         page.html.push_str("</h1>");
     }
     let mut ids = HashMap::new();
+    let mut attributes = HashMap::new();
     for el in content.descendent_elements() {
+        if site == Site::RailsApi
+            && let Some(name) = rails_attribute(el)
+        {
+            *attributes.entry(name).or_insert(0) += 1;
+        }
         for id in [el.attr("id"), legacy_name(el)].into_iter().flatten() {
             if !class(el, "permalink") {
                 *ids.entry(id).or_insert(0) += 1;
@@ -268,6 +274,7 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
         base: &base,
         site,
         ids,
+        attributes,
         serial: 0,
         text: String::new(),
         pending: Vec::new(),
@@ -312,12 +319,33 @@ fn legacy_name(el: ElementRef<'_>) -> Option<&str> {
         .filter(|name| Some(*name) != el.attr("id"))
 }
 
+// RDoc links to attribute-i-NAME but does not emit those IDs in its
+// attribute table. Only infer a target from a single plain identifier.
+fn rails_attribute(el: ElementRef<'_>) -> Option<&str> {
+    if el.value().name() != "td"
+        || !class(el, "attr-name")
+        || !el
+            .prev_siblings()
+            .find_map(ElementRef::wrap)
+            .is_some_and(|cell| class(cell, "attr-rw"))
+    {
+        return None;
+    }
+    let mut children = el.children();
+    let name = children.next()?.value().as_text()?.trim();
+    (children.next().is_none()
+        && (1..=500).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    .then_some(name)
+}
+
 struct Builder<'a> {
     page: Page,
     excluded: Selector,
     base: &'a Url,
     site: Site,
     ids: HashMap<&'a str, usize>,
+    attributes: HashMap<&'a str, usize>,
     serial: usize,
     text: String,
     pending: Vec<String>,
@@ -464,6 +492,29 @@ impl Builder<'_> {
                 .child_elements()
                 .all(|item| item.value().name() == "li" && item.attr("value").is_none());
         let tag = match source {
+            // RDoc uses layout tables for entire sections, including nested
+            // headings. Ordinary data tables still form a single reader block.
+            "table"
+                if self.site == Site::RailsApi
+                    && block.is_none()
+                    && el
+                        .prev_siblings()
+                        .find_map(ElementRef::wrap)
+                        .is_some_and(|h| {
+                            h.value().name() == "h2"
+                                && class(h, "sectiontitle")
+                                && matches!(text(h).as_str(), "Attributes" | "Constants")
+                        }) =>
+            {
+                "div"
+            }
+            "tbody" | "tr" | "td" if self.site == Site::RailsApi && block.is_none() => {
+                if class(el, "attr-name") {
+                    "strong"
+                } else {
+                    "div"
+                }
+            }
             _ if notes || footnote.is_some() => "div",
             "body" | "details" => "div",
             // pkg.go.dev wraps deprecated declarations in a summary. A paragraph
@@ -503,6 +554,16 @@ impl Builder<'_> {
         let mut name = None;
         if block.is_none() || split_go {
             id = el.attr("id").filter(|s| self.unique(s)).map(str::to_owned);
+            if self.site == Site::RailsApi
+                && el.attr("id").is_none()
+                && let Some(name) = rails_attribute(el)
+                && self.attributes.get(name) == Some(&1)
+            {
+                let inferred = format!("attribute-i-{name}");
+                if !self.ids.contains_key(inferred.as_str()) {
+                    id = Some(inferred);
+                }
+            }
             name = legacy_name(el).filter(|s| self.unique(s));
             // Some generators put an empty anchor inside the heading or term.
             // Promote it to the containing block rather than losing the link.
