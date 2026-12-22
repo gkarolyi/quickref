@@ -1,5 +1,5 @@
 use clap::{Arg, ArgAction, Command, builder::NonEmptyStringValueParser, value_parser};
-use quickref_core::{DASH, DEVDOCS};
+use quickref_core::DEVDOCS;
 
 fn value(name: &'static str) -> Arg {
     Arg::new(name).value_parser(NonEmptyStringValueParser::new())
@@ -52,23 +52,21 @@ pub fn cli() -> Command {
                 changed the library, search again: a reused ID can point to a different symbol.\n\n\
                 Examples (use installed sources or a result ID):\n  quickref-cli show 'rust:HashMap::entry'\n  quickref-cli show 'python@3.13:dict.get' --json\n  quickref-cli show installed-42"))
         .subcommand(Command::new("discover")
-            .about("Find downloadable DevDocs and Dash docsets (may access the network)")
+            .about("Find downloadable DevDocs docsets (may access the network)")
             .arg(value("query").value_name("QUERY").help("Case-insensitive substring of name, ID or version; omit to list all"))
-            .arg(Arg::new("provider").long("provider").value_parser([DEVDOCS, DASH]).help("Search only this catalog (default: both)"))
-            .arg(Arg::new("refresh").long("refresh").action(ArgAction::SetTrue).help("Download fresh catalogs instead of using the six-hour cache"))
+            .arg(Arg::new("provider").long("provider").value_parser([DEVDOCS]).help("Catalog to search (default: devdocs)"))
+            .arg(Arg::new("refresh").long("refresh").action(ArgAction::SetTrue).help("Download a fresh catalog instead of using the six-hour cache"))
             .after_help("Use the exact provider and ID with install. JSON returns an array with provider,\n\
-                id, name, version and size in bytes (0 if unknown). If a catalog fails, retry\n\
-                with --provider to query just one.\n\n\
+                id, name, version and size in bytes (0 if unknown). DevDocs encodes versions in IDs.\n\n\
                 Examples:\n  quickref-cli discover rust\n  quickref-cli discover ruby --provider devdocs --refresh --json"))
         .subcommand(Command::new("install")
             .about("Download, validate and index a docset in the shared desktop library")
-            .arg(Arg::new("provider").required(true).value_parser([DEVDOCS, DASH]).help("Provider from discover"))
+            .arg(Arg::new("provider").required(true).value_parser([DEVDOCS]).help("Provider from discover"))
             .arg(value("id").value_name("ID").required(true).help("Exact, case-sensitive catalog ID from discover, not a URL or path"))
-            .arg(value("version").long("version").value_name("DASH_VERSION").help("Dash feed version (default: newest available); DevDocs encodes versions in IDs"))
             .after_help("Requires a network connection and changes your library. Does not overwrite an\n\
                 installed version. JSON returns the installed source as in list; its ID may\n\
                 differ from the catalog ID.\n\n\
-                Examples:\n  quickref-cli install devdocs rust\n  quickref-cli install dash Go --json"))
+                Examples:\n  quickref-cli install devdocs rust\n  quickref-cli install devdocs go --json"))
         .subcommand(Command::new("skill")
             .about("Print the bundled agent skill without installing it or opening a profile")
             .after_help("Redirect stdout to SKILL.md in your agent's skill directory. With --json the\n\

@@ -3,7 +3,7 @@ mod pager;
 mod text;
 
 use clap::ArgMatches;
-use quickref_core::{DASH, DEVDOCS, Docset, Hit, Library, Source, profile_dir};
+use quickref_core::{DEVDOCS, Docset, Hit, Library, Source, profile_dir};
 use serde::Serialize;
 use std::{
     io::{self, Write},
@@ -146,21 +146,12 @@ fn run(args: &ArgMatches) -> Result<String> {
         "discover" => discover(
             &root,
             arg("query").unwrap_or_default(),
-            arg("provider"),
             args.get_flag("refresh"),
             json,
         ),
         "install" => {
-            let provider = arg("provider").unwrap();
-            let version = arg("version");
-            if provider == DEVDOCS && version.is_some() {
-                return Err(
-                    "--version is for Dash only. For DevDocs, use the exact ID from discover."
-                        .into(),
-                );
-            }
             let installed =
-                Library::open(&root)?.install_docset(provider, arg("id").unwrap(), version)?;
+                Library::open(&root)?.install_docset(DEVDOCS, arg("id").unwrap(), None)?;
             output(json, &installed, || {
                 format!("Installed {}", source(&installed))
             })
@@ -245,47 +236,35 @@ struct Offer {
     size: u64,
 }
 
-fn discover(
-    root: &Path,
-    query: &str,
-    provider_filter: Option<&str>,
-    refresh: bool,
-    json: bool,
-) -> Result<String> {
+fn discover(root: &Path, query: &str, refresh: bool, json: bool) -> Result<String> {
     let db = Library::open(root)?;
     let query = query.to_lowercase();
     let mut results = vec![];
-    for provider in [DEVDOCS, DASH]
-        .into_iter()
-        .filter(|&p| provider_filter.is_none_or(|selected| p == selected))
+    let entries = db
+        .catalog(DEVDOCS, refresh)
+        .map_err(|e| format!("DevDocs catalog: {e}"))?;
+    for Docset {
+        id,
+        name,
+        version,
+        size,
+        ..
+    } in entries
     {
-        let entries = db
-            .catalog(provider, refresh)
-            .map_err(|e| format!("{provider} catalog: {e}"))?;
-        for Docset {
-            id,
-            name,
-            version,
-            size,
-            ..
-        } in entries
+        if [&name, &id, &version]
+            .iter()
+            .any(|s| s.to_lowercase().contains(&query))
         {
-            if [&name, &id, &version]
-                .iter()
-                .any(|s| s.to_lowercase().contains(&query))
-            {
-                results.push(Offer {
-                    provider,
-                    id,
-                    name,
-                    version,
-                    size,
-                });
-            }
+            results.push(Offer {
+                provider: DEVDOCS,
+                id,
+                name,
+                version,
+                size,
+            });
         }
     }
-    results
-        .sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.provider, entry.id.clone()));
+    results.sort_by_cached_key(|entry| (entry.name.to_lowercase(), entry.id.clone()));
     output(json, &results, || {
         rows(&results, "No matching docsets.", |o| {
             format!("{}  {}  {}  {}", o.provider, o.id, o.name, o.version)

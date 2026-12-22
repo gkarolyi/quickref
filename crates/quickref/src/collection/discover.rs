@@ -1,6 +1,6 @@
 use super::*;
 use futures::{StreamExt, channel::mpsc};
-use quickref_core::{DASH, DEVDOCS, Docset, remote::InstallProgress};
+use quickref_core::{DEVDOCS, Docset, remote::InstallProgress};
 use std::collections::BTreeSet;
 
 // Local recommendations only. Resolve these against the provider on explicit install.
@@ -29,10 +29,8 @@ pub(crate) struct Discovery {
     filter: Entity<InputState>,
     choices: BTreeSet<&'static str>,
     pub(crate) entries: Vec<Docset>,
-    versions: Option<(String, String, Vec<quickref_core::DocsetVersion>)>,
-    provider: &'static str,
-    pub(crate) loading: BTreeSet<&'static str>,
-    pub(crate) errors: Vec<String>,
+    pub(crate) loading: bool,
+    pub(crate) error: Option<String>,
     pub(crate) started: bool,
 }
 
@@ -52,10 +50,8 @@ impl Discovery {
             batch: Default::default(),
             choices: BTreeSet::new(),
             entries: vec![],
-            versions: None,
-            provider: "all",
-            loading: Default::default(),
-            errors: vec![],
+            loading: false,
+            error: None,
             started: false,
         }
     }
@@ -77,40 +73,26 @@ impl Discovery {
 #[derive(Clone)]
 pub(crate) enum Request {
     Popular(&'static str),
-    Exact {
-        provider: String,
-        id: String,
-        name: String,
-        version: Option<String>,
-    },
+    Exact { id: String, name: String },
 }
 
 impl Request {
     pub(crate) fn catalog(doc: &Docset) -> Self {
         Self::Exact {
-            provider: doc.provider.clone(),
             id: doc.id.clone(),
             name: doc.name.clone(),
-            version: (doc.provider == DASH && !doc.version.is_empty()).then(|| doc.version.clone()),
         }
     }
 }
 
 pub(crate) fn installed_sources<'a>(
     sources: &'a [Source],
-    provider: &str,
     id: &str,
-    name: &str,
 ) -> impl Iterator<Item = &'a Source> {
     let slug = quickref_core::remote::devdocs_source_id(id);
-    sources.iter().filter(move |s| {
-        let dash = s.attribution.starts_with("Imported Dash docset:");
-        if provider == DASH {
-            dash && (s.id.eq_ignore_ascii_case(id) || s.name.eq_ignore_ascii_case(name))
-        } else {
-            !dash && s.id == slug
-        }
-    })
+    sources
+        .iter()
+        .filter(move |s| s.id == slug && !s.attribution.starts_with("Imported Dash docset:"))
 }
 
 fn resolve<'a>(catalog: &'a [Docset], name: &str) -> Option<&'a Docset> {
@@ -333,8 +315,8 @@ impl Reader {
         )
     }
 
-    fn installed_versions(&self, provider: &str, id: &str, name: &str) -> Vec<&str> {
-        installed_sources(&self.session.sources, provider, id, name)
+    fn installed_versions(&self, id: &str) -> Vec<&str> {
+        installed_sources(&self.session.sources, id)
             .map(|s| s.version.as_str())
             .collect()
     }
@@ -346,8 +328,9 @@ impl Reader {
             .session
             .sources
             .iter()
+            .filter(|s| !s.attribution.starts_with("Imported Dash docset:"))
             .map(|s| Docset {
-                provider: if s.id == "survey" { DASH } else { DEVDOCS }.into(),
+                provider: DEVDOCS.into(),
                 id: s.id.clone(),
                 name: s.name.clone(),
                 version: s.version.clone(),
@@ -359,7 +342,7 @@ impl Reader {
             .collect();
         for doc in &self.library.discovery.entries {
             assert!(
-                self.installed_versions(&doc.provider, &doc.id, &doc.name)
+                self.installed_versions(&doc.id)
                     .contains(&doc.version.as_str())
             );
         }
@@ -381,7 +364,6 @@ impl Reader {
         let entries = state
             .entries
             .iter()
-            .filter(|d| state.provider == "all" || d.provider == state.provider)
             .filter(|d| {
                 format!("{} {} {}", d.name, d.id, d.version)
                     .to_lowercase()
@@ -402,30 +384,18 @@ impl Reader {
                     .child("Discover"),
             )
             .child(
-                div().text_sm().text_color(rgb(MUTED)).child(
-                    "Search both catalogs or choose a source. Installed copies work offline.",
-                ),
+                div()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child("Search the DevDocs catalog. Installed copies work offline."),
             )
             .child(
                 div()
                     .flex()
                     .gap_2()
-                    .children(
-                        [("all", "All"), (DEVDOCS, "DevDocs"), (DASH, "Dash / Zeal")]
-                            .into_iter()
-                            .map(|(provider, title)| {
-                                button(provider, title)
-                                    .when(state.provider == provider, |d| d.bg(rgb(ACTIVE)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.library.discovery.provider = provider;
-                                        this.library.discovery.versions = None;
-                                        cx.notify();
-                                    }))
-                            }),
-                    )
                     .child(
-                        button("refresh-catalogs", "Refresh")
-                            .on_click(cx.listener(|this, _, _, cx| this.load_catalogs(true, cx))),
+                        button("refresh-catalog", "Refresh")
+                            .on_click(cx.listener(|this, _, _, cx| this.load_catalog(true, cx))),
                     )
                     .child(button("popular-sets", "Popular").on_click(cx.listener(
                         |this, _, _, cx| {
@@ -438,80 +408,21 @@ impl Reader {
             .child(div().text_sm().text_color(rgb(CYAN)).child(format!(
                 "{} available   {}   {}",
                 entries.len(),
-                if state.loading.is_empty() {
-                    String::new()
+                if state.loading {
+                    "Loading DevDocs…"
                 } else {
-                    format!(
-                        "Loading {}…",
-                        state.loading.iter().copied().collect::<Vec<_>>().join(", ")
-                    )
+                    ""
                 },
                 self.library.status
             )))
             .children(
                 state
-                    .errors
+                    .error
                     .iter()
                     .map(|e| label(e.clone()).text_color(rgb(ERROR))),
             )
-            .when_some(state.versions.as_ref(), |d, (id, name, versions)| {
-                let installed = self.installed_versions(DASH, id, name);
-                d.child(
-                    div()
-                        .bg(rgb(PANEL))
-                        .p_3()
-                        .rounded_md()
-                        .child(
-                            div()
-                                .flex()
-                                .justify_between()
-                                .items_center()
-                                .child(format!("{name} · Choose a version"))
-                                .child(button("close-versions", "Close").on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.library.discovery.versions = None;
-                                        cx.notify();
-                                    },
-                                ))),
-                        )
-                        .child(
-                            div()
-                                .id("versions")
-                                .max_h(px(120.))
-                                .overflow_y_scroll()
-                                .child(div().flex().gap_2().flex_wrap().children(
-                                    versions.iter().enumerate().map(|(i, v)| {
-                                        let request = Request::Exact {
-                                            provider: DASH.into(),
-                                            id: id.clone(),
-                                            name: name.clone(),
-                                            version: Some(v.id.clone()),
-                                        };
-                                        let present = installed.contains(&v.id.as_str());
-                                        button(
-                                            ("version", i),
-                                            format!(
-                                                "{} {}",
-                                                if present { "Installed" } else { "Install" },
-                                                v.label
-                                            ),
-                                        )
-                                        .when(present, |d| d.text_color(rgb(CYAN)))
-                                        .when(
-                                            !present && !self.library.busy,
-                                            |d| {
-                                                d.on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.install(vec![request.clone()], cx)
-                                                }))
-                                            },
-                                        )
-                                    }),
-                                )),
-                        ),
-                )
-            })
             .when(entries.is_empty() && !state.entries.is_empty(), |d| {
-                d.child(label("No matches. Try a different name or provider."))
+                d.child(label("No matches. Try a different name or version."))
             })
             .child(
                 div()
@@ -520,7 +431,7 @@ impl Reader {
                     .min_h_0()
                     .overflow_y_scroll()
                     .children(entries.into_iter().enumerate().map(|(i, doc)| {
-                        let versions = self.installed_versions(&doc.provider, &doc.id, &doc.name);
+                        let versions = self.installed_versions(&doc.id);
                         let installed = versions.contains(&doc.version.as_str());
                         let request = Request::catalog(doc);
                         div()
@@ -540,23 +451,9 @@ impl Reader {
                                         .text_color(rgb(CYAN)),
                                 )
                             })
-                            .child(label(if doc.provider == DASH {
-                                "Dash / Zeal"
-                            } else {
-                                "DevDocs"
-                            }))
                             .child(label(doc.version.clone()).truncate().max_w(px(130.)))
                             .when(doc.size > 0, |d| {
                                 d.child(label(format!("{:.1} MB", doc.size as f64 / 1e6)))
-                            })
-                            .when(doc.provider == DASH, |d| {
-                                let id = doc.id.clone();
-                                let name = doc.name.clone();
-                                d.child(button(("versions", i), "Versions").on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.load_versions(id.clone(), name.clone(), cx)
-                                    },
-                                )))
                             })
                             .child(
                                 button(
@@ -575,76 +472,34 @@ impl Reader {
             )
     }
 
-    fn load_versions(&mut self, id: String, name: String, cx: &mut Context<Self>) {
-        if self.library.busy {
+    pub(crate) fn load_catalog(&mut self, refresh: bool, cx: &mut Context<Self>) {
+        let state = &mut self.library.discovery;
+        if self.session.offline_fixture() || state.loading || (state.started && !refresh) {
             return;
         }
-        self.library.discovery.versions = None;
-        self.library.busy = true;
-        self.library.status = format!("Checking versions of {name}…");
-        self.error = None;
-        cx.notify();
+        state.started = true;
+        state.error = None;
+        state.loading = true;
         let root = self.session.root.clone();
-        let slug = id.clone();
         let task = cx.background_spawn(async move {
-            Library::open(&root).and_then(|db| db.versions(DASH, &slug))
+            Library::open(&root).and_then(|db| db.catalog(DEVDOCS, refresh))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
-                this.library.busy = false;
-                this.library.status.clear();
+                let state = &mut this.library.discovery;
+                state.loading = false;
                 match result {
-                    Ok(v) if v.is_empty() => {
-                        this.library.status = format!("No alternate versions published for {name}.")
+                    Ok(mut entries) => {
+                        entries.sort_by_cached_key(|d| d.name.to_lowercase());
+                        state.entries = entries;
                     }
-                    Ok(v) => this.library.discovery.versions = Some((id, name, v)),
-                    Err(e) => this.error = Some(e.to_string()),
+                    Err(e) => state.error = Some(format!("DevDocs: {e}. Use Refresh to retry.")),
                 }
                 cx.notify();
             });
         })
         .detach();
-    }
-
-    pub(crate) fn load_catalogs(&mut self, refresh: bool, cx: &mut Context<Self>) {
-        let state = &mut self.library.discovery;
-        if self.session.offline_fixture()
-            || !state.loading.is_empty()
-            || (state.started && !refresh)
-        {
-            return;
-        }
-        state.started = true;
-        state.errors.clear();
-        for provider in [DEVDOCS, DASH] {
-            state.loading.insert(provider);
-            let root = self.session.root.clone();
-            let task = cx.background_spawn(async move {
-                Library::open(&root).and_then(|db| db.catalog(provider, refresh))
-            });
-            cx.spawn(async move |this, cx| {
-                let result = task.await;
-                let _ = this.update(cx, |this, cx| {
-                    let state = &mut this.library.discovery;
-                    state.loading.remove(provider);
-                    match result {
-                        Ok(entries) => {
-                            state.entries.retain(|d| d.provider != provider);
-                            state.entries.extend(entries);
-                            state.entries.sort_by_cached_key(|d| {
-                                (d.name.to_lowercase(), d.provider.clone())
-                            });
-                        }
-                        Err(e) => state
-                            .errors
-                            .push(format!("{provider}: {e}. Use Refresh to retry.")),
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
         cx.notify();
     }
 
@@ -660,7 +515,7 @@ impl Reader {
             queued: jobs.into(),
             ..Default::default()
         };
-        // Cap simultaneous archive decompression and page indexing.
+        // Cap simultaneous downloads and page indexing.
         for _ in 0..2 {
             self.start_next(cx);
         }
@@ -682,37 +537,31 @@ impl Reader {
         let task = cx.background_spawn(async move {
             let mut db = Library::open(&root).map_err(|e| e.to_string())?;
             let mut tx = tx;
-            let (provider, id, name, version) = match job {
+            let (id, name) = match job {
                 Request::Popular(name) => {
                     let catalog = db.catalog(DEVDOCS, false).map_err(|e| e.to_string())?;
                     let Some(entry) = resolve(&catalog, name) else {
                         return Err(format!("{name} unavailable in DevDocs"));
                     };
-                    (DEVDOCS.into(), entry.id.clone(), name.to_string(), None)
+                    (entry.id.clone(), name.to_string())
                 }
-                Request::Exact {
-                    provider,
-                    id,
-                    name,
-                    version,
-                } => (provider, id, name, version),
+                Request::Exact { id, name } => (id, name),
             };
-            let result =
-                db.install_docset_with_progress(&provider, &id, version.as_deref(), |progress| {
-                    let stage = match progress {
-                        InstallProgress::Downloading {
-                            received, total, ..
-                        } => format!(
-                            "{:.1} MB{}",
-                            received as f64 / 1e6,
-                            total
-                                .map(|n| format!(" of {:.1} MB", n as f64 / 1e6))
-                                .unwrap_or_default()
-                        ),
-                        stage => format!("{stage:?}"),
-                    };
-                    let _ = tx.try_send(format!("{name} · {stage}"));
-                });
+            let result = db.install_docset_with_progress(DEVDOCS, &id, None, |progress| {
+                let stage = match progress {
+                    InstallProgress::Downloading {
+                        received, total, ..
+                    } => format!(
+                        "{:.1} MB{}",
+                        received as f64 / 1e6,
+                        total
+                            .map(|n| format!(" of {:.1} MB", n as f64 / 1e6))
+                            .unwrap_or_default()
+                    ),
+                    stage => format!("{stage:?}"),
+                };
+                let _ = tx.try_send(format!("{name} · {stage}"));
+            });
             result
                 .map(|source| (name.clone(), source))
                 .map_err(|e| format!("{name}: {e}"))

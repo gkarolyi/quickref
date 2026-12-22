@@ -244,6 +244,8 @@ fn help_skill_and_offline_lookups_do_not_create_a_profile() {
     error(root, &["search", "rotate", "--version", "2"]);
     error(root, &["install", "invalid", "rust"]);
     error(root, &["install", "devdocs", "rust", "--version", "2"]);
+    error(root, &["install", "dash", "Ruby"]);
+    error(root, &["discover", "--provider", "dash"]);
     assert!(!root.exists());
 }
 
@@ -272,23 +274,14 @@ fn discover_and_install_use_exact_ids_from_the_shared_catalog_cache() {
     assert_eq!(
         results,
         json!([
-            {"provider":"dash", "id":"Ruby", "name":"Ruby", "version":"3.2", "size":0},
             {"provider":"devdocs", "id":"ruby~4.0", "name":"Ruby", "version":"4.0.1", "size":123}
         ])
-    );
-    assert_eq!(
-        json(root, &["discover", "--provider", "dash"]),
-        json!([results[0]])
     );
     assert!(success(cli(root).args(["discover", "4.0"])).contains("ruby~4.0"));
     assert_eq!(json(root, &["discover", "no-such-docset"]), json!([]));
     assert!(error(root, &["install", "devdocs", "Ruby", "--json"]).contains("does not publish"));
-    assert!(error(root, &["install", "dash", "ruby"]).contains("Unknown Dash docset"));
     assert_eq!(json(root, &["list"]), json!([]));
-    fs::write(cache.join("dash-catalog.json"), "{").unwrap();
-    assert!(error(root, &["discover", "--json"]).contains("dash catalog"));
-    assert_eq!(
-        json(root, &["discover", "--provider", "devdocs"]),
-        json!([results[1]])
-    );
+    assert_eq!(json(root, &["discover", "--provider", "devdocs"]), results);
+    fs::write(cache.join("devdocs-catalog.json"), "{").unwrap();
+    assert!(error(root, &["discover", "--json"]).contains("DevDocs catalog"));
 }

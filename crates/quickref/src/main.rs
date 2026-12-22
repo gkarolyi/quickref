@@ -268,7 +268,7 @@ impl Render for Reader {
             });
         }
         if self.library.screen == Screen::Discover {
-            self.load_catalogs(false, cx);
+            self.load_catalog(false, cx);
         }
         let editing = self.session.picker.is_some();
         if editing

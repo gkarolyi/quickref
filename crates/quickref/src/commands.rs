@@ -5,7 +5,7 @@ use super::{
 };
 use gpui::{prelude::*, *};
 use gpui_base::input::{self, Input, InputEvent, InputState};
-use quickref_core::{DASH, Docset, Source};
+use quickref_core::{Docset, Source};
 
 #[derive(Default)]
 pub(super) struct Palette {
@@ -21,8 +21,8 @@ enum Command {
     Scheme(usize),
     Outline,
     Open(Source),
-    SearchCatalogs,
-    RefreshCatalogs,
+    SearchCatalog,
+    RefreshCatalog,
     Install(Request),
 }
 
@@ -128,9 +128,9 @@ fn commands(query: &str, sources: &[Source], catalog: Catalog, docsets_only: boo
         rows.insert(
             2,
             Row {
-                title: "Search docset catalogs".into(),
-                detail: "DevDocs · Dash / Zeal".into(),
-                command: Command::SearchCatalogs,
+                title: "Search docset catalog".into(),
+                detail: "DevDocs".into(),
+                command: Command::SearchCatalog,
             },
         );
     }
@@ -149,14 +149,12 @@ fn commands(query: &str, sources: &[Source], catalog: Catalog, docsets_only: boo
     if browse {
         return rows;
     }
-    // Wait for both providers before enabling installs so a late response can't
-    // change the highlighted download under the user's Enter key.
     let entries = match catalog {
         Catalog::Cold => {
             rows.push(Row {
-                title: format!("Search catalogs for “{}”", query.trim()),
-                detail: "DevDocs · Dash / Zeal".into(),
-                command: Command::SearchCatalogs,
+                title: format!("Search catalog for “{}”", query.trim()),
+                detail: "DevDocs".into(),
+                command: Command::SearchCatalog,
             });
             return rows;
         }
@@ -164,26 +162,19 @@ fn commands(query: &str, sources: &[Source], catalog: Catalog, docsets_only: boo
         Catalog::Ready(entries) | Catalog::Failed(entries) => entries,
     };
     for doc in entries {
-        let provider = if doc.provider == DASH {
-            "Dash / Zeal"
-        } else {
-            "DevDocs"
-        };
         if !matches(&format!(
-            "Install {} {} {} {provider}",
+            "Install {} {} {} DevDocs",
             doc.name, doc.id, doc.version
         )) {
             continue;
         }
-        if installed_sources(sources, &doc.provider, &doc.id, &doc.name)
-            .any(|source| source.version == doc.version)
-        {
+        if installed_sources(sources, &doc.id).any(|source| source.version == doc.version) {
             continue;
         }
         rows.push(Row {
             title: format!("Install {}", doc.name),
             detail: format!(
-                "{provider} · {}",
+                "DevDocs · {}",
                 if doc.version.is_empty() {
                     "latest"
                 } else {
@@ -195,9 +186,9 @@ fn commands(query: &str, sources: &[Source], catalog: Catalog, docsets_only: boo
     }
     if matches!(catalog, Catalog::Failed(_)) || q == "refresh" {
         rows.push(Row {
-            title: "Refresh docset catalogs".into(),
-            detail: "DevDocs · Dash / Zeal".into(),
-            command: Command::RefreshCatalogs,
+            title: "Refresh docset catalog".into(),
+            detail: "DevDocs".into(),
+            command: Command::RefreshCatalog,
         });
     }
     rows
@@ -265,12 +256,12 @@ impl Reader {
 
     fn run_command(&mut self, cmd: Command, cx: &mut Context<Self>) {
         match cmd {
-            Command::SearchCatalogs | Command::RefreshCatalogs => {
+            Command::SearchCatalog | Command::RefreshCatalog => {
                 if self.command_input.read(cx).value().trim().is_empty() {
                     self.library.palette.docsets_only = true;
                 }
                 self.select_command(0, cx);
-                self.load_catalogs(matches!(cmd, Command::RefreshCatalogs), cx);
+                self.load_catalog(matches!(cmd, Command::RefreshCatalog), cx);
             }
             Command::Install(request) => {
                 if !self.library.busy {
@@ -300,10 +291,10 @@ impl Reader {
     pub fn palette(&self, selected: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.command_input.read(cx).value();
         let state = &self.library.discovery;
-        let loading = !state.loading.is_empty();
+        let loading = state.loading;
         let catalog = if loading {
             Catalog::Loading
-        } else if !state.errors.is_empty() {
+        } else if state.error.is_some() {
             Catalog::Failed(&state.entries)
         } else if state.started || self.session.offline_fixture() {
             Catalog::Ready(&state.entries)
@@ -380,7 +371,7 @@ impl Reader {
                                 .py_1()
                                 .text_xs()
                                 .text_color(rgb(MUTED))
-                                .child("Docset catalogs · Esc to close"),
+                                .child("Docset catalog · Esc to close"),
                         )
                     })
                     .when(count == 0 && !loading, |d| {
@@ -415,7 +406,7 @@ impl Reader {
                                 .p_2()
                                 .text_sm()
                                 .text_color(rgb(CYAN))
-                                .child("Loading docset catalogs…"),
+                                .child("Loading docset catalog…"),
                         )
                     })
                     .when(self.library.busy, |d| {
@@ -429,16 +420,21 @@ impl Reader {
                                 .child(self.library.status.clone()),
                         )
                     })
-                    .children(self.library.palette.error.iter().chain(&state.errors).map(
-                        |error| {
-                            div()
-                                .debug_selector(|| "palette-error".into())
-                                .p_2()
-                                .text_sm()
-                                .text_color(rgb(ERROR))
-                                .child(error.clone())
-                        },
-                    )),
+                    .children(
+                        self.library
+                            .palette
+                            .error
+                            .iter()
+                            .chain(&state.error)
+                            .map(|error| {
+                                div()
+                                    .debug_selector(|| "palette-error".into())
+                                    .p_2()
+                                    .text_sm()
+                                    .text_color(rgb(ERROR))
+                                    .child(error.clone())
+                            }),
+                    ),
             )
     }
 }
@@ -446,11 +442,11 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::{Catalog, Command, Request, commands};
-    use quickref_core::{DASH, DEVDOCS, Docset, Source};
+    use quickref_core::{DEVDOCS, Docset, Source};
 
-    fn python(provider: &str, id: &str, version: &str) -> Docset {
+    fn python(id: &str, version: &str) -> Docset {
         Docset {
-            provider: provider.into(),
+            provider: DEVDOCS.into(),
             id: id.into(),
             name: "Python".into(),
             version: version.into(),
@@ -462,47 +458,41 @@ mod tests {
     }
 
     #[test]
-    fn palette_replaces_only_the_installed_provider_and_version_with_open() {
+    fn palette_replaces_only_the_installed_slug_and_version_with_open() {
         let installed = Source {
             id: "python-3".into(),
             name: "Python".into(),
             version: "3.12".into(),
             attribution: "Python Software Foundation".into(),
         };
-        let catalog = [
-            python(DEVDOCS, "python~3", "3.12"),
-            python(DEVDOCS, "python~3", "3.13"),
-            python(DASH, "Python", "3.12"),
-        ];
+        let catalog = [python("python~3", "3.12"), python("python~3", "3.13")];
         let rows = commands("python", &[installed], Catalog::Ready(&catalog), false);
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 2);
         assert!(
             matches!(&rows[0].command, Command::Open(s) if s.id == "python-3" && s.version == "3.12")
         );
         assert_eq!(rows[1].detail, "DevDocs · 3.13");
-        assert_eq!(rows[2].detail, "Dash / Zeal · 3.12");
-        assert!(matches!(&rows[2].command,
-            Command::Install(Request::Exact { provider, id, version: Some(v), .. })
-            if provider == DASH && id == "Python" && v == "3.12"));
+        assert!(matches!(&rows[1].command,
+            Command::Install(Request::Exact { id, .. }) if id == "python~3"));
     }
 
     #[test]
-    fn palette_requests_latest_only_when_dash_has_no_published_version() {
-        let catalog = [python(DASH, "Python", "")];
-        let rows = commands("python", &[], Catalog::Ready(&catalog), false);
-        assert_eq!(rows[0].detail, "Dash / Zeal · latest");
-        assert!(matches!(
-            rows[0].command,
-            Command::Install(Request::Exact { version: None, .. })
-        ));
+    fn local_docset_does_not_hide_devdocs_install() {
+        let local = Source {
+            id: "python".into(),
+            name: "Python".into(),
+            version: "3.13".into(),
+            attribution: "Imported Dash docset: Python".into(),
+        };
+        let catalog = [python("python", "3.13")];
+        let rows = commands("python", &[local], Catalog::Ready(&catalog), false);
+        assert!(matches!(rows[0].command, Command::Open(_)));
+        assert!(matches!(rows[1].command, Command::Install(_)));
     }
 
     #[test]
     fn palette_searches_across_provider_slug_and_version_without_changing_install_id() {
-        let catalog = [
-            python(DEVDOCS, "python~3", "3.13"),
-            python(DASH, "Python", "3.13"),
-        ];
+        let catalog = [python("python~3", "3.13")];
         let rows = commands(
             " 3.13  PYTHON~3 devdocs ",
             &[],
@@ -511,7 +501,7 @@ mod tests {
         );
         assert_eq!(rows.len(), 1);
         assert!(
-            matches!(&rows[0].command, Command::Install(Request::Exact { provider, id, .. }) if provider == DEVDOCS && id == "python~3")
+            matches!(&rows[0].command, Command::Install(Request::Exact { id, .. }) if id == "python~3")
         );
         assert!(commands("python 3.10", &[], Catalog::Ready(&catalog), false).is_empty());
         assert!(matches!(
@@ -521,23 +511,23 @@ mod tests {
     }
 
     #[test]
-    fn palette_catalog_search_waits_for_providers_and_keeps_retry_available() {
-        let catalog = [python(DEVDOCS, "python", "3.13")];
+    fn palette_catalog_search_waits_for_catalog_and_keeps_retry_available() {
+        let catalog = [python("python", "3.13")];
         let root = commands("", &[], Catalog::Cold, false);
-        assert!(matches!(root[2].command, Command::SearchCatalogs));
+        assert!(matches!(root[2].command, Command::SearchCatalog));
         assert!(matches!(
             commands("python", &[], Catalog::Cold, false)[0].command,
-            Command::SearchCatalogs
+            Command::SearchCatalog
         ));
         assert!(commands("python", &[], Catalog::Loading, false).is_empty());
         assert!(commands("", &[], Catalog::Loading, true).is_empty());
         let partial = commands("", &[], Catalog::Failed(&catalog), true);
         assert_eq!(partial.len(), 2);
         assert!(matches!(partial[0].command, Command::Install(_)));
-        assert!(matches!(partial[1].command, Command::RefreshCatalogs));
+        assert!(matches!(partial[1].command, Command::RefreshCatalog));
         assert!(matches!(
             commands("python", &[], Catalog::Failed(&[]), false)[0].command,
-            Command::RefreshCatalogs
+            Command::RefreshCatalog
         ));
     }
 }

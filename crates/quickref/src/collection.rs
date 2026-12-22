@@ -571,9 +571,7 @@ mod tests {
     use std::fs;
 
     #[gpui::test]
-    async fn palette_waits_for_late_provider_and_respects_changed_selection(
-        cx: &mut TestAppContext,
-    ) {
+    async fn palette_waits_for_catalog_and_respects_changed_selection(cx: &mut TestAppContext) {
         let window = cx
             .update(|cx| {
                 cx.open_window(Default::default(), |w, cx| {
@@ -586,7 +584,7 @@ mod tests {
         let view = window.root(&mut cx).unwrap();
         view.update(&mut cx, |reader, cx| {
             reader.preview_catalog();
-            reader.library.discovery.loading.insert(quickref_core::DASH);
+            reader.library.discovery.loading = true;
             cx.notify();
         });
         cx.run_until_parked();
@@ -595,10 +593,11 @@ mod tests {
         view.update(&mut cx, |reader, cx| {
             assert!(!reader.library.busy);
             let catalog = &mut reader.library.discovery;
-            let mut dash = catalog.entries.last().unwrap().clone();
-            dash.provider = quickref_core::DASH.into();
-            catalog.entries.insert(0, dash);
-            catalog.loading.clear();
+            let mut older = catalog.entries.last().unwrap().clone();
+            older.id = "python~3.12".into();
+            older.version = "3.12".into();
+            catalog.entries.push(older);
+            catalog.loading = false;
             cx.notify();
         });
         cx.run_until_parked();
