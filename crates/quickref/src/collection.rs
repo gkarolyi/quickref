@@ -6,6 +6,8 @@ use quickref_core::{Library, Source};
 use std::path::PathBuf;
 
 mod discover;
+mod website;
+
 use discover::Discovery;
 pub(super) use discover::{Request, installed_sources};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +27,7 @@ pub struct Collection {
     pending_removal: Option<Source>,
     filter: Entity<InputState>,
     pub(super) discovery: Discovery,
+    website: website::Website,
     pub(super) palette: Palette,
     pub(super) status: String,
     pub(super) busy: bool,
@@ -47,6 +50,7 @@ impl Collection {
                 Screen::Reader
             },
             discovery: Discovery::new(window, cx),
+            website: website::Website::new(window, cx),
             palette: Palette::default(),
             filter,
             reset_focus: false,
@@ -217,11 +221,10 @@ impl Reader {
                     .border_color(rgb(RULE))
                     .child(label("OFFLINE LIBRARY")),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .child(format!("{} installed versions", self.session.sources.len())),
-            )
+            .child(div().text_sm().child(match self.session.sources.len() {
+                1 => "1 installed version".to_owned(),
+                count => format!("{count} installed versions"),
+            }))
             .child(div().flex_1())
             .child(
                 div()
@@ -339,22 +342,135 @@ impl Reader {
                 .child(sidebar)
                 .child(self.discover(cx));
         }
-        let body = div().flex().flex_col().flex_1().min_w_0().p_8().gap_3()
-            .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(if screen==Screen::Import {"Import documentation"} else {"Installed"}))
-            .when(screen==Screen::Installed,|d| {
-                let query = self.library.filter.read(cx).value().trim().to_lowercase();
-                let rows = self.session.sources.iter().filter(|s| format!("{} {} {}",s.name,s.id,s.version).to_lowercase().contains(&query)).collect::<Vec<_>>();
-                d.child(div().text_sm().text_color(rgb(MUTED)).child("Manage offline copies here. Use the toolbar to search documentation."))
-                    .child(div().mt_2().bg(rgb(SIDEBAR)).border_1().border_color(rgb(RULE)).rounded_md().p_2().child(Input::new(&self.library.filter)))
-                    .child(div().mt_4().flex().gap_3().items_center().child(label("DOCSET").flex_1()).child(label("VERSION").w(px(84.))).child(label("SOURCE ID").w(px(106.))).child(div().w(px(32.))))
-                    .child(div().id("installed-rows").flex_1().min_h_0().overflow_y_scroll().when(rows.is_empty(),|d|d.child(label(if self.session.sources.is_empty() {"No documentation installed."} else {"No installed documentation matches."}).mt_4())).children(rows.into_iter().enumerate().map(|(i,s)|self.installed_row(i,s,cx))))
-                    .when_some(self.library.pending_removal.clone(), |d,source|d.child(self.removal_prompt(source,cx)))
-                    .child(div().flex().justify_end().child(button("add-docs","+ Add documentation").on_click(cx.listener(|this,_,_,cx| {this.switch(Screen::Discover);cx.notify();}))))
-            })
-            .when(screen==Screen::Import,|d|d.child(div().text_sm().text_color(rgb(MUTED)).child("Choose a local Dash .docset, QuickRef pack or supported archive. Imported copies remain available offline."))
-                .child(div().mt_4().flex().gap_3().child(button("choose-folder","Choose folder…").on_click(cx.listener(|this,_,_,cx|this.choose_path(true,cx)))).child(button("choose-file","Choose file…").on_click(cx.listener(|this,_,_,cx|this.choose_path(false,cx))))))
-            .when(!self.library.status.is_empty(),|d|d.child(div().text_sm().text_color(rgb(CYAN)).child(self.library.status.clone())));
+        let body =
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .p_8()
+                .gap_3()
+                .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(
+                    if screen == Screen::Import {
+                        "Import documentation"
+                    } else {
+                        "Installed"
+                    },
+                ))
+                .when(screen == Screen::Installed, |d| {
+                    let query = self.library.filter.read(cx).value().trim().to_lowercase();
+                    let rows = self
+                        .session
+                        .sources
+                        .iter()
+                        .filter(|s| {
+                            format!("{} {} {}", s.name, s.id, s.version)
+                                .to_lowercase()
+                                .contains(&query)
+                        })
+                        .collect::<Vec<_>>();
+                    d.child(div().text_sm().text_color(rgb(MUTED)).child(
+                        "Manage offline copies here. Use the toolbar to search documentation.",
+                    ))
+                    .child(
+                        div()
+                            .mt_2()
+                            .bg(rgb(SIDEBAR))
+                            .border_1()
+                            .border_color(rgb(RULE))
+                            .rounded_md()
+                            .p_2()
+                            .child(Input::new(&self.library.filter)),
+                    )
+                    .child(
+                        div()
+                            .mt_4()
+                            .flex()
+                            .gap_3()
+                            .items_center()
+                            .child(label("DOCSET").flex_1())
+                            .child(label("VERSION").w(px(84.)))
+                            .child(label("SOURCE ID").w(px(106.)))
+                            .child(div().w(px(32.))),
+                    )
+                    .child(
+                        div()
+                            .id("installed-rows")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .when(rows.is_empty(), |d| {
+                                d.child(
+                                    label(if self.session.sources.is_empty() {
+                                        "No documentation installed."
+                                    } else {
+                                        "No installed documentation matches."
+                                    })
+                                    .mt_4(),
+                                )
+                            })
+                            .children(
+                                rows.into_iter()
+                                    .enumerate()
+                                    .map(|(i, s)| self.installed_row(i, s, cx)),
+                            ),
+                    )
+                    .when_some(self.library.pending_removal.clone(), |d, source| {
+                        d.child(self.removal_prompt(source, cx))
+                    })
+                    .child(div().flex().justify_end().child(
+                        button("add-docs", "+ Add documentation").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.switch(Screen::Discover);
+                                cx.notify();
+                            },
+                        )),
+                    ))
+                })
+                .when(screen == Screen::Import, |d| d.child(self.import_panel(cx)))
+                .when(!self.library.status.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(CYAN))
+                            .child(self.library.status.clone()),
+                    )
+                });
         div().flex().flex_1().min_h_0().child(sidebar).child(body)
+    }
+
+    fn import_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("import-panel")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(self.website_panel(cx))
+            .child(
+                div()
+                    .mt_6()
+                    .pt_4()
+                    .border_t_1()
+                    .border_color(rgb(RULE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Local files"),
+            )
+            .child(label("Import a Dash .docset, QuickRef pack or supported archive.").mt_2())
+            .child(
+                div()
+                    .mt_3()
+                    .flex()
+                    .gap_3()
+                    .when(self.library.busy, |d| d.opacity(0.5))
+                    .child(
+                        button("choose-folder", "Choose folder…")
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_path(true, cx))),
+                    )
+                    .child(
+                        button("choose-file", "Choose file…")
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_path(false, cx))),
+                    ),
+            )
     }
 
     fn installed_row(&self, i: usize, s: &Source, cx: &mut Context<Self>) -> Div {
