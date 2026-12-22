@@ -50,6 +50,10 @@ impl Reader {
 
     fn key(&mut self, event: &KeyDownEvent) -> Result<()> {
         let key = &event.keystroke;
+        if key.key == "f1" {
+            self.switch(Screen::Help);
+            return Ok(());
+        }
         if (key.modifiers.control || key.modifiers.platform) && key.key == "," {
             self.switch(if self.library.screen == Screen::Reader {
                 Screen::Installed
@@ -445,6 +449,8 @@ mod tests {
             restored == back,
             "Closing Library must restore the entire frame"
         );
+        assert_ne!(capture("help", "f1"), back);
+        assert_eq!(capture("help-closed", "escape"), back);
         capture("find", "ctrl-f e n t r y");
         capture("find-closed", "escape");
         capture("mixed-languages", "ctrl-l m o d i f y enter");
@@ -612,6 +618,9 @@ mod tests {
                 r.session.current.as_ref().unwrap().blocks[5].text
             );
         });
+        click(&mut cx, "reader-help");
+        view.read_with(&cx, |r, _| assert_eq!(r.library.screen, Screen::Help));
+        cx.simulate_keystrokes("escape");
         click(&mut cx, "source");
         view.read_with(&cx, |r, _| {
             assert_eq!(

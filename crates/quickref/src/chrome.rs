@@ -480,22 +480,14 @@ impl Reader {
             )
             .child(
                 div().border_t_1().border_color(rgb(RULE)).pt_1().child(
-                    shortcut(
-                        "Find on page",
-                        if cfg!(target_os = "macos") {
-                            "⌘ F"
-                        } else {
-                            "Ctrl F"
-                        },
-                    )
-                    .id("find-page")
-                    .on_click(cx.listener(|this, _, window, cx| this.start_find(cx, window))),
+                    shortcut("Help", "F1")
+                        .id("reader-help")
+                        .debug_selector(|| "reader-help".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.switch(super::Screen::Help);
+                            cx.notify();
+                        })),
                 ),
-            )
-            .child(
-                shortcut("Jump to symbol", SYMBOL_KEY)
-                    .id("jump")
-                    .on_click(cx.listener(|this, _, _, cx| this.scope(true, cx))),
             )
     }
 

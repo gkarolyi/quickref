@@ -15,6 +15,7 @@ pub enum Screen {
     Discover,
     Import,
     Appearance,
+    Help,
 }
 
 pub struct Collection {
@@ -185,6 +186,7 @@ impl Reader {
                     ("discover", "Discover", Screen::Discover),
                     ("import", "Import…", Screen::Import),
                     ("appearance", "Appearance", Screen::Appearance),
+                    ("help", "Help", Screen::Help),
                 ]
                 .into_iter()
                 .map(|(id, title, tab)| {
@@ -230,6 +232,62 @@ impl Reader {
                         cx.notify();
                     })),
             );
+        if screen == Screen::Help {
+            let modifier = if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl"
+            };
+            let shortcuts = [
+                ("Search all installed docsets", SEARCH_KEY),
+                ("Search the current docset version", SYMBOL_KEY),
+                ("Accept a scope or choose a version", "Tab"),
+                ("Select a result or command", "↑ / ↓"),
+                ("Open selection", "Enter"),
+                ("Find on page", "Mod F"),
+                ("Next / previous match", "Enter / Shift Enter"),
+                ("Toggle outline", "Mod B"),
+                ("Back", "Mod [  /  Backspace"),
+                ("Forward", "Mod ]"),
+                ("Command palette", "Mod Shift P"),
+                ("Settings", "Mod ,"),
+                ("Help", "F1"),
+                ("Dismiss or return to reader", "Esc"),
+            ];
+            return div().flex().flex_1().min_h_0().child(sidebar).child(
+                div()
+                    .id("shortcuts")
+                    .overflow_y_scroll()
+                    .p_8()
+                    .flex_1()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .mb_3()
+                            .child("Keyboard shortcuts"),
+                    )
+                    .children(shortcuts.into_iter().map(|(action, key)| {
+                        div()
+                            .flex()
+                            .justify_between()
+                            .items_center()
+                            .border_b_1()
+                            .border_color(rgb(RULE))
+                            .py_2()
+                            .text_sm()
+                            .child(action)
+                            .child(
+                                div()
+                                    .bg(rgb(PANEL))
+                                    .rounded_sm()
+                                    .px_2()
+                                    .text_color(rgb(CYAN))
+                                    .child(key.replace("Mod", modifier)),
+                            )
+                    })),
+            );
+        }
         if screen == Screen::Appearance {
             return div().flex().flex_1().child(sidebar).child(
                 div()

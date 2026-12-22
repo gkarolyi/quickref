@@ -18,6 +18,7 @@ fn commands(query: &str) -> Vec<(String, Command)> {
         ("Discover and install documentation", Screen::Discover),
         ("Import local documentation", Screen::Import),
         ("Settings: Appearance", Screen::Appearance),
+        ("Help: Keyboard shortcuts", Screen::Help),
         ("Open reader", Screen::Reader),
         ("Choose popular docsets", Screen::Welcome),
     ]
