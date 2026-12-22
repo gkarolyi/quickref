@@ -89,6 +89,7 @@ fn symbol(hit: &Hit, ranges: &[std::ops::Range<usize>]) -> Div {
     let (glyph, color) = match hit.kind.to_ascii_lowercase().as_str() {
         "function" | "method" => ("ƒ", CYAN),
         "class" | "type" | "struct" | "interface" => ("T", VIOLET),
+        "section" => ("#", BLUE),
         "constant" | "enum" => ("#", ORANGE),
         "property" | "field" => ("·", GREEN),
         _ => ("·", MUTED),
@@ -348,6 +349,124 @@ impl Reader {
             )
     }
 
+    pub(super) fn show_docsets(&mut self) {
+        self.stop_find();
+        self.session.cancel();
+        self.library.reset_focus = true;
+        self.docset_menu = self.session.current.as_ref().and_then(|page| {
+            self.session
+                .sources
+                .iter()
+                .position(|s| s.id == page.source.id && s.version == page.source.version)
+        });
+        if let Some(i) = self.docset_menu {
+            self.docset_scroll.scroll_to_item(i);
+        }
+    }
+
+    pub(super) fn select_docset(&mut self, i: usize) {
+        self.docset_menu = None;
+        if let Some(source) = self.session.sources.get(i).cloned() {
+            self.error = self.session.open_home(&source).err().map(|e| e.to_string());
+            self.last_row.set(None);
+            self.library.reset_focus = true;
+        }
+    }
+
+    pub(super) fn docsets(&self, selected: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+        let top = px(BAR_HEIGHT + 49.);
+        let available = (window.viewport_size().height - top - px(47.)).clamp(px(32.), px(320.));
+        let current = self.session.current.as_ref().map(|p| &p.source);
+        div()
+            .absolute()
+            .inset_0()
+            .child(div().absolute().inset_0().occlude().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.docset_menu = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            ))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(8.))
+                    .top(top)
+                    .w(px(318.))
+                    .max_w(relative(0.95))
+                    .occlude()
+                    .rounded_lg()
+                    .shadow_lg()
+                    .bg(rgb(PANEL))
+                    .border_1()
+                    .border_color(rgb(RULE))
+                    .p(px(5.))
+                    .child(
+                        div()
+                            .px_2()
+                            .py_2()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child("Installed docsets"),
+                    )
+                    .child(
+                        div()
+                            .id("installed-menu")
+                            .debug_selector(|| "installed-menu".into())
+                            .max_h(available)
+                            .overflow_y_scroll()
+                            .track_scroll(&self.docset_scroll)
+                            .children(self.session.sources.iter().enumerate().map(
+                                |(i, source)| {
+                                    let checked = current.is_some_and(|s| {
+                                        s.id == source.id && s.version == source.version
+                                    });
+                                    div()
+                                        .id(("docset-home", i))
+                                        .debug_selector(|| format!("docset-home-{i}"))
+                                        .cursor_pointer()
+                                        .rounded_md()
+                                        .h(px(32.))
+                                        .px_2()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .text_size(px(13.))
+                                        .when(i == selected && !checked, |d| d.bg(rgb(ACTIVE)))
+                                        .hover(|d| d.bg(rgb(ACTIVE)))
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .w(px(14.))
+                                                .text_color(rgb(BLUE))
+                                                .child(if checked { "✓" } else { "" }),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .child(source.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .max_w(relative(0.35))
+                                                .truncate()
+                                                .text_xs()
+                                                .text_color(rgb(MUTED))
+                                                .child(source.version.clone()),
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.select_docset(i);
+                                            cx.notify();
+                                        }))
+                                },
+                            )),
+                    ),
+            )
+    }
+
     pub(super) fn outline(&self, page: &quickref::Page, cx: &mut Context<Self>) -> Div {
         let rows: Vec<_> = page
             .outline
@@ -412,10 +531,16 @@ impl Reader {
                             .text_color(rgb(MUTED))
                             .child(page.hit.version.clone()),
                     )
-                    .child(icon!("M4 6L8 10L12 6").text_color(rgb(MUTED)))
+                    .when_else(
+                        self.docset_menu.is_some(),
+                        |d| {
+                            d.bg(rgb(PANEL))
+                                .child(icon!("M4 10L8 6L12 10").text_color(rgb(MUTED)))
+                        },
+                        |d| d.child(icon!("M4 6L8 10L12 6").text_color(rgb(MUTED))),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.editing = false;
-                        this.session.choose_scope(String::new());
+                        this.show_docsets();
                         cx.notify();
                     })),
             )

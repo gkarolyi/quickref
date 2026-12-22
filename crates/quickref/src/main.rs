@@ -21,6 +21,8 @@ struct Reader {
     unified_titlebar: bool,
     library: Collection,
     show_outline: bool,
+    docset_menu: Option<usize>,
+    docset_scroll: gpui::ScrollHandle,
     font_size: i32,
     copied: Option<(std::rc::Weak<[quickref::Block]>, usize)>,
     copy_timer: Option<gpui::Task<()>>,
@@ -386,6 +388,30 @@ impl Render for Reader {
             })
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let k = &event.keystroke;
+                if let Some(i) = this.docset_menu.take() {
+                    if k.modifiers.control || k.modifiers.platform {
+                        cx.notify();
+                    } else {
+                        match k.key.as_str() {
+                            "escape" => (),
+                            "enter" => this.select_docset(i),
+                            "up" | "down" => {
+                                let last = this.session.sources.len().saturating_sub(1);
+                                let next = if k.key == "up" {
+                                    i.saturating_sub(1)
+                                } else {
+                                    (i + 1).min(last)
+                                };
+                                this.docset_menu = Some(next);
+                                this.docset_scroll.scroll_to_item(next);
+                            }
+                            _ => this.docset_menu = Some(i),
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                }
                 if (k.modifiers.control || k.modifiers.platform)
                     && k.modifiers.shift
                     && k.key == "p"
@@ -442,6 +468,9 @@ impl Render for Reader {
             .when(self.session.picker.is_some(), |d| {
                 d.child(self.dropdown(cx))
             })
+            .when_some(self.docset_menu, |d, i| {
+                d.child(self.docsets(i, window, cx))
+            })
             .when_some(self.command, |d, i| d.child(self.palette(i, cx)))
     }
 }
@@ -490,6 +519,8 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             command_input: Reader::command_input(window, cx),
             library: Collection::new(&session, window, cx),
             show_outline: true,
+            docset_menu: None,
+            docset_scroll: Default::default(),
             font_size: std::fs::read_to_string(session.root.join("reader-size"))
                 .ok()
                 .and_then(|s| s.parse::<i32>().ok())
@@ -723,6 +754,7 @@ mod tests {
             ("discover", Screen::Discover),
             ("import", Screen::Import),
             ("docsets", Screen::Reader),
+            ("docset-home", Screen::Reader),
         ] {
             window
                 .update(&mut cx, |reader, _, cx| {
@@ -731,7 +763,25 @@ mod tests {
                         reader.preview_catalog();
                     }
                     if name == "docsets" {
-                        reader.session.choose_scope(String::new());
+                        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../fixtures/fidelity.quickref");
+                        quickref_core::Library::open(&reader.session.root)
+                            .unwrap()
+                            .import(&fixture)
+                            .unwrap();
+                        reader.session.refresh().unwrap();
+                        reader.show_docsets();
+                        reader.docset_menu = Some(
+                            reader
+                                .session
+                                .sources
+                                .iter()
+                                .position(|s| s.id == "fidelity")
+                                .unwrap(),
+                        );
+                    }
+                    if name == "docset-home" {
+                        reader.select_docset(reader.docset_menu.unwrap());
                     }
                     if name == "onboarding-selected" {
                         reader.preview_choices();
@@ -936,20 +986,34 @@ mod tests {
         view.read_with(&cx, |r, _| assert_eq!(r.library.screen, Screen::Help));
         cx.simulate_keystrokes("escape");
         click(&mut cx, "source");
+        cx.run_until_parked();
+        let menu = cx.debug_bounds("installed-menu").unwrap();
+        let trigger = cx.debug_bounds("source").unwrap();
+        assert!(menu.left() < trigger.right() && menu.top() > trigger.bottom());
+        view.read_with(&cx, |r, _| assert!(r.session.picker.is_none()));
+        cx.simulate_keystrokes("escape");
+        click(&mut cx, "source");
+        click(&mut cx, "article-body");
+        view.read_with(&cx, |r, _| assert!(r.docset_menu.is_none()));
+        click(&mut cx, "source");
+        click(&mut cx, "docset-home-1");
+        view.read_with(&cx, |r, _| {
+            let page = r.session.current.as_ref().unwrap();
+            assert_eq!(page.source.name, "Survey Field Guide");
+            assert_eq!(page.blocks[0].text, "Symbol index");
+            assert!(r.docset_menu.is_none() && r.session.picker.is_none());
+        });
+        click(&mut cx, "back");
+        click(&mut cx, "source");
+        cx.simulate_keystrokes("down up enter");
         view.read_with(&cx, |r, _| {
             assert_eq!(
-                r.session
-                    .picker
-                    .as_ref()
-                    .unwrap()
-                    .choices
-                    .as_ref()
-                    .unwrap()
-                    .len(),
-                2
+                r.session.current.as_ref().unwrap().blocks[0].text,
+                "Symbol index"
             )
         });
-        click(&mut cx, "choice-0");
+        click(&mut cx, "back");
+        cx.simulate_keystrokes("ctrl-k");
         cx.simulate_keystrokes("b e a r i n g");
         view.read_with(&cx, |r, _| {
             assert!(r.session.picker.as_ref().unwrap().results.is_empty())
