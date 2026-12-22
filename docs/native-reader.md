@@ -6,6 +6,14 @@ Explicit document links take precedence over inferred symbol links. Relative lin
 
 Tree-sitter supports Rust, Go, Python, JavaScript/JSX, TypeScript/TSX, Bash, C, C++, Java, JSON, HTML, and CSS. For mixed-language examples, use `<pre><code class="language-bash">…</code></pre>` or `data-language`. Unlabelled examples use the docset name or ID. Unknown languages and blocks over 16 KiB use plain styling. The bundled Rust collections pack produces the `reader.png` and `mixed-languages.png` captures; no grammars or documentation are downloaded during tests.
 
+## Reader controls
+
+Drag the right edge of the outline to resize it. The highlighted row follows the top visible block, using document fragments rather than symbol names. QuickRef remembers the preferred width and the last page’s block and pixel offset. Changing the window width or font size can reflow the text within that block.
+
+Use A− and A+ or Ctrl/Cmd with minus and plus to change the reader size (12–24 px). Click the size or press Ctrl/Cmd+0 to reset to 16 px. Code actions move above the text in narrow layouts. Copy briefly changes to Copied without adding the language label to the clipboard.
+
+Hover an outline symbol or a linked token in code or simple prose for a local excerpt. Previews do not open external links or change history. Complex rich HTML remains with the HTML renderer. The original examples in `fixtures/fidelity.quickref` exercise Go, Python, MDN, PostgreSQL and Rails markup through the offline importer.
+
 ## Offline verification
 
 Run `mise run check` for core and simulated GPUI interaction tests. `mise run render` additionally writes `artifacts/gpui/` captures for the reader, picker, recents, anchors, history, Settings, onboarding, discovery, import, and Find. Opening the picker leaves the lower half of the document unchanged. Back restores the document and sidebar pixel for pixel, and closing Settings restores the earlier reader frame. The narrow `unified.png` layout reserves room for native controls but cannot verify AppKit. Pointer tests use GPUI debug selectors, not hard-coded positions or accessibility names.

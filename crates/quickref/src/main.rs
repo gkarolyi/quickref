@@ -283,6 +283,12 @@ impl Render for Reader {
                         page,
                         self.find.as_ref(),
                         self.font_size,
+                        window.viewport_size().width
+                            - px(if self.show_outline {
+                                self.outline_width as f32
+                            } else {
+                                0.
+                            }),
                         self.copied.as_ref().and_then(|(blocks, i)| {
                             blocks
                                 .ptr_eq(&std::rc::Rc::downgrade(&page.blocks))
@@ -653,6 +659,8 @@ mod tests {
             image
         };
         let reader = capture("reader", "");
+        assert_ne!(reader, capture("reader-large", "ctrl-= ctrl-="));
+        assert_eq!(reader, capture("reader-reset", "ctrl-0"));
         let picker = capture("picker", "ctrl-k g e t down");
         let anchor = capture("anchor", "enter");
         let back = capture("back", "backspace");
@@ -764,6 +772,38 @@ mod tests {
             (narrow.height() / 5..narrow.height()).all(|y| narrow.get_pixel(margin, y) == paper)
         );
         narrow.save(output.join("unified.png")).unwrap();
+    }
+
+    #[gpui::test]
+    async fn article_scroll_tracks_the_outline(cx: &mut TestAppContext) {
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), |w, c| {
+                    open_reader(Session::reference_fixture().unwrap(), w, c)
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+        cx.run_until_parked();
+        let initial = view.read_with(&cx, |r, _| r.last_row.get().unwrap());
+        let position = cx.debug_bounds("article-body").unwrap().center();
+        for _ in 0..6 {
+            cx.simulate_event(gpui::ScrollEvent {
+                position,
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-300.))),
+                ..Default::default()
+            });
+            cx.run_until_parked();
+        }
+        view.read_with(&cx, |r, _| {
+            let page = r.session.current.as_ref().unwrap();
+            let top = page.scroll.logical_scroll_top();
+            assert!(r.last_row.get().unwrap() > initial);
+            assert_eq!(r.last_row.get(), page.active_row(top.item_ix));
+            assert_eq!(r.position, Some((top.item_ix, top.offset_in_item)));
+        });
     }
 
     #[gpui::test]

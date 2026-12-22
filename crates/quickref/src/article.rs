@@ -84,6 +84,7 @@ pub fn article(
     page: &Page,
     find: Option<&super::find::Find>,
     size: i32,
+    width: Pixels,
     copied: Option<usize>,
     cx: &mut Context<super::Reader>,
 ) -> impl IntoElement {
@@ -138,6 +139,7 @@ pub fn article(
             ..Default::default()
         });
     let context = BlockContext {
+        stack_actions: width < px(200. + 460. * scale),
         scale,
         copied,
         style,
@@ -152,6 +154,7 @@ pub fn article(
         .flex()
         .flex_col()
         .px_6()
+        .debug_selector(|| "article-body".into())
         .child(
             div()
                 .py_3()
@@ -218,6 +221,7 @@ pub fn article(
 }
 
 struct BlockContext {
+    stack_actions: bool,
     scale: f32,
     copied: Option<usize>,
     style: TextViewStyle,
@@ -235,6 +239,7 @@ fn render_block(
     context: &BlockContext,
 ) -> Div {
     let BlockContext {
+        stack_actions,
         scale,
         copied,
         style,
@@ -312,7 +317,8 @@ fn render_block(
                 .border_1()
                 .border_color(rgb(RULE))
                 .p_4()
-                .pr(px(150.))
+                .when(*stack_actions, |d| d.pt(px(36.)))
+                .when(!*stack_actions, |d| d.pr(px(160.)))
                 .child(
                     code_actions(i, b.text.clone(), label, copied, copy_view)
                         .absolute()
