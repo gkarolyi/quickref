@@ -222,7 +222,9 @@ fn help_skill_and_offline_lookups_do_not_create_a_profile() {
     let temp = tempfile::tempdir().unwrap();
     let root = &temp.path().join("absent");
     assert!(success(cli(root).arg("--help")).contains("QUICKREF_HOME"));
-    for name in ["list", "search", "show", "discover", "install", "skill"] {
+    for name in [
+        "list", "search", "show", "discover", "install", "website", "skill",
+    ] {
         let help = success(cli(root).args(["help", name]));
         assert!(
             help.contains("Examples") && help.contains("--json"),
@@ -284,4 +286,28 @@ fn discover_and_install_use_exact_ids_from_the_shared_catalog_cache() {
     assert_eq!(json(root, &["discover", "--provider", "devdocs"]), results);
     fs::write(cache.join("devdocs-catalog.json"), "{").unwrap();
     assert!(error(root, &["discover", "--json"]).contains("DevDocs catalog"));
+}
+
+#[test]
+fn website_help_and_invalid_requests_do_not_create_a_profile() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = &temp.path().join("absent");
+    let skill = success(cli(root).arg("skill"));
+    for action in ["preview", "install"] {
+        let help = success(cli(root).args(["website", action, "--help"]));
+        assert!(
+            help.contains("Examples") && help.contains("--json"),
+            "{help}"
+        );
+        assert!(skill.contains(&format!("website {action}")));
+        error(root, &["website", action]);
+        let message = error(root, &["website", action, "file:///docs", "--json"]);
+        assert!(message.starts_with("quickref-cli:"), "{message}");
+    }
+    let message = error(
+        root,
+        &["website", "install", "file:///docs", "--mode", "unknown"],
+    );
+    assert!(message.contains("--mode"), "{message}");
+    assert!(!root.exists());
 }

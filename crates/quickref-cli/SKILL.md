@@ -14,4 +14,6 @@ Use `quickref-cli` on PATH. It shares the desktop library; no running app is req
 
 Stay offline by default. If the required version is missing, ask before accessing the online DevDocs catalog (`quickref-cli discover 'rust' --json`). Only install with user authorization: `quickref-cli install devdocs '<id>'` using an exact **discover** result. This downloads files and changes the shared library. Verify with `list` before searching again.
 
+For public documentation outside the catalog, ask before fetching `quickref-cli website preview '<url>' --json`. Review the proposed URL, scope, mode, name, version and ID with the user. Only with approval, run `quickref-cli website install '<url>' --json` with any agreed `--name`, `--version` or `--id` edits. Use `--scope '<full-url>'` for a site; on pkg.go.dev choose `--mode package` or `--mode module` instead (`std` only for the standard library). Installation fetches a fresh plan, downloads pages and changes the shared library. Progress goes to stderr; check `source` and `warnings` in the JSON report before searching. A snapshot may be incomplete.
+
 On a nonzero exit, check stderr and `quickref-cli help <command>`; don't treat a failure as evidence that an API is absent.

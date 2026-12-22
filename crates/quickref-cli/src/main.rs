@@ -1,6 +1,7 @@
 mod command;
 mod pager;
 mod text;
+mod website;
 
 use clap::ArgMatches;
 use quickref_core::{DEVDOCS, Docset, Hit, Library, Source, profile_dir};
@@ -102,6 +103,10 @@ fn run(args: &ArgMatches) -> Result<String> {
         } else {
             Ok(skill)
         };
+    }
+
+    if command == "website" {
+        return website::run(args, json);
     }
 
     let root = profile_dir()?;

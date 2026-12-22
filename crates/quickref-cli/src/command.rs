@@ -15,7 +15,8 @@ pub fn cli() -> Command {
             .help("Write one JSON value to stdout instead of human-readable text"))
         .after_help("Profile: QUICKREF_HOME, then QUICKREF_GPUI_HOME, then ~/.quickref-gpui.\n\
             list, search and show work offline and do not change your reading history.\n\
-            discover and install may access the network. Errors go to stderr with a nonzero exit.\n\n\
+            discover, install and website may access the network.\n\
+            Errors go to stderr with a nonzero exit.\n\n\
             Examples:\n  quickref-cli list\n  quickref-cli search 'HashMap' --json\n  quickref-cli help show")
         .subcommand(Command::new("list")
             .about("List installed source IDs, versions and names (offline)")
@@ -67,9 +68,43 @@ pub fn cli() -> Command {
                 installed version. JSON returns the installed source as in list; its ID may\n\
                 differ from the catalog ID.\n\n\
                 Examples:\n  quickref-cli install devdocs rust\n  quickref-cli install devdocs go --json"))
+        .subcommand(website())
         .subcommand(Command::new("skill")
             .about("Print the bundled agent skill without installing it or opening a profile")
             .after_help("Redirect stdout to SKILL.md in your agent's skill directory. With --json the\n\
                 Markdown is returned as a JSON string.\n\n\
                 Examples:\n  quickref-cli skill\n  quickref-cli skill > SKILL.md"))
+}
+
+fn website() -> Command {
+    let url = value("url")
+        .value_name("URL")
+        .required(true)
+        .help("Public HTTPS documentation URL");
+    Command::new("website")
+        .about("Preview or install a snapshot of a documentation website (online)")
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .after_help("Preview the scope and version before installing. Both commands use the network.\n\n\
+            Examples:\n  quickref-cli website preview https://actualbudget.org/docs/ --json\n  quickref-cli website install https://actualbudget.org/docs/")
+        .subcommand(Command::new("preview")
+            .about("Fetch a proposed snapshot plan without opening or changing the library")
+            .arg(url.clone())
+            .after_help("JSON returns url, scope, mode, name, version and id. Review these values and\n\
+                pass any changes to website install. Preview does not save the plan.\n\n\
+                Examples:\n  quickref-cli website preview https://guides.rubyonrails.org/\n  quickref-cli website preview https://pkg.go.dev/std --json"))
+        .subcommand(Command::new("install")
+            .about("Fetch a fresh plan, apply overrides and install in the shared library")
+            .arg(url)
+            .arg(value("scope").long("scope").value_name("URL")
+                .help("Full same-origin URL containing the start page (not for Go)"))
+            .arg(value("name").long("name").value_name("NAME").help("Display name in the library"))
+            .arg(value("version").long("version").value_name("VERSION").help("Installed version label"))
+            .arg(value("id").long("id").value_name("ID").help("Source ID for list, search and show"))
+            .arg(Arg::new("mode").long("mode").value_name("MODE").value_parser(["site", "package", "module", "std"])
+                .help("Use the preview mode or switch between package and module on pkg.go.dev"))
+            .after_help("For Go, mode determines scope; std is only for the standard library.\n\
+                Progress goes to stderr. JSON returns source, pages, assets, symbols and warnings.\n\
+                Check warnings for missing content before relying on the snapshot.\n\n\
+                Examples:\n  quickref-cli website install https://guides.rubyonrails.org/getting_started.html --scope https://guides.rubyonrails.org/\n  quickref-cli website install https://pkg.go.dev/golang.org/x/text/language --mode package --json"))
 }
