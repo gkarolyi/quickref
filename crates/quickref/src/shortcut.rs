@@ -1,0 +1,137 @@
+use super::Reader;
+use futures::{StreamExt, channel::mpsc};
+use global_hotkey::{
+    GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
+    hotkey::{Code, HotKey, Modifiers},
+};
+use gpui::{App, Context, Entity, Task, Window, WindowHandle};
+
+fn shortcut() -> HotKey {
+    HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space)
+}
+
+pub(super) fn install(reader: &Entity<Reader>, window: &Window, cx: &App) {
+    if std::env::var("QUICKREF_DISABLE_GLOBAL_SHORTCUT").as_deref() == Ok("1") {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if cx.compositor_name() != "X11" {
+        return;
+    }
+    let Some(handle) = window.window_handle().downcast::<Reader>() else {
+        return;
+    };
+    let (tx, rx) = mpsc::unbounded();
+    // The native callback may run on the X11 thread. Only GPUI's foreground task touches the UI.
+    GlobalHotKeyEvent::set_event_handler(Some(move |event| {
+        let _ = tx.unbounded_send(event);
+    }));
+    let manager = GlobalHotKeyManager::new().and_then(|manager| {
+        manager.register(shortcut())?;
+        Ok(manager)
+    });
+    match manager {
+        Ok(manager) => {
+            let task = listen(handle, rx, cx);
+            cx.observe_release(reader, move |_, _| drop((manager, task)))
+                .detach();
+        }
+        Err(error) => eprintln!("QuickRef: cannot register Ctrl+Alt+Space: {error}"),
+    }
+}
+
+fn listen(
+    handle: WindowHandle<Reader>,
+    mut events: mpsc::UnboundedReceiver<GlobalHotKeyEvent>,
+    cx: &App,
+) -> Task<()> {
+    let id = shortcut().id();
+    cx.spawn(async move |cx| {
+        while let Some(event) = events.next().await {
+            if event.id != id || event.state != HotKeyState::Pressed {
+                continue;
+            }
+            if handle.update(cx, summon).is_err() {
+                break;
+            }
+        }
+    })
+}
+
+fn summon(reader: &mut Reader, window: &mut Window, cx: &mut Context<Reader>) {
+    cx.activate(true);
+    window.activate_window();
+    if reader.command.is_some() {
+        reader.toggle_commands(window, cx);
+    }
+    reader.docset_menu = None;
+    reader.session.cancel();
+    // Re-enter edit mode on render to clear and refocus even an already-open picker.
+    reader.editing = false;
+    reader.error = reader
+        .session
+        .search(false, String::new())
+        .err()
+        .map(|e| e.to_string());
+    cx.notify();
+}
+
+#[cfg(all(test, feature = "ui-tests"))]
+mod tests {
+    use super::*;
+    use crate::{Session, open_reader};
+    use gpui::{TestAppContext, VisualTestContext};
+
+    #[gpui::test]
+    async fn summon_focuses_fresh_global_search(cx: &mut TestAppContext) {
+        let session = Session::fixtures().unwrap();
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), move |w, cx| open_reader(session, w, cx))
+            })
+            .await
+            .unwrap();
+        let (tx, rx) = mpsc::unbounded();
+        let _task = cx.update(|cx| listen(window, rx, cx));
+        let other = cx.add_window(|_, _| gpui::EmptyView);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let reader = window.root(&mut cx).unwrap();
+        let send = |id, state| tx.unbounded_send(GlobalHotKeyEvent { id, state }).unwrap();
+        let id = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space).id();
+        cx.simulate_keystrokes("ctrl-k a x i s");
+        other
+            .update(&mut cx, |_, w, _| w.activate_window())
+            .unwrap();
+        send(id, HotKeyState::Released);
+        send(id + 1, HotKeyState::Pressed);
+        cx.run_until_parked();
+        reader.read_with(&cx, |reader, cx| {
+            assert_eq!(cx.active_window(), Some(other.into()));
+            let picker = reader.session.picker.as_ref().unwrap();
+            assert!(picker.scoped);
+            assert_eq!(picker.query, "axis");
+        });
+        for keys in [
+            "",
+            "escape ctrl-f r",
+            "escape ctrl-shift-p n",
+            "escape ctrl-,",
+        ] {
+            if !keys.is_empty() {
+                cx.simulate_keystrokes(keys);
+            }
+            send(id, HotKeyState::Pressed);
+            cx.run_until_parked();
+            cx.simulate_keystrokes("b e a r");
+            reader.read_with(&cx, |reader, cx| {
+                assert_eq!(cx.active_window(), Some(window.into()));
+                assert!(reader.command.is_none() && reader.find.is_none());
+                let picker = reader.session.picker.as_ref().unwrap();
+                assert!(!picker.scoped);
+                assert_eq!(picker.query, "bear");
+                assert_eq!(picker.results[0].hit.name, "bearing");
+                assert_eq!(reader.session.current.as_ref().unwrap().hit.name, "rotate");
+            });
+        }
+    }
+}

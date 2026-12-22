@@ -10,6 +10,8 @@ use collection::{Collection, Screen};
 mod chrome;
 mod commands;
 mod find;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod shortcut;
 mod syntax;
 mod theme;
 use gpui_base::input::{self, InputEvent, InputState};
@@ -575,6 +577,8 @@ fn main() -> Result<()> {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                #[cfg(target_os = "linux")]
+                app_id: Some("quickref".into()),
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some("QuickRef".into()),
                     appears_transparent: cfg!(target_os = "macos"),
@@ -590,7 +594,12 @@ fn main() -> Result<()> {
                 app_owns_titlebar_drag: cfg!(target_os = "macos"),
                 ..Default::default()
             },
-            move |window, cx| open_reader(session, window, cx),
+            move |window, cx| {
+                let reader = open_reader(session, window, cx);
+                #[cfg(any(target_os = "macos", target_os = "linux"))]
+                shortcut::install(&reader, window, cx);
+                reader
+            },
         )
         .detach_and_log_err(cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
