@@ -8,6 +8,8 @@ Tree-sitter supports Rust, Go, Python, JavaScript/JSX, TypeScript/TSX, Bash, C, 
 
 ## Reader controls
 
+Click the docset name above the outline to browse installed versions. Select one with the mouse or ↑/↓ and Enter. Escape or a click outside dismisses the menu. Selecting even the current version opens its home page (`index.html` or `index.htm`); if neither renders, QuickRef builds an alphabetical index with 50 symbols per page. Back restores the prior reading position. This menu is separate from scoped search (Cmd/Ctrl+K) and global search (Cmd/Ctrl+L).
+
 Drag the right edge of the outline to resize it. The highlighted row follows the top visible block, using document fragments rather than symbol names. QuickRef remembers the preferred width and the last page’s block and pixel offset. Changing the window width or font size can reflow the text within that block.
 
 Use Ctrl/Cmd with minus and plus to change the reader size (12–24 px). Press Ctrl/Cmd+0 to reset to 16 px. Press `?` in the reader for keyboard shortcuts. Code actions move above the text in narrow layouts. Copy briefly changes to Copied without adding the language label to the clipboard.

@@ -900,6 +900,56 @@ mod tests {
     }
 
     #[test]
+    fn generated_index_pages_stay_in_selected_version() -> Result<()> {
+        let mut s = Session::empty_fixture()?;
+        let dir = tempfile::tempdir()?;
+        let pack = dir.path().join("browse.quickref");
+        std::fs::create_dir_all(pack.join("pages"))?;
+        let symbols = (0..51)
+            .map(|i| {
+                format!(
+                    r#"{{"name":"item{i:02}","kind":"Function","target":"items.html#item{i:02}"}}"#
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        std::fs::write(pack.join("symbols.json"), format!("[{symbols}]"))?;
+        for version in ["1", "2"] {
+            std::fs::write(
+                pack.join("manifest.json"),
+                format!(
+                    r#"{{"format_version":1,"id":"browse","name":"Browse","version":"{version}","attribution":"Test"}}"#
+                ),
+            )?;
+            let html = (0..51)
+                .map(|i| format!("<h2 id='item{i:02}'>Version {version} item{i:02}</h2>"))
+                .collect::<String>();
+            std::fs::write(pack.join("pages/items.html"), html)?;
+            s.db.import(&pack)?;
+        }
+        s.refresh()?;
+        let source = s.sources[1].clone();
+        s.open_home(&source)?;
+        let home = s.current.as_ref().unwrap();
+        assert!(matches!(
+            home.references[&(home.blocks.len() - 1)][0].1,
+            Reference::Index(1)
+        ));
+        s.turn_index(1)?;
+        let page = s.current.as_ref().unwrap();
+        assert!(matches!(page.references[&1][0].1, Reference::Index(0)));
+        let Reference::Symbol(last) = page.references[&3][0].1.clone() else {
+            panic!()
+        };
+        s.open(last)?;
+        let page = s.current.as_ref().unwrap();
+        assert_eq!(page.blocks[page.target].text, "Version 2 item50");
+        s.back();
+        assert_eq!(s.current.unwrap().blocks[3].text, "item50");
+        Ok(())
+    }
+
+    #[test]
     fn documentation_fidelity() -> Result<()> {
         let mut s = Session::fixture_library(&["fidelity.quickref"], "bytes.Clone")?;
         for (fragment, title, next) in [
