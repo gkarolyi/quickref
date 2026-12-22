@@ -4,7 +4,9 @@ The GPUI application lives in [`crates/quickref`](../crates/quickref). It reads 
 
 Explicit document links take precedence over inferred symbol links. Relative links stay in the installed version, including links to unindexed pages. Explicit absolute HTTP(S) links open in the system browser on click. Selection across blocks, nested table anchors, and fidelity for arbitrary HTML are not guaranteed.
 
-Tree-sitter supports Rust, Go, Python, JavaScript/JSX, TypeScript/TSX, Bash, C, C++, Java, JSON, HTML, and CSS. For mixed-language examples, use `<pre><code class="language-bash">…</code></pre>` or `data-language`. Unlabelled examples use the docset name or ID. Unknown languages and blocks over 16 KiB use plain styling. The bundled Rust collections pack produces the `reader.png` and `mixed-languages.png` captures; no grammars or documentation are downloaded during tests.
+The reader and quick previews share offline Tree-sitter highlighting for Rust, Go, Python, Ruby/Rails, JavaScript/JSX, TypeScript/TSX, C, C++, C#, Java, PHP, Kotlin, Swift, SQL, Bash, JSON, HTML, CSS, YAML, TOML, XML, and Markdown.
+
+For mixed-language examples, use `<pre><code class="language-bash">…</code></pre>` or `data-language`. Unlabelled examples use the docset name or ID. Unknown languages and blocks over 16 KiB use plain styling. The bundled Rust collections pack produces the `reader.png`, `quick-preview.png`, and `mixed-languages.png` captures; no grammars or documentation are downloaded during tests.
 
 ## Reader controls
 
