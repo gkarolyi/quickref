@@ -114,6 +114,11 @@ impl Library {
                 slot INTEGER PRIMARY KEY CHECK (slot=1),
                 source_key INTEGER NOT NULL REFERENCES sources(key) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS reader_page (
+                slot INTEGER PRIMARY KEY CHECK (slot=1),
+                symbol_id INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+                page TEXT, fragment TEXT
+            );
             CREATE TABLE IF NOT EXISTS picker_recent (
                 symbol_id INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
                 opened INTEGER NOT NULL
@@ -413,6 +418,29 @@ impl Library {
                 Ok(SymbolMatch { hit, ranges })
             })
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn remember_page(&self, symbol: &str, target: Option<&LocalTarget>) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO reader_page(slot,symbol_id,page,fragment) VALUES(1,?1,?2,?3)",
+            params![
+                installed_id(symbol)?,
+                target.map(|t| &t.path),
+                target.and_then(|t| t.fragment.as_ref())
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn last_page(&self) -> Result<Option<(Hit, Option<LocalTarget>)>> {
+        Ok(self.db.query_row(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,r.page,r.fragment FROM reader_page r
+             JOIN symbols i ON i.id=r.symbol_id JOIN sources s ON s.key=i.source_key WHERE r.slot=1",
+            [], |row| {
+                let path: Option<String> = row.get(5)?;
+                let fragment = row.get(6)?;
+                Ok((hit(row)?, path.map(|path| LocalTarget { path, fragment })))
+            }).optional()?)
     }
 
     pub fn picker_scope(&self) -> Result<Option<Source>> {

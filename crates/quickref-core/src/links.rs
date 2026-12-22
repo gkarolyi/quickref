@@ -1,7 +1,7 @@
 //! Link destinations for native clients. The passive webview never receives them.
 use crate::format;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalTarget {
     pub(crate) path: String,
     pub(crate) fragment: Option<String>,

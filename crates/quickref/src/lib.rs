@@ -41,6 +41,7 @@ pub struct Page {
     pub hit: Hit,
     pub indexed: bool,
     path: String,
+    destination: Option<LocalTarget>,
     pub references: std::rc::Rc<References>,
     pub source: Source,
     pub outline: Vec<Hit>,
@@ -52,7 +53,7 @@ pub struct Page {
 }
 
 fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<Page> {
-    let doc = db.document(&origin.id, destination)?;
+    let doc = db.document(&origin.id, destination.clone())?;
     let indexed = doc.linked_symbol.is_some();
     let hit = doc.linked_symbol.unwrap_or(origin);
     let (blocks, target) = document::parse(&doc.html, doc.fragment.as_deref().unwrap_or_default())?;
@@ -72,6 +73,7 @@ fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<P
         hit,
         indexed,
         path: doc.path,
+        destination,
         outline: doc.outline,
         blocks: blocks.into(),
         target,
@@ -159,7 +161,30 @@ impl Session {
         };
         let mut session = Self::load(root)?;
         session.welcome = !session.root.join("onboarded").is_file();
+        if !session.welcome {
+            session.resume()?;
+        }
         Ok(session)
+    }
+
+    fn resume(&mut self) -> Result<()> {
+        if self.sources.is_empty() {
+            return Ok(());
+        }
+        // Missing or unreadable content should never prevent opening the library.
+        self.current = self
+            .db
+            .last_page()?
+            .and_then(|(hit, destination)| page(&self.db, hit, destination).ok());
+        self.search(false, String::new())
+    }
+
+    fn save_current(&self) {
+        if let Some(p) = &self.current
+            && let Err(error) = self.db.remember_page(&p.hit.id, p.destination.as_ref())
+        {
+            eprintln!("Could not save reading position: {error}");
+        }
     }
 
     pub fn finish_welcome(&mut self) -> Result<()> {
@@ -198,6 +223,7 @@ impl Session {
         self.forward.retain(installed);
         if self.current.as_ref().is_some_and(|p| !installed(p)) {
             self.current = self.back.pop().or_else(|| self.forward.pop());
+            self.save_current();
         }
         if let Some(p) = &self.picker {
             if p.choices.is_some() {
@@ -387,6 +413,7 @@ impl Session {
         if let Some(prev) = self.current.replace(next) {
             self.back.push(prev);
         }
+        self.save_current();
         self.forward.clear();
         if self.back.len() > 32 {
             self.back.remove(0);
@@ -401,6 +428,7 @@ impl Session {
         self.cancel();
         if let Some(prev) = self.back.pop() {
             self.forward.extend(self.current.replace(prev));
+            self.save_current();
         }
     }
     pub fn can_go_forward(&self) -> bool {
@@ -411,6 +439,7 @@ impl Session {
         self.cancel();
         if let Some(next) = self.forward.pop() {
             self.back.extend(self.current.replace(next));
+            self.save_current();
         }
     }
 }
@@ -493,6 +522,28 @@ mod tests {
         assert!(picker.source.is_none());
         assert!(picker.results.is_empty());
         assert_eq!(picker.recent_count, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn resume_restores_history_destination_and_global_picker() -> Result<()> {
+        let mut s = Session::reference_fixture()?;
+        s.follow_link("entry.html#or_insert_with")?;
+        s.back();
+        let mut reopened = Session::load(s.root.clone())?;
+        reopened.resume()?;
+        assert_eq!(reopened.current.unwrap().hit.name, "HashMap::entry");
+        assert!(!reopened.picker.unwrap().scoped);
+        s.forward();
+        s.follow_link("entry.html")?;
+        let mut reopened = Session::load(s.root.clone())?;
+        reopened.resume()?;
+        let restored = reopened.current.unwrap();
+        assert_eq!(restored.path, "entry.html");
+        assert_eq!(restored.target, s.current.as_ref().unwrap().target);
+        let source = &s.current.unwrap().source;
+        s.db.remove_version(&source.id, &source.version)?;
+        assert!(s.db.last_page()?.is_none());
         Ok(())
     }
 
