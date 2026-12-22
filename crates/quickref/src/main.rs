@@ -613,6 +613,8 @@ mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
 
+    mod palette;
+
     #[test]
     #[ignore = "informational headless keystroke-to-paint benchmark"]
     fn picker_paint_latency() {
@@ -685,6 +687,25 @@ mod tests {
         }
     }
 
+    fn draw_after_keys(
+        cx: &mut gpui::HeadlessAppContext,
+        window: gpui::WindowHandle<Reader>,
+        keys: &'static str,
+    ) {
+        for key in keys.split_whitespace() {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+                .unwrap();
+        }
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    }
+
     #[test]
     #[ignore = "requires a headless graphics adapter and system fonts"]
     fn capture_frames() {
@@ -702,18 +723,7 @@ mod tests {
             })
             .unwrap();
         let mut capture = |name: &str, keys: &'static str| {
-            for key in keys.split_whitespace() {
-                cx.update_window(window.into(), |_, window, cx| {
-                    window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
-                })
-                .unwrap();
-                cx.run_until_parked();
-                cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
-                    .unwrap();
-            }
-            cx.run_until_parked();
-            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
-                .unwrap();
+            draw_after_keys(&mut cx, window, keys);
             let image = cx.capture_screenshot(window.into()).unwrap();
             image.save(output.join(format!("{name}.png"))).unwrap();
             image
@@ -851,6 +861,8 @@ mod tests {
             (narrow.height() / 5..narrow.height()).all(|y| narrow.get_pixel(margin, y) == paper)
         );
         narrow.save(output.join("unified.png")).unwrap();
+
+        palette::capture_frames(&mut cx, &output);
     }
 
     #[gpui::test]
