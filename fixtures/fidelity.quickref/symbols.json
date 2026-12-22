@@ -1,0 +1,7 @@
+[
+  {"name":"bytes.Clone","kind":"Function","target":"examples.html#Clone"},
+  {"name":"dict.get","kind":"Method","target":"examples.html#dict.get"},
+  {"name":"Array.map","kind":"Method","target":"examples.html#map"},
+  {"name":"SELECT","kind":"Command","target":"examples.html#select"},
+  {"name":"ActiveRecord::Base","kind":"Class","target":"examples.html#base"}
+]

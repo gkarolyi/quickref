@@ -594,6 +594,43 @@ mod tests {
     }
 
     #[test]
+    fn documentation_fidelity() -> Result<()> {
+        let mut s = Session::fixture_library(&["fidelity.quickref"], "bytes.Clone")?;
+        for (fragment, title, next) in [
+            ("Clone", "Go · bytes.Clone", "func Clone(b []byte) []byte"),
+            (
+                "dict.get",
+                "dict.get(key, default=None)",
+                "Return the default for an absent key.",
+            ),
+            ("map", "MDN · Array.map", "items.map(x => x + 1)"),
+            (
+                "select",
+                "PostgreSQL · SELECT",
+                "ClausePurposeWHEREFilter rows before groupingHAVINGFilter groups",
+            ),
+            (
+                "base",
+                "Rails · ActiveRecord::Base",
+                "Compare SELECT with dict.get.",
+            ),
+        ] {
+            s.follow_link(&format!("#{fragment}"))?;
+            let p = s.current.as_ref().unwrap();
+            assert_eq!(p.blocks[p.target].text, title);
+            let body = &p.blocks[p.target + 1];
+            assert_eq!(body.text, next);
+            match fragment {
+                "Clone" | "map" => assert!(body.language.is_some()),
+                "select" => assert!(body.html.contains("<th>Clause</th>")),
+                "base" => assert!(body.has_links),
+                _ => assert_eq!(body.tag, "dd"),
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn authored_and_inferred_code_links_coexist() -> Result<()> {
         let s = Session::reference_fixture()?;
         let (blocks, _) = document::parse(
