@@ -1,5 +1,5 @@
 use super::theme::rgb;
-use super::{Reader, Session, theme::*};
+use super::{Reader, Session, commands::Palette, theme::*};
 use gpui::{prelude::*, *};
 use gpui_base::input::{Input, InputEvent, InputState};
 use quickref_core::{Library, Source};
@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 mod discover;
 use discover::Discovery;
+pub(super) use discover::{Request, installed_sources};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
     Reader,
@@ -23,9 +24,10 @@ pub struct Collection {
     pub reset_focus: bool,
     pending_removal: Option<Source>,
     filter: Entity<InputState>,
-    discovery: Discovery,
-    status: String,
-    busy: bool,
+    pub(super) discovery: Discovery,
+    pub(super) palette: Palette,
+    pub(super) status: String,
+    pub(super) busy: bool,
 }
 
 impl Collection {
@@ -45,6 +47,7 @@ impl Collection {
                 Screen::Reader
             },
             discovery: Discovery::new(window, cx),
+            palette: Palette::default(),
             filter,
             reset_focus: false,
             pending_removal: None,
@@ -249,7 +252,11 @@ impl Reader {
                 ("Toggle outline", "Mod B"),
                 ("Back", "Mod [  /  Backspace"),
                 ("Forward", "Mod ]"),
-                ("Command palette", "Mod Shift P"),
+                ("Commands and docsets", "Mod Shift P"),
+                #[cfg(target_os = "linux")]
+                ("Summon QuickRef (X11)", "Ctrl Alt Space"),
+                #[cfg(target_os = "macos")]
+                ("Summon QuickRef", "Control Option Space"),
                 ("Settings", "Mod ,"),
                 ("Reader size: larger / smaller / reset", "Mod + / − / 0"),
                 ("Help", "?"),
@@ -562,6 +569,56 @@ mod tests {
     use super::{Screen, Session};
     use gpui::{TestAppContext, VisualTestContext};
     use std::fs;
+
+    #[gpui::test]
+    async fn palette_waits_for_late_provider_and_respects_changed_selection(
+        cx: &mut TestAppContext,
+    ) {
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), |w, cx| {
+                    crate::open_reader(Session::fixtures().unwrap(), w, cx)
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+        view.update(&mut cx, |reader, cx| {
+            reader.preview_catalog();
+            reader.library.discovery.loading.insert(quickref_core::DASH);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-shift-p down down enter p y t h o n enter");
+        assert!(cx.debug_bounds("command-0").is_none());
+        view.update(&mut cx, |reader, cx| {
+            assert!(!reader.library.busy);
+            let catalog = &mut reader.library.discovery;
+            let mut dash = catalog.entries.last().unwrap().clone();
+            dash.provider = quickref_core::DASH.into();
+            catalog.entries.insert(0, dash);
+            catalog.loading.clear();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter down");
+        view.update(&mut cx, |reader, cx| {
+            assert!(reader.library.busy);
+            let source = reader.session.sources[0].clone();
+            reader.finish_preview_install(Ok(source), cx);
+            assert_eq!(reader.command, Some(1));
+            assert_eq!(reader.session.current.as_ref().unwrap().hit.name, "rotate");
+        });
+        cx.simulate_keystrokes("enter escape");
+        view.update(&mut cx, |reader, cx| {
+            reader.show_docsets();
+            assert!(reader.docset_menu.is_some());
+            let source = reader.session.sources[0].clone();
+            reader.finish_preview_install(Ok(source), cx);
+            assert!(reader.docset_menu.is_none());
+        });
+    }
 
     #[gpui::test]
     async fn install_and_remove_local_copy(cx: &mut TestAppContext) {

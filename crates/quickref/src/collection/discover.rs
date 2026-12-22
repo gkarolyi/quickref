@@ -24,16 +24,16 @@ struct Batch {
     failures: Vec<String>,
 }
 
-pub(super) struct Discovery {
+pub(crate) struct Discovery {
     batch: Batch,
     filter: Entity<InputState>,
     choices: BTreeSet<&'static str>,
-    entries: Vec<Docset>,
+    pub(crate) entries: Vec<Docset>,
     versions: Option<(String, String, Vec<quickref_core::DocsetVersion>)>,
     provider: &'static str,
-    loading: BTreeSet<&'static str>,
-    errors: Vec<String>,
-    started: bool,
+    pub(crate) loading: BTreeSet<&'static str>,
+    pub(crate) errors: Vec<String>,
+    pub(crate) started: bool,
 }
 
 impl Discovery {
@@ -75,7 +75,7 @@ impl Discovery {
 }
 
 #[derive(Clone)]
-enum Request {
+pub(crate) enum Request {
     Popular(&'static str),
     Exact {
         provider: String,
@@ -83,6 +83,34 @@ enum Request {
         name: String,
         version: Option<String>,
     },
+}
+
+impl Request {
+    pub(crate) fn catalog(doc: &Docset) -> Self {
+        Self::Exact {
+            provider: doc.provider.clone(),
+            id: doc.id.clone(),
+            name: doc.name.clone(),
+            version: (doc.provider == DASH && !doc.version.is_empty()).then(|| doc.version.clone()),
+        }
+    }
+}
+
+pub(crate) fn installed_sources<'a>(
+    sources: &'a [Source],
+    provider: &str,
+    id: &str,
+    name: &str,
+) -> impl Iterator<Item = &'a Source> {
+    let slug = quickref_core::remote::devdocs_source_id(id);
+    sources.iter().filter(move |s| {
+        let dash = s.attribution.starts_with("Imported Dash docset:");
+        if provider == DASH {
+            dash && (s.id.eq_ignore_ascii_case(id) || s.name.eq_ignore_ascii_case(name))
+        } else {
+            !dash && s.id == slug
+        }
+    })
 }
 
 fn resolve<'a>(catalog: &'a [Docset], name: &str) -> Option<&'a Docset> {
@@ -306,24 +334,14 @@ impl Reader {
     }
 
     fn installed_versions(&self, provider: &str, id: &str, name: &str) -> Vec<&str> {
-        let slug = quickref_core::remote::devdocs_source_id(id);
-        self.session
-            .sources
-            .iter()
-            .filter(|s| {
-                let dash = s.attribution.starts_with("Imported Dash docset:");
-                if provider == DASH {
-                    dash && (s.id.eq_ignore_ascii_case(id) || s.name.eq_ignore_ascii_case(name))
-                } else {
-                    !dash && s.id == slug
-                }
-            })
+        installed_sources(&self.session.sources, provider, id, name)
             .map(|s| s.version.as_str())
             .collect()
     }
 
     #[cfg(test)]
     pub(crate) fn preview_catalog(&mut self) {
+        self.library.discovery.started = true;
         self.library.discovery.entries = self
             .session
             .sources
@@ -504,12 +522,7 @@ impl Reader {
                     .children(entries.into_iter().enumerate().map(|(i, doc)| {
                         let versions = self.installed_versions(&doc.provider, &doc.id, &doc.name);
                         let installed = versions.contains(&doc.version.as_str());
-                        let request = Request::Exact {
-                            provider: doc.provider.clone(),
-                            id: doc.id.clone(),
-                            name: doc.name.clone(),
-                            version: None,
-                        };
+                        let request = Request::catalog(doc);
                         div()
                             .flex()
                             .gap_3()
@@ -635,7 +648,7 @@ impl Reader {
         cx.notify();
     }
 
-    fn install(&mut self, jobs: Vec<Request>, cx: &mut Context<Self>) {
+    pub(crate) fn install(&mut self, jobs: Vec<Request>, cx: &mut Context<Self>) {
         if self.library.busy || jobs.is_empty() {
             return;
         }
@@ -659,6 +672,11 @@ impl Reader {
             return;
         };
         batch.active += 1;
+        // Offline GPUI fixtures complete the same job explicitly, without a network request.
+        #[cfg(all(test, feature = "ui-tests"))]
+        if self.session.offline_fixture() {
+            return;
+        }
         let root = self.session.root.clone();
         let (tx, mut rx) = mpsc::channel::<String>(1);
         let task = cx.background_spawn(async move {
@@ -715,38 +733,60 @@ impl Reader {
                 }
             }
             let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let state = &mut this.library.discovery;
-                let batch = &mut state.batch;
-                batch.active -= 1;
-                match result {
-                    Ok((name, source)) => {
-                        state.choices.remove(name.as_str());
-                        batch.ready.push(source);
-                        if let Err(e) = this.session.refresh() {
-                            batch.failures.push(e.to_string());
-                        }
-                        if this.session.welcome
-                            && let Err(e) = this.session.finish_welcome()
-                        {
-                            batch.failures.push(e.to_string());
-                        }
-                    }
-                    Err(e) => batch.failures.push(e),
-                }
-                this.library.busy = batch.active > 0 || !batch.queued.is_empty();
-                this.library.status = format!(
-                    "{} ready · {} remaining",
-                    batch.ready.len(),
-                    batch.active + batch.queued.len()
-                );
-                if !batch.failures.is_empty() {
-                    this.error = Some(batch.failures.join(" · "));
-                }
-                this.start_next(cx);
-                cx.notify();
-            });
+            let _ = this.update(cx, |this, cx| this.finish_install(result, cx));
         })
         .detach();
+    }
+
+    #[cfg(all(test, feature = "ui-tests"))]
+    pub(crate) fn finish_preview_install(
+        &mut self,
+        result: Result<Source, String>,
+        cx: &mut Context<Self>,
+    ) {
+        assert!(self.session.offline_fixture());
+        self.finish_install(result.map(|source| (source.name.clone(), source)), cx);
+    }
+
+    fn finish_install(&mut self, result: Result<(String, Source), String>, cx: &mut Context<Self>) {
+        let state = &mut self.library.discovery;
+        let batch = &mut state.batch;
+        batch.active -= 1;
+        match result {
+            Ok((name, source)) => {
+                state.choices.remove(name.as_str());
+                batch.ready.push(source);
+                self.docset_menu = None;
+                if let Err(e) = self.session.refresh() {
+                    batch.failures.push(e.to_string());
+                }
+                if self.session.welcome
+                    && let Err(e) = self.session.finish_welcome()
+                {
+                    batch.failures.push(e.to_string());
+                }
+            }
+            Err(e) => batch.failures.push(e),
+        }
+        self.library.busy = batch.active > 0 || !batch.queued.is_empty();
+        self.library.status = format!(
+            "{} ready · {} remaining",
+            batch.ready.len(),
+            batch.active + batch.queued.len()
+        );
+        if std::mem::take(&mut self.library.palette.open_after_install) && self.command.is_some() {
+            if !batch.failures.is_empty() {
+                self.library.palette.error = Some(format!(
+                    "{} · Choose Install again to retry.",
+                    batch.failures.join(" · ")
+                ));
+            } else if let Some(source) = batch.ready.first().cloned() {
+                self.open_from_palette(&source);
+            }
+        } else if !batch.failures.is_empty() {
+            self.error = Some(batch.failures.join(" · "));
+        }
+        self.start_next(cx);
+        cx.notify();
     }
 }
