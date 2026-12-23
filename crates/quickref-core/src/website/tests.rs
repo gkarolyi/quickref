@@ -573,3 +573,206 @@ fn fatal_budget_errors_abort_page_and_image_downloads() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn vertex_chapter_keeps_numbering_math_and_local_jump_targets() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let nav = r#"<ul class="breadcrumb"><li><a href="../contents.html">Contents</a></li><li>Chapter 4</li></ul>
+        <ul class="breadcrumb"><li><a href="walks.html">← Previous</a></li><li><a href="../degrees/index.html">Next →</a></li></ul>"#;
+    let chapter = format!(
+        r##"<body style="counter-set: chapter 4;">
+        <h1 class="chapter-title">The Degree of a Vertex</h1>{nav}
+        <h2 class="unnumbered">Introduction</h2>
+        <h2 class="chapter-section" id="hypercube">The hypercube graphs</h2>
+        <div class="defn"><p><strong>Definition 4.1</strong>. <em>An <strong>isolated vertex</strong> has degree zero; a <strong>leaf</strong> has degree one.</em></p></div>
+        <details class="qa"><summary>What is <span class="math inline">\(Q_2\)</span>?</summary><p>A square.</p></details>
+        <figure class="bookfig" id="fig:graphs"><div class="subfigures">
+        <figure class="booksubfig" id="fig:q2"><img src="../images/q2.png"><figcaption>Square</figcaption></figure>
+        <figure class="booksubfig"><figcaption>Cube</figcaption></figure></div><figcaption>Hypercubes</figcaption></figure>
+        <p><a href="#fig:graphs">Figure 4.1</a> <a href="#fig:q2">(a)</a></p>
+        <h2 class="chapter-section" id="handshake">The handshake lemma</h2>
+        <div class="lemma" id="handshake-lemma"><p><strong>Lemma 4.1</strong> (Handshake lemma). <em>The sum is even.<a href="#fn1" class="footnote-ref" id="fnref1"><sup>1</sup></a></em></p></div>
+        <p><span class="math display">\[\sum d_i = 2|E|\]</span></p>
+        <table><thead><tr><th>Graph</th><th>Degree</th></tr></thead><tbody><tr><th>Cube</th><td colspan="2">3</td></tr></tbody></table>
+        <section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes"><h2 id="footnotes">Footnotes</h2>
+        <ol><li id="fn1"><p>See <a href="../appendix/bibliography.html#ref-Book">[1]</a>.<a class="footnote-back" href="#fnref1">↩</a></p></li></ol></section>{nav}"##
+    );
+    let url = "https://vertex.degree/beginning/degrees.html";
+    let plan = inspect(&response(url, &chapter))?;
+    assert_eq!(plan.scope, "https://vertex.degree/");
+    assert_eq!(plan.name, "Start Doing Graph Theory");
+    let mut library = Library::open(dir.path())?;
+    let report = crawl::compile(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |url, _, allowed| {
+            assert!(allowed(url));
+            let body = match url.path() {
+                "/beginning/degrees.html" => &chapter,
+                "/contents.html" => "<h1>Contents</h1>",
+                "/beginning/walks.html" => "<h1>Walks</h1>",
+                "/degrees/index.html" => "<h1>Part II</h1>",
+                "/appendix/bibliography.html" => {
+                    r#"<body style="counter-set:chapter 31"><h1 class="chapter-title">Bibliography</h1><ol class="bibliography"><li id="ref-Book">A book</li></ol>"#
+                }
+                "/images/q2.png" => {
+                    return Ok(Response {
+                        bytes: include_bytes!(
+                            "../../../../fixtures/orbit.quickref/pages/assets/axes.png"
+                        )
+                        .to_vec(),
+                        content_type: "image/png".into(),
+                        ..response(url.as_str(), "")
+                    });
+                }
+                _ => panic!("Unexpected request: {url}"),
+            };
+            Ok(response(url.as_str(), body))
+        },
+    )?;
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let hit = library.search("isolated vertex", Some(&plan.id))?.remove(0);
+    assert_eq!(hit.kind, "Definition");
+    assert_eq!(hit.name, "Definition 4.1: isolated vertex, leaf");
+    let doc = library.document(&hit.id, None)?;
+    assert!(
+        doc.html
+            .contains(&format!("<div id=\"{}\">", doc.fragment.unwrap()))
+    );
+    assert_eq!(doc.outline[0].name, "4. The Degree of a Vertex");
+    assert!(
+        doc.outline
+            .iter()
+            .any(|h| h.kind == "Lemma" && h.name == "Lemma 4.1: Handshake lemma")
+    );
+    assert!(
+        doc.outline
+            .iter()
+            .any(|h| h.name == "4.2 The handshake lemma")
+    );
+    for expected in [
+        r#">4. The Degree of a Vertex</h1>"#,
+        r#"href="p1.html">Contents</a> / Chapter 4 / <a href="p2.html">← Previous</a> / <a href="p3.html">Next →</a>"#,
+        r#"<details><summary>What is <span data-math="inline">\(Q_2\)</span>?</summary><p>A square.</p></details>"#,
+        r#"<span data-math="display">\[\sum d_i = 2|E|\]</span>"#,
+        r#"<figure id="fig:q2"><img src="data:image/png;base64,"#,
+        "<figcaption>(a) Square</figcaption>",
+        "<figcaption>(b) Cube</figcaption>",
+        "<figcaption>Figure 4.1: Hypercubes</figcaption>",
+        r#"href="index.html#fig%3Agraphs""#,
+        r#"href="index.html#fig%3Aq2""#,
+        r#"<a id="fnref1" href="index.html#fn1"><sup>1</sup></a>"#,
+        r#"<div id="fn1"><strong>[1]</strong>"#,
+        r#"href="index.html#fnref1""#,
+        r#"href="p4.html#ref%2DBook""#,
+        r#"<table><thead><tr><th>Graph</th><th>Degree</th></tr></thead><tbody><tr><th>Cube</th><td colspan="2">3</td>"#,
+    ] {
+        assert!(doc.html.contains(expected), "Missing {expected}");
+    }
+    assert_eq!(doc.html.matches("Previous").count(), 1);
+    assert_eq!(
+        library.search("Bibliography", Some(&plan.id))?[0].name,
+        "C. Bibliography"
+    );
+    Ok(())
+}
+
+#[test]
+fn vertex_book_follows_publisher_order_not_discovery_and_has_no_symbol() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = Library::open(dir.path())?;
+    let home = r#"<h1>Start Doing Graph Theory</h1><a href="one.html">Read</a><a href="contents.html">Contents</a>"#;
+    let plan = inspect(&response("https://vertex.degree/", home))?;
+    let report = crawl::compile(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |url, _, _| {
+            let body = match url.path() {
+                "/" => home,
+                "/one.html" => "<h1>First</h1><h2 id='topic:é'>A topic</h2>",
+                "/contents.html" => {
+                    r#"<h1>Table of Contents</h1><a href="index.html">Home</a>
+                <ol class="toc"><li class="part"><a href="part.html">One &amp; Only</a>
+                <ol class="toc-part"><li class="chapter"><a href="one.html">First</a>
+                <ul class="toc-chapter"><li class="section"><a href="one.html#topic:é">A topic</a></li></ul></li></ol></li>
+                <li class="part"><a href="appendix.html">Appendix</a><ol class="toc-part">
+                <li class="appendix"><a href="proof.html">Proofs</a></li>
+                <li class="appendix"><a href="https://example.org/">Outside</a></li></ol></li></ol>"#
+                }
+                "/part.html" => "<h1>Part I</h1>",
+                "/appendix.html" => "<h1>Appendix</h1>",
+                "/proof.html" => "<h1>Proofs</h1>",
+                _ => panic!("Unexpected request: {url}"),
+            };
+            // Neocities redirects *.html to the extensionless publishing URL.
+            let location = url.as_str().trim_end_matches(".html");
+            Ok(response(location, body))
+        },
+    )?;
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!((report.pages, report.symbols), (6, 7));
+    let hit = library.search("Start Doing", Some(&plan.id))?.remove(0);
+    let Some(DocumentLink::Offline(book)) = DocumentLink::parse("index.html", "quickref-book.html")
+    else {
+        panic!()
+    };
+    let doc = library.document(&hit.id, Some(book))?;
+    assert!(doc.outline.is_empty() && doc.linked_symbol.is_none());
+    assert_eq!(
+        doc.html.trim(),
+        r#"<h1><a href="p3.html">I. One &amp; Only</a></h1>
+<h2><a href="p1.html">1. First</a></h2>
+<h3><a href="p1.html#topic%3A%C3%A9">1.1 A topic</a></h3>
+<h1><a href="p4.html">II. Appendix</a></h1>
+<h2><a href="p5.html">A. Proofs</a></h2>"#
+    );
+    Ok(())
+}
+
+#[test]
+fn pandoc_math_keeps_only_inert_span_modes_and_delimited_tex() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let body = r#"<h1>Pandoc</h1><p><span class="inline math" onclick="bad()">\(x &lt; y\)</span>
+        <span data-math="display">\[a &amp; b\]</span><span data-math="bad">Text</span></p>
+        <div data-math="inline">Not a span</div>"#;
+    let (library, report) = install_page(dir.path(), "https://docs.example.org/docs/", body)?;
+    let hit = library.search("Pandoc", Some(&report.source.id))?.remove(0);
+    let html = library.document(&hit.id, None)?.html;
+    assert!(html.contains(r#"<span data-math="inline">\(x &lt; y\)</span>"#));
+    assert!(html.contains(r#"<span data-math="display">\[a &amp; b\]</span>"#));
+    assert_eq!(html.matches("data-math=").count(), 2);
+    assert!(!html.contains("bad") && !html.contains("class="));
+    Ok(())
+}
+
+#[test]
+fn vertex_numbered_conditions_keep_pandoc_labels_and_illustration_targets() -> Result<()> {
+    let url = parse("https://vertex.degree/appendix/induction.html")?;
+    let page = extract::extract(
+        &url,
+        r##"<body style="counter-set: chapter 30;">
+        <h1 class="chapter-title">Induction</h1><h2 class="chapter-section">Trees and <span class="math inline">\(Q_2\)</span></h2>
+        <div class="defn"><p><strong>Definition B.1</strong>. <em>The <strong>path graph <span class="math inline">\(P_3\)</span></strong> has three vertices.</em></p></div>
+        <div class="theorem" id="thm:trees"><p><strong>Theorem B.2</strong> (Trees). <em>Equivalent conditions:</em></p>
+        <ol><li id="eq:condition">One</li><li><p><em><span id="tree:min-con" data-label="tree:min-con"></span>Two</em></p></li></ol></div>
+        <figure id="fig:diagram"><img src="../images/tree.png"></figure>
+        <p><a href="#tree:min-con">Condition 2</a></p>"##,
+    )?;
+    assert_eq!(page.title, "B. Induction");
+    assert_eq!(page.symbols[1].0, "B.1 Trees and Q₂");
+    assert_eq!(page.symbols[2].0, "Definition B.1: path graph P₃");
+    assert!(page.symbols.contains(&(
+        "Theorem B.2: Trees".into(),
+        "Theorem".into(),
+        "thm:trees".into()
+    )));
+    for id in ["tree:min-con", "eq:condition", "fig:diagram"] {
+        assert!(page.anchors.contains(id));
+        assert!(page.rewrite(&|_| None).contains(&format!(r#"id="{id}""#)));
+    }
+    Ok(())
+}

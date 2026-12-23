@@ -18,6 +18,21 @@ fn escaped(out: &mut String, text: &str) {
     }
 }
 
+/// Pandoc stores TeX as text inside a span. Keep only its layout, never the CSS.
+pub(crate) fn math_mode(el: &scraper::node::Element) -> Option<&str> {
+    if el.name() != "span" {
+        return None;
+    }
+    if let Some(mode @ ("inline" | "display")) = el.attr("data-math") {
+        return Some(mode);
+    }
+    if !el.classes().any(|class| class == "math") {
+        return None;
+    }
+    el.classes()
+        .find(|class| matches!(*class, "inline" | "display"))
+}
+
 fn image_path(page: &str, raw: &str) -> Option<String> {
     if raw.contains(['?', '#']) || raw.len() > 4096 {
         return None;
@@ -100,6 +115,7 @@ impl Render<'_> {
                         | "pre" | "s" | "samp" | "section" | "small" | "span" | "strong"
                         | "sub" | "sup" | "table" | "tbody" | "td" | "th" | "thead" | "tfoot"
                         | "tr" | "ul" | "var" => Some(tag),
+                        "details" | "summary" => Some(tag),
                         "br" | "hr" | "img" | "wbr" => Some(tag),
                         // Keep anchors attached to wrappers not in the allowlist.
                         _ if el.attr("id").is_some() => Some("div"),
@@ -119,6 +135,9 @@ impl Render<'_> {
                             escaped(&mut self.out, value);
                             self.out.push('"');
                         }
+                    }
+                    if let Some(mode) = math_mode(el) {
+                        let _ = write!(self.out, " data-math=\"{mode}\"");
                     }
                     // Preserve a single inert language hint, never arbitrary CSS classes.
                     if matches!(tag, "pre" | "code" | "div") {

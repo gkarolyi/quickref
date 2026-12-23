@@ -1,5 +1,7 @@
 //! Strip site chrome and reduce a single DOM to the reader's inert HTML dialect.
 //! Keep URL slots separately: page names and surviving targets aren't known yet.
+mod vertex;
+
 use super::go;
 use crate::{Result, format, invalid};
 use scraper::{ElementRef, Html, Selector};
@@ -14,6 +16,7 @@ pub(super) struct Page {
     pub(super) images: Vec<Url>,
     pub(super) symbols: Vec<(String, String, String)>,
     pub(super) anchors: HashSet<String>,
+    book: Vec<vertex::Entry>,
     html: String,
     slots: Vec<(usize, &'static str, Url)>,
 }
@@ -102,6 +105,7 @@ enum Site {
     RailsGuides,
     ActualApi,
     Go,
+    Vertex,
     Generic,
 }
 
@@ -112,6 +116,7 @@ impl Site {
             Some("guides.rubyonrails.org" | "edgeguides.rubyonrails.org") => Self::RailsGuides,
             Some("actualbudget.org") if url.path().starts_with("/docs/api/") => Self::ActualApi,
             Some("pkg.go.dev") => Self::Go,
+            Some("vertex.degree") => Self::Vertex,
             _ => Self::Generic,
         }
     }
@@ -125,6 +130,9 @@ impl Site {
     ) -> Option<(String, String)> {
         let tag = el.value().name();
         match self {
+            Self::Vertex if let Some(kind) = vertex::statement(el) => {
+                return vertex::symbol(el, visible, kind);
+            }
             Self::Go if let Some(symbol) = go::symbol(el, title) => return Some(symbol),
             Self::RailsApi
                 if class(el, "method-title")
@@ -226,6 +234,7 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
         Site::RailsApi => "#bodyContent, #content",
         Site::RailsGuides => "main article, #article-body",
         Site::Go => go::selector(),
+        Site::Vertex => "body",
         _ => ".theme-doc-markdown",
     };
     let content = first(root, preferred)
@@ -306,6 +315,7 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
         base: &base,
         document: url,
         site,
+        vertex: vertex::Counters::default(),
         ids,
         attributes,
         serial: 0,
@@ -378,6 +388,7 @@ struct Builder<'a> {
     base: &'a Url,
     document: &'a Url,
     site: Site,
+    vertex: vertex::Counters,
     ids: HashMap<&'a str, usize>,
     attributes: HashMap<&'a str, usize>,
     serial: usize,
@@ -513,6 +524,18 @@ impl Builder<'_> {
             return Ok(());
         }
         let source = el.value().name();
+        let vertex = self.site == Site::Vertex;
+        if vertex {
+            if source == "ul" && class(el, "breadcrumb") {
+                return self.breadcrumb(el, depth);
+            }
+            if source == "ol"
+                && class(el, "toc")
+                && matches!(self.document.path(), "/contents" | "/contents.html")
+            {
+                return self.contents(el);
+            }
+        }
         // A native reader block is the finest jump target. Never advertise
         // the table itself for a row, or a paragraph for an inline position.
         let split_go = self.site == Site::Go
@@ -538,10 +561,12 @@ impl Builder<'_> {
             && block.is_none()
             && el.attr("start").is_none()
             && el.attr("reversed").is_none()
-            && el
-                .parent()
-                .and_then(ElementRef::wrap)
-                .is_some_and(|p| p.attr("data-footnotes").is_some())
+            && ((vertex && class(el, "bibliography"))
+                || el.parent().and_then(ElementRef::wrap).is_some_and(|p| {
+                    p.attr("data-footnotes").is_some()
+                        || (vertex
+                            && (class(p, "footnotes") || p.attr("role") == Some("doc-endnotes")))
+                }))
             && el
                 .child_elements()
                 .all(|item| item.value().name() == "li" && item.attr("value").is_none());
@@ -579,6 +604,7 @@ impl Builder<'_> {
                 }
             }
             _ if notes || footnote.is_some() => "div",
+            "details" | "summary" if vertex => source,
             "body" | "details" => "div",
             // pkg.go.dev wraps deprecated declarations in a summary. A paragraph
             // would swallow the heading's target and be auto-closed on reparse.
@@ -615,7 +641,14 @@ impl Builder<'_> {
         let heading = matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") && block.is_none();
         let mut id = None;
         let mut name = None;
-        if block.is_none() || split_go {
+        // The native reader indexes descendants of each block. Pandoc uses
+        // inline reference IDs and empty labels on numbered conditions.
+        let label_anchor = vertex && tag == "span" && el.attr("data-label").is_some();
+        let book_target = vertex
+            && (matches!(tag, "li" | "figure")
+                || (tag == "a" && class(el, "footnote-ref"))
+                || label_anchor);
+        if block.is_none() || split_go || book_target {
             id = el.attr("id").filter(|s| self.unique(s)).map(str::to_owned);
             if self.site == Site::RailsApi
                 && el.attr("id").is_none()
@@ -643,7 +676,7 @@ impl Builder<'_> {
                     .filter(|s| self.unique(s))
                     .map(str::to_owned);
             }
-            if heading && id.is_none() {
+            if id.is_none() && (heading || (vertex && vertex::statement(el).is_some())) {
                 id = Some(self.generated());
             }
         }
@@ -659,6 +692,10 @@ impl Builder<'_> {
             }
             self.attributes(el, tag);
             self.page.html.push('>');
+            if vertex && let Some(prefix) = self.vertex.prefix(el) {
+                self.text.push_str(&prefix);
+                escape(&mut self.page.html, &prefix);
+            }
             if let Some(n) = footnote {
                 self.page.html.push_str(&format!("<strong>[{n}]</strong>"));
             }
@@ -678,9 +715,8 @@ impl Builder<'_> {
             }
         }
         let child_block = match tag {
-            "" | "article" | "main" | "section" | "div" | "figure" | "header" | "aside" | "dl" => {
-                block
-            }
+            "" | "article" | "main" | "section" | "div" | "figure" | "details" | "header"
+            | "aside" | "dl" => block,
             _ => block.or(Some(tag)),
         };
         let mut number = 0;
@@ -695,7 +731,11 @@ impl Builder<'_> {
                 if !text.trim().is_empty() {
                     self.page.anchors.extend(self.pending.drain(..));
                 }
-                self.text.push_str(text);
+                if vertex {
+                    vertex::symbol_text(&mut self.text, el, text);
+                } else {
+                    self.text.push_str(text);
+                }
                 escape(&mut self.page.html, text);
             }
         }
@@ -716,7 +756,9 @@ impl Builder<'_> {
         }
         let visible = self.text[before..].trim();
         if visible.is_empty() {
-            if tag == "a" || class(el, "legacy-anchor") {
+            if vertex && tag == "figure" && first(el, "img").is_some() {
+                self.page.anchors.extend(id);
+            } else if tag == "a" || class(el, "legacy-anchor") || label_anchor {
                 self.pending.extend(id);
                 self.pending.extend(name.map(str::to_owned));
             }
@@ -744,6 +786,9 @@ impl Builder<'_> {
     }
 
     fn attributes(&mut self, el: ElementRef<'_>, tag: &str) {
+        if let Some(mode) = crate::render::math_mode(el.value()) {
+            attribute(&mut self.page.html, "data-math", mode);
+        }
         if matches!(tag, "div" | "pre" | "code") {
             let lang = language(el).or_else(|| match self.site {
                 Site::Go if tag == "pre" => Some("go"),

@@ -104,12 +104,15 @@ fn inspect(response: &Response) -> Result<Plan> {
     let page = extract::extract(url, text)?;
     let host = url.host_str().unwrap_or_default();
     let mut scope = url.clone();
-    if url.path().ends_with(".html") || url.path().ends_with(".htm") {
+    if host == "vertex.degree" {
+        scope.set_path("/");
+    } else if url.path().ends_with(".html") || url.path().ends_with(".htm") {
         scope = url.join(".").map_err(|_| invalid("Invalid website root"))?;
     }
     let name = match (host, scope.path()) {
         ("api.rubyonrails.org", "/") => "Ruby on Rails API".to_owned(),
         ("guides.rubyonrails.org", "/") => "Ruby on Rails Guides".to_owned(),
+        ("vertex.degree", "/") => "Start Doing Graph Theory".to_owned(),
         ("actualbudget.org", "/docs/") => "Actual Budget".to_owned(),
         _ => page.title,
     };

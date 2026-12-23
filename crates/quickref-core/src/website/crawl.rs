@@ -405,7 +405,7 @@ fn discover(
             && response.url.path() == "/"
             && matches!(
                 root.host_str(),
-                Some("guides.rubyonrails.org" | "api.rubyonrails.org")
+                Some("guides.rubyonrails.org" | "api.rubyonrails.org" | "vertex.degree")
             )
         {
             snapshot
@@ -570,6 +570,10 @@ fn link(
                 (url.origin() == root.origin() && safe_url(url)).then(|| url.to_string())
             })
         });
+        if let Some(book) = page.book_html(&|url| resolve(url).ok())? {
+            let dest = pages.join("quickref-book.html");
+            at(&dest, fs::write(&dest, book))?;
+        }
         let mut targets = 0;
         let mut fragments = 0;
         let mut sampled = HashSet::new();
