@@ -147,7 +147,7 @@ fn run(args: &ArgMatches) -> Result<String> {
                 )
             })
         }
-        "show" => show(&root, arg("id").unwrap(), json),
+        "show" => show(&root, arg("id").unwrap(), json, args.get_flag("markdown")),
         "discover" => discover(
             &root,
             arg("query").unwrap_or_default(),
@@ -173,6 +173,8 @@ struct Page {
     fragment: Option<String>,
     attribution: String,
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    markdown: Option<String>,
 }
 
 fn resolve(db: &Library, target: &str) -> Result<String> {
@@ -195,12 +197,20 @@ fn resolve(db: &Library, target: &str) -> Result<String> {
     }
 }
 
-fn show(root: &Path, target: &str, json: bool) -> Result<String> {
+fn show(root: &Path, target: &str, json: bool, markdown: bool) -> Result<String> {
     let db =
         Library::open_read_only(root)?.ok_or("No installed docsets. Try quickref-cli discover.")?;
     let doc = db.document(&resolve(&db, target)?, None)?;
+    let hit = doc.linked_symbol.ok_or("Installed symbol not found")?;
+    let markdown = markdown
+        .then(|| text::markdown(&doc.html, &hit.source, &hit.source_id))
+        .transpose()?;
+    if !json && let Some(body) = markdown {
+        return Ok(body + "\n");
+    }
     let page = Page {
-        symbol: Symbol::new(doc.linked_symbol.ok_or("Installed symbol not found")?),
+        symbol: Symbol::new(hit),
+        markdown,
         path: doc.path,
         fragment: doc.fragment,
         attribution: doc.attribution,

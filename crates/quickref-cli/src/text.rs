@@ -63,9 +63,90 @@ pub fn page(html: &str) -> String {
     terminal(out.trim_end().to_owned())
 }
 
+/// Convert only core-sanitized HTML. Core retains language hints as data-language
+/// rather than CSS classes, so annotate htmd's collision-safe fences ourselves.
+pub fn markdown(html: &str, source: &str, id: &str) -> std::io::Result<String> {
+    use htmd::{
+        HtmlToMarkdown,
+        element_handler::{Element, Handlers},
+        options::{NestingDepthLimit, Options},
+    };
+    use quickref_core::syntax::{language, source_language};
+    let default = source_language(source, id);
+    let converter = HtmlToMarkdown::builder()
+        .options(Options {
+            bare_pre_as_code_block: true,
+            ul_bullet_spacing: 1,
+            ol_number_spacing: 1,
+            nesting_depth_limit: NestingDepthLimit::Error(256),
+            ..Default::default()
+        })
+        .add_handler(vec!["pre"], move |handlers: &dyn Handlers, el: &Element| {
+            let mut block = handlers.fallback(el)?;
+            let hint = el
+                .node
+                .find(|n| n.tag_name() == Some("code") && n.attr("data-language").is_some())
+                .and_then(|n| n.attr("data-language").map(|s| s.to_string()))
+                .or_else(|| el.node.attr("data-language").map(|s| s.to_string()))
+                .or_else(|| {
+                    std::iter::successors(el.node.parent(), |n| n.parent())
+                        .find_map(|n| n.attr("data-language").map(|s| s.to_string()))
+                });
+            let lang = hint
+                .as_deref()
+                .map(|s| language(s).unwrap_or(s))
+                .or(default);
+            let start = block.content.trim_start();
+            let after = start.trim_start_matches('`');
+            if let Some(lang) = lang
+                && start.starts_with("```")
+                && after.starts_with('\n')
+            {
+                block
+                    .content
+                    .insert_str(block.content.len() - after.len(), lang);
+            }
+            Some(block)
+        })
+        // Embedded images can dwarf the documentation. Keep only their description.
+        .add_handler(vec!["img"], |_: &dyn Handlers, el: &Element| {
+            let mut alt = String::new();
+            for c in el.node.attr("alt")?.chars() {
+                if c.is_ascii_punctuation() {
+                    alt.push('\\');
+                }
+                alt.push(if c.is_whitespace() { ' ' } else { c });
+            }
+            Some(alt.into())
+        })
+        .build();
+    converter.convert(html).map(terminal)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_fences_respect_the_nearest_hint_and_literal_backticks() {
+        let html = r#"<div data-language="py"><pre data-language="js"><code data-language="sh">echo ok</code></pre><pre>  x = 1</pre></div><pre data-language="lua">print('```')</pre>"#;
+        assert_eq!(
+            markdown(html, "Rust", "rust").unwrap(),
+            "```bash\necho ok\n```\n\n```python\n  x = 1\n```\n\n````lua\nprint('```')\n````"
+        );
+        assert_eq!(
+            markdown("<pre>plain</pre>", "Sample", "sample").unwrap(),
+            "```\nplain\n```"
+        );
+    }
+
+    #[test]
+    fn markdown_omits_embedded_images_and_terminal_escapes() {
+        let html = "<p>Press <img src='data:image/png;base64,AAAA' alt='Enter'>.\x1b[31m</p>";
+        let md = markdown(html, "Sample", "sample").unwrap();
+        assert!(md.starts_with("Press Enter."));
+        assert!(!md.contains("base64") && !md.contains('\x1b'));
+    }
 
     #[test]
     fn image_alt_text_obeys_inline_whitespace() {

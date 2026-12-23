@@ -39,7 +39,9 @@ pub fn cli() -> Command {
                 Search again after an older desktop changes the library.\n\n\
                 Examples:\n  quickref-cli search 'rust:HashMap' --limit 5\n  quickref-cli search 'HashMap::get' --source rust-collections --version 1.85.0 --json"))
         .subcommand(Command::new("show")
-            .about("Read an installed symbol's full page as plain text (offline)")
+            .about("Read an installed symbol's full page as plain text or Markdown (offline)")
+            .arg(Arg::new("markdown").long("markdown").action(ArgAction::SetTrue)
+                .help("Print Markdown with language-tagged code fences; with --json, add a markdown field"))
             .arg(value("id").value_name("REFERENCE_OR_ID").required(true)
                 .help("SOURCE[@VERSION]:SYMBOL or an installed-N ID from search"))
             .arg(Arg::new("no-pager").long("no-pager").action(ArgAction::SetTrue)
@@ -51,7 +53,7 @@ pub fn cli() -> Command {
                 One page may cover multiple symbols. JSON includes the search fields (id, reference,\n\
                 source_id), path, fragment (or null), attribution and text. If an older desktop\n\
                 changed the library, search again: a reused ID can point to a different symbol.\n\n\
-                Examples (use installed sources or a result ID):\n  quickref-cli show 'rust:HashMap::entry'\n  quickref-cli show 'python@3.13:dict.get' --json\n  quickref-cli show installed-42"))
+            Examples:\n  quickref-cli show 'rust:HashMap::entry' --markdown\n  quickref-cli show 'python@3.13:dict.get' --markdown --json\n  quickref-cli show installed-42"))
         .subcommand(Command::new("discover")
             .about("Find downloadable DevDocs docsets (may access the network)")
             .arg(value("query").value_name("QUERY").help("Case-insensitive substring of name, ID or version; omit to list all"))

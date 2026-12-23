@@ -32,6 +32,35 @@ fn error(root: &Path, args: &[&str]) -> String {
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 
 #[test]
+fn markdown_show_keeps_the_json_contract_and_mixed_languages() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    Library::open(root)
+        .unwrap()
+        .import(&Path::new(FIXTURES).join("rust.quickref"))
+        .unwrap();
+    let target = "rust-collections:Entry::or_insert_with";
+    let plain = json(root, &["show", target]);
+    let mut rich = json(root, &["show", target, "--markdown"]);
+    let body = rich.as_object_mut().unwrap().remove("markdown").unwrap();
+    assert_eq!(plain, rich);
+    let md = body.as_str().unwrap();
+    assert_eq!(
+        success(cli(root).args(["show", target, "--markdown"])),
+        format!("{md}\n")
+    );
+    assert!(md.contains("```rust\npub fn or_insert_with<F: FnOnce() -> V>(\n    self,"));
+    assert!(md.contains("```bash\n"));
+    assert!(md.contains("[HashMap::entry](map.html#entry)"));
+    let page = success(cli(root).args(["show", "rust-collections:HashMap", "--markdown"]));
+    assert!(page.starts_with("# std::collections\n\n## HashMap\n"));
+    assert!(page.contains("`Eq` and `Hash`"));
+    assert!(page.contains("* Read a value with [get](#get)."));
+    assert!(page.contains("| Method") && page.contains("| Missing key"));
+    assert!(page.contains("\n| ---") && page.contains("| Update in place |"));
+}
+
+#[test]
 fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
