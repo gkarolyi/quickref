@@ -254,6 +254,38 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires QUICKREF_HOME with a locally imported book and QUICKREF_BOOK_SYMBOL"]
+    fn check_installed_book_destinations() -> Result<()> {
+        let home = std::env::var_os("QUICKREF_HOME").ok_or("Missing test profile")?;
+        let mut session = Session::desktop_at(std::path::PathBuf::from(home))?;
+        let symbol = std::env::var("QUICKREF_BOOK_SYMBOL")?;
+        let hit = session
+            .db
+            .symbol(symbol.parse()?)?
+            .ok_or("Unknown book symbol")?;
+        session.open(hit)?;
+        let contents = session
+            .current
+            .as_ref()
+            .unwrap()
+            .book
+            .as_ref()
+            .ok_or("No book contents")?
+            .contents
+            .clone();
+        for (i, chapter) in contents.chapters.iter().enumerate() {
+            session.open_chapter(i)?;
+            let page = session.current.as_ref().unwrap();
+            assert_eq!(page.path, chapter.target.path(), "{}", chapter.title);
+            let active = page.book.as_ref().unwrap().active_chapter(page.target);
+            assert_eq!(active, Some(i), "{}", chapter.title);
+            session.back();
+        }
+        println!("Checked {} offline destinations", contents.chapters.len());
+        Ok(())
+    }
+
+    #[test]
     fn ordered_book_tracks_sections_history_and_collapsed_ancestors() -> Result<()> {
         let mut session = Session::book_fixture()?;
         let page = session.current.as_ref().unwrap();
