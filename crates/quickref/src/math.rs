@@ -154,21 +154,43 @@ mod raster {
             return html.to_owned();
         }
         let mut budget: usize = 1024 * 1024;
+        let mut remaining = 128;
         SPAN.replace_all(html, |c: &Captures| {
             let display = &c[1] == "display";
             let fallback = || c[3].to_string();
-            if budget == 0 { return fallback(); }
+            if remaining == 0 || budget == 0 {
+                return fallback();
+            }
+            remaining -= 1;
             let Some(f) = CACHE.with_borrow_mut(|cache| {
-                if cache.len() >= 256 { cache.clear(); }
+                if cache.len() >= 256 {
+                    cache.clear();
+                }
                 cache.entry(format!("{}:{}", &c[1], &c[2])).or_insert_with(|| {
-                    std::panic::catch_unwind(|| typeset(&decode(&c[2]), display)).ok().flatten().map(Arc::new)
+                    std::panic::catch_unwind(|| typeset(&decode(&c[2]), display))
+                        .ok().flatten().map(Arc::new)
                 }).clone()
-            }) else { return fallback(); };
-            budget = budget.saturating_sub(f.src.len());
+            }) else {
+                return fallback();
+            };
+            if f.src.len() > budget {
+                return fallback();
+            }
+            budget -= f.src.len();
             // GPUI Base interprets a direct <img> child as a standalone block.
             // Keep inline images in the surrounding text run, even at line start.
-            let (start, end) = if display { ("<br>", "<br>") } else { ("<span>&#8288;", "&#8288;</span>") };
-            format!(r#"{start}<img src="data:image/png;base64,{}" width="{}" height="{}" alt="{}" align="middle">{end}"#, f.src, (f.width*scale).ceil(), (f.height*scale).ceil(), escape(&decode(&c[3])))
+            let (start, end) = if display {
+                ("<br>", "<br>")
+            } else {
+                ("<span>&#8288;", "&#8288;</span>")
+            };
+            format!(
+                r#"{start}<img src="data:image/png;base64,{}" width="{}" height="{}" alt="{}" align="middle">{end}"#,
+                f.src,
+                (f.width * scale).ceil(),
+                (f.height * scale).ceil(),
+                escape(&decode(&c[3]))
+            )
         }).into_owned()
     }
 }

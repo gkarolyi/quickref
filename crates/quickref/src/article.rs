@@ -129,6 +129,21 @@ pub fn article(
             ..Default::default()
         });
     let context = BlockContext {
+        statements: page.book.as_ref().map(|_| {
+            page.outline
+                .iter()
+                .zip(&page.outline_blocks)
+                .filter_map(|(hit, &index)| {
+                    let accent = match hit.kind.as_str() {
+                        "Definition" => CYAN,
+                        "Lemma" | "Theorem" | "Proposition" | "Corollary" => VIOLET,
+                        "Problem" => GREEN,
+                        _ => return None,
+                    };
+                    Some((index?, accent))
+                })
+                .collect()
+        }),
         width: (width - px(64.)).max(px(1.)),
         stack_actions: width < px(200. + 460. * scale),
         scale,
@@ -221,6 +236,7 @@ impl RenderOnce for ArticleList {
 }
 
 struct BlockContext {
+    statements: Option<std::collections::HashMap<usize, u32>>,
     width: Pixels,
     stack_actions: bool,
     scale: f32,
@@ -306,6 +322,15 @@ fn render_block(
         .when(b.tag == "figcaption", |d| {
             d.text_sm().text_color(rgb(MUTED))
         })
+        .when_some(
+            context.statements.as_ref().and_then(|s| s.get(&i)),
+            |d, &accent| {
+                d.bg(rgb(PANEL))
+                    .border_l_2()
+                    .border_color(rgb(accent))
+                    .p_3()
+            },
+        )
         .when(active, |d| d.border_l_2().border_color(rgb(BLUE)).pl_3());
     if let Some(content) = book {
         return block.when(marked, |d| d.bg(rgb(ACTIVE))).child(content);
