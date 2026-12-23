@@ -25,7 +25,56 @@ actions!(
     ]
 );
 
-type ReaderAction = fn(&mut Reader, &mut Window, &mut Context<Reader>);
+type ReaderAction = Box<dyn FnOnce(&mut Reader, &mut Window, &mut Context<Reader>)>;
+
+// Register before the run loop starts: Launch Services can deliver a cold-start
+// URL before GPUI has initialized our desktop state or opened a window.
+#[cfg(target_os = "macos")]
+pub(super) fn register(
+    app: &gpui::Application,
+) -> futures::channel::mpsc::UnboundedReceiver<quickref::Quicklink> {
+    let (tx, rx) = futures::channel::mpsc::unbounded();
+    app.on_reopen(reopen).on_open_urls(move |urls| {
+        if let Some(link) = urls
+            .iter()
+            .rev()
+            .find_map(|url| quickref::Quicklink::parse(url))
+        {
+            let _ = tx.unbounded_send(link);
+        }
+    });
+    rx
+}
+
+pub(super) fn listen(
+    cx: &App,
+    mut links: futures::channel::mpsc::UnboundedReceiver<quickref::Quicklink>,
+) {
+    use futures::StreamExt;
+    cx.spawn(async move |cx| {
+        while let Some(link) = links.next().await {
+            cx.update(|cx| {
+                show(cx, move |reader, window, cx| {
+                    apply_link(reader, window, cx, link)
+                })
+            });
+        }
+    })
+    .detach();
+}
+
+pub(super) fn apply_link(
+    reader: &mut Reader,
+    window: &mut Window,
+    cx: &mut Context<Reader>,
+    link: quickref::Quicklink,
+) {
+    navigate(reader, Screen::Reader, window, cx);
+    reader.editing = false;
+    if let Err(error) = reader.session.open_quicklink(link) {
+        reader.error = Some(error.to_string());
+    }
+}
 
 struct Desktop {
     new_session: fn() -> Result<Session>,
@@ -149,7 +198,14 @@ pub(super) fn reopen(cx: &mut App) {
     }
 }
 
-pub(super) fn show(cx: &mut App, action: ReaderAction) {
+pub(super) fn show(
+    cx: &mut App,
+    action: impl FnOnce(&mut Reader, &mut Window, &mut Context<Reader>) + 'static,
+) {
+    if cx.try_global::<Desktop>().is_some_and(|d| d.opening) {
+        cx.global_mut::<Desktop>().pending = Some(Box::new(action));
+        return;
+    }
     if let Some(handle) = cx
         .windows()
         .into_iter()
@@ -163,12 +219,12 @@ pub(super) fn show(cx: &mut App, action: ReaderAction) {
         return;
     }
     let desktop = cx.global_mut::<Desktop>();
-    desktop.pending = Some(action);
-    if !desktop.opening {
-        match (desktop.new_session)() {
-            Ok(session) => open(cx, session),
-            Err(err) => eprintln!("QuickRef: cannot reopen library: {err}"),
+    match (desktop.new_session)() {
+        Ok(session) => {
+            desktop.pending = Some(Box::new(action));
+            open(cx, session);
         }
+        Err(err) => eprintln!("QuickRef: cannot reopen library: {err}"),
     }
 }
 
@@ -200,6 +256,54 @@ pub(super) fn open(cx: &mut App, session: Session) {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    #[gpui::test]
+    async fn quicklinks_focus_search_and_reopen_for_exact_symbols(cx: &mut TestAppContext) {
+        use quickref::Quicklink;
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        tx.unbounded_send(Quicklink::Search("orbit:rotate".into()))
+            .unwrap();
+        cx.update(|cx| {
+            install(cx, Session::reference_fixture);
+            listen(cx, rx);
+            reopen(cx);
+        });
+        cx.run_until_parked();
+        let window = cx.read(|cx| {
+            assert_eq!(cx.windows().len(), 1);
+            cx.windows()[0].downcast::<Reader>().unwrap()
+        });
+        cx.simulate_keystrokes(window.into(), "a");
+        window
+            .update(cx, |r, _, _| {
+                assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotate");
+                assert_eq!(r.session.picker.as_ref().unwrap().query, "orbit:rotatea");
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "escape");
+        tx.unbounded_send(Quicklink::Show("orbit:missing".into()))
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |r, _, _| {
+                assert!(r.error.as_ref().unwrap().contains("missing"));
+                assert_eq!(r.session.current.as_ref().unwrap().hit.name, "rotate");
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "cmd-w");
+        assert!(cx.read(|cx| cx.windows().is_empty()));
+        tx.unbounded_send(Quicklink::Show(
+            "rust-collections@1.85.0:HashMap::get".into(),
+        ))
+        .unwrap();
+        cx.run_until_parked();
+        let next = cx.read(|cx| cx.windows()[0].downcast::<Reader>().unwrap());
+        next.update(cx, |r, _, _| {
+            assert!(r.session.picker.is_none());
+            assert_eq!(r.session.current.as_ref().unwrap().hit.name, "HashMap::get");
+        })
+        .unwrap();
+    }
 
     #[gpui::test]
     async fn menu_commands_survive_closing_the_last_window(cx: &mut TestAppContext) {

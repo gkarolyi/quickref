@@ -623,10 +623,13 @@ fn main() -> Result<()> {
     let session = Session::desktop()?;
     let app = gpui_platform::application();
     #[cfg(target_os = "macos")]
-    app.on_reopen(macos::reopen);
+    let links = macos::register(&app);
     app.run(move |cx: &mut App| {
         #[cfg(target_os = "macos")]
-        macos::install(cx, Session::desktop);
+        {
+            macos::install(cx, Session::desktop);
+            macos::listen(cx, links);
+        }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         shortcut::install(cx);
         #[cfg(target_os = "macos")]

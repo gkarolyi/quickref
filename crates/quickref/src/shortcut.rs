@@ -103,6 +103,29 @@ pub(super) fn capture_summon(cx: &mut gpui::HeadlessAppContext, output: &std::pa
         .unwrap()
         .save(output.join("summon.png"))
         .unwrap();
+    for (name, url) in [
+        ("quicklink-search", "quickref://search?q=orbit:rotate"),
+        (
+            "quicklink-show",
+            "quickref://show?ref=rust-collections:HashMap::get",
+        ),
+    ] {
+        window
+            .update(cx, |reader, window, cx| {
+                super::macos::apply_link(
+                    reader,
+                    window,
+                    cx,
+                    quickref::Quicklink::parse(url).unwrap(),
+                );
+            })
+            .unwrap();
+        super::tests::draw_after_keys(cx, window, "");
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(output.join(format!("{name}.png")))
+            .unwrap();
+    }
 }
 
 #[cfg(all(test, feature = "ui-tests"))]
