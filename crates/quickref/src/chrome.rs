@@ -520,6 +520,114 @@ impl Reader {
             )
     }
 
+    fn book_outline(book: &quickref::book::Book, top: usize, cx: &mut Context<Self>) -> Div {
+        let (rows, selected) = book.rows(top);
+        let list = uniform_list(
+            "book-list",
+            rows.len(),
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                let Some(book) = this
+                    .session
+                    .current
+                    .as_ref()
+                    .and_then(|page| page.book.as_ref())
+                else {
+                    return Vec::new();
+                };
+                rows[range]
+                    .iter()
+                    .map(|&i| {
+                        let chapter = book.chapter(i);
+                        let active = selected == Some(i);
+                        let disclosure = div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(22.));
+                        div()
+                            .flex()
+                            .items_center()
+                            .w_full()
+                            .h(px(28.))
+                            .pl(px(2. + 12. * chapter.depth as f32))
+                            .pr_1()
+                            .rounded_sm()
+                            .border_l_2()
+                            .border_color(rgb(if active { BLUE } else { SIDEBAR }))
+                            .when(active, |d| d.bg(rgb(ACTIVE)))
+                            .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
+                            .child(disclosure.id(("book-toggle", i)).when(
+                                chapter.has_children,
+                                |d| {
+                                    d.debug_selector(|| format!("book-toggle-{i}"))
+                                        .cursor_pointer()
+                                        .rounded_sm()
+                                        .hover(|d| d.bg(rgb(RULE)))
+                                        .child(if chapter.expanded() {
+                                            icon!("M4 6L8 10L12 6")
+                                        } else {
+                                            icon!("M6 4L10 8L6 12")
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if let Some(book) = this
+                                                .session
+                                                .current
+                                                .as_ref()
+                                                .and_then(|p| p.book.as_ref())
+                                            {
+                                                book.chapter(i).toggle();
+                                                cx.notify();
+                                            }
+                                        }))
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .id(("book-chapter", i))
+                                    .debug_selector(|| format!("book-chapter-{i}"))
+                                    .cursor_pointer()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .when(chapter.depth == 0 || active, |d| {
+                                        d.font_weight(FontWeight::SEMIBOLD)
+                                    })
+                                    .tooltip(hint(chapter.title.clone()))
+                                    .child(chapter.title.clone())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.error = this
+                                            .session
+                                            .open_chapter(i)
+                                            .err()
+                                            .map(|e| e.to_string());
+                                        cx.notify();
+                                    })),
+                            )
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .border_b_1()
+            .border_color(rgb(RULE))
+            .child(
+                div()
+                    .mt_3()
+                    .mb_1()
+                    .px_2()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child("Contents"),
+            )
+            .child(list.track_scroll(book.scroll()).w_full().flex_1().min_h_0())
+    }
+
     pub(super) fn outline(&self, page: &quickref::Page, cx: &mut Context<Self>) -> Div {
         let rows: Vec<_> = page
             .outline
@@ -533,7 +641,9 @@ impl Reader {
             })
             .map(|(i, _)| i)
             .collect();
-        let selected = page.active_row(page.scroll.logical_scroll_top().item_ix);
+        let top = page.scroll.logical_scroll_top().item_ix;
+        let selected = page.active_row(top);
+        let outline_height = px(28. * rows.len().min(6) as f32);
         let row = selected.and_then(|i| rows.iter().position(|&r| r == i));
         if self.last_row.replace(row) != row
             && let Some(index) = row
@@ -597,6 +707,20 @@ impl Reader {
                         cx.notify();
                     })),
             )
+            .when_some(page.book.as_ref(), |d, book| {
+                // GPUI pulls the last few blocks up when a target can't fill a viewport.
+                let clamped = top < page.target
+                    && page.scroll.is_scrolled_to_end() != Some(false)
+                    && page
+                        .scroll
+                        .bounds_for_item(page.target)
+                        .is_some_and(|b| b.top() < page.scroll.viewport_bounds().bottom());
+                d.child(Self::book_outline(
+                    book,
+                    if clamped { page.target } else { top },
+                    cx,
+                ))
+            })
             .child(
                 div()
                     .mt_3()
@@ -683,6 +807,7 @@ impl Reader {
                     }),
                 )
                 .track_scroll(&self.outline_scroll)
+                .when(page.book.is_some(), |list| list.max_h(outline_height))
                 .w_full()
                 .flex_1()
                 .min_h_0(),
@@ -916,5 +1041,38 @@ impl Reader {
                             }),
                     ),
             )
+    }
+}
+
+#[cfg(all(test, feature = "ui-tests"))]
+mod tests {
+    #[gpui::test]
+    async fn book_disclosure_is_separate_from_chapter_navigation(cx: &mut gpui::TestAppContext) {
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), |w, cx| {
+                    crate::open_reader(quickref::Session::book_fixture().unwrap(), w, cx)
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+        cx.run_until_parked();
+        let toggle = cx.debug_bounds("book-toggle-1").unwrap().center();
+        assert!(cx.debug_bounds("book-chapter-2").is_some());
+        cx.simulate_click(toggle, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("book-chapter-2").is_none());
+        assert!(cx.debug_bounds("outline-1").is_some());
+        view.read_with(&cx, |r, _| assert!(!r.session.can_go_back()));
+        let trees = cx.debug_bounds("book-chapter-3").unwrap().center();
+        cx.simulate_click(trees, Default::default());
+        cx.run_until_parked();
+        view.read_with(&cx, |r, _| {
+            let page = r.session.current.as_ref().unwrap();
+            assert_eq!(page.blocks[0].text, "Trees");
+            assert!(r.session.can_go_back());
+        });
     }
 }

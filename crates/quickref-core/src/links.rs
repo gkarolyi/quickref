@@ -8,6 +8,14 @@ pub struct LocalTarget {
 }
 
 impl LocalTarget {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn fragment(&self) -> Option<&str> {
+        self.fragment.as_deref()
+    }
+
     /// Internal reading position, never parsed from a documentation link.
     pub fn symbol_index(number: u32) -> Self {
         Self {

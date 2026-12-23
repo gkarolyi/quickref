@@ -1,4 +1,6 @@
+pub mod book;
 mod document;
+pub mod math;
 pub use document::Block;
 use quickref_core::{DocumentLink, Hit, Library, LocalTarget, Source, SymbolMatch};
 use std::path::{Path, PathBuf};
@@ -144,6 +146,7 @@ pub struct Page {
     destination: Option<LocalTarget>,
     pub references: std::rc::Rc<References>,
     pub source: Source,
+    pub book: Option<book::Book>,
     pub outline: Vec<Hit>,
     pub outline_blocks: Vec<Option<usize>>,
     pub section_outline: bool,
@@ -184,7 +187,8 @@ impl Page {
     }
 }
 
-fn index_page(db: &Library, source: &Source, number: u32) -> Result<Page> {
+fn index_page(session: &mut Session, source: &Source, number: u32) -> Result<Page> {
+    let db = &session.db;
     let entries = db.browse(&source.id, &source.version, number)?;
     let mut hit = entries.entries.first().ok_or("Empty docset index")?.clone();
     hit.name = source.name.clone();
@@ -237,6 +241,9 @@ fn index_page(db: &Library, source: &Source, number: u32) -> Result<Page> {
         );
     }
     let mut page = Page {
+        book: session
+            .books
+            .for_page(db, &hit, "", None, &Default::default()),
         hit,
         indexed: false,
         path: String::new(),
@@ -256,9 +263,11 @@ fn index_page(db: &Library, source: &Source, number: u32) -> Result<Page> {
     Ok(page)
 }
 
-fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<Page> {
+fn page(session: &mut Session, origin: Hit, destination: Option<LocalTarget>) -> Result<Page> {
+    let db = &session.db;
     if let Some(number) = destination.as_ref().and_then(LocalTarget::index_number) {
-        return index_page(db, &db.symbol_source(&origin.id)?, number);
+        let source = db.symbol_source(&origin.id)?;
+        return index_page(session, &source, number);
     }
     let doc = db.document(&origin.id, destination.clone())?;
     let indexed = doc.linked_symbol.is_some();
@@ -287,6 +296,9 @@ fn page(db: &Library, origin: Hit, destination: Option<LocalTarget>) -> Result<P
     let mut page = Page {
         references: references(db, &hit.id, &blocks)?.into(),
         source: db.symbol_source(&hit.id)?,
+        book: session
+            .books
+            .for_page(db, &hit, &doc.path, doc.fragment.as_deref(), &anchors),
         hit,
         indexed,
         path: doc.path,
@@ -339,6 +351,7 @@ impl Picker {
 
 pub struct Session {
     db: Library,
+    books: book::Books,
     _profile: Option<tempfile::TempDir>,
     pub root: PathBuf,
     pub welcome: bool,
@@ -410,7 +423,7 @@ impl Session {
         self.current = self
             .db
             .last_page()?
-            .and_then(|(hit, destination)| page(&self.db, hit, destination).ok());
+            .and_then(|(hit, destination)| page(self, hit, destination).ok());
         #[cfg(feature = "desktop")]
         if let Some(p) = &self.current
             && let Ok(Some((item_ix, offset))) = self.db.last_offset()
@@ -462,6 +475,7 @@ impl Session {
         Ok(Self {
             db,
             _profile: None,
+            books: Default::default(),
             sources,
             root,
             welcome: false,
@@ -492,6 +506,7 @@ impl Session {
 
     pub fn refresh(&mut self) -> Result<()> {
         self.sources = self.db.sources()?;
+        self.books.retain_installed(&self.sources);
         #[cfg(feature = "desktop")]
         {
             self.picker_warm_pending = true;
@@ -671,7 +686,7 @@ impl Session {
             .as_ref()
             .is_none_or(|p| !p.indexed || p.hit.id != hit.id)
         {
-            let next = page(&self.db, hit, None)?;
+            let next = page(self, hit, None)?;
             self.db.remember_picker_symbol(&next.hit.id)?;
             self.set_page(next);
         } else {
@@ -694,7 +709,7 @@ impl Session {
             else {
                 continue;
             };
-            if let Ok(home) = page(&self.db, first.clone(), Some(target)) {
+            if let Ok(home) = page(self, first.clone(), Some(target)) {
                 self.set_page(home);
                 self.cancel();
                 return Ok(());
@@ -704,7 +719,7 @@ impl Session {
     }
 
     fn show_index(&mut self, source: &Source, number: u32) -> Result<()> {
-        let home = index_page(&self.db, source, number)?;
+        let home = index_page(self, source, number)?;
         self.set_page(home);
         self.cancel();
         Ok(())
@@ -761,15 +776,22 @@ impl Session {
         match DocumentLink::parse(&current.path, href).ok_or("Unsupported documentation link")? {
             DocumentLink::External(url) => Ok(Some(url.into())),
             DocumentLink::Offline(target) => {
-                let next = page(&self.db, current.hit.clone(), Some(target))?;
-                if next.indexed {
-                    self.db.remember_picker_symbol(&next.hit.id)?;
-                }
-                self.set_page(next);
-                self.cancel();
+                self.follow_target(target)?;
                 Ok(None)
             }
         }
+    }
+
+    fn follow_target(&mut self, target: LocalTarget) -> Result<()> {
+        let current = self.current.as_ref().ok_or("No document is open")?;
+        let hit = current.hit.clone();
+        let next = page(self, hit, Some(target))?;
+        if next.indexed {
+            self.db.remember_picker_symbol(&next.hit.id)?;
+        }
+        self.set_page(next);
+        self.cancel();
+        Ok(())
     }
 
     fn set_page(&mut self, next: Page) {
@@ -854,11 +876,11 @@ mod tests {
 
     #[test]
     fn every_fixture_target_opens() -> Result<()> {
-        let s = Session::fixtures()?;
+        let mut s = Session::fixtures()?;
         let results = s.db.search("", None)?;
         assert_eq!(results.len(), 6);
         for hit in results {
-            let target = page(&s.db, hit, None)?;
+            let target = page(&mut s, hit, None)?;
             assert_eq!(target.blocks[target.target].text, target.hit.name);
         }
         Ok(())
@@ -1128,7 +1150,7 @@ mod tests {
         let hits = s.db.search("", Some("rust-collections"))?;
         assert_eq!(hits.len(), 30);
         for hit in hits {
-            let target = page(&s.db, hit, None)?;
+            let target = page(&mut s, hit, None)?;
             assert_eq!(target.blocks[target.target].text, target.hit.name);
         }
         s.follow_link("entry.html#or_insert_with")?;
