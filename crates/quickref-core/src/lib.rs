@@ -2,6 +2,7 @@ mod archive;
 mod format;
 mod http;
 mod links;
+pub mod notation;
 pub mod remote;
 mod render;
 mod store;

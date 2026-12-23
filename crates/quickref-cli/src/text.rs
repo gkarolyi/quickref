@@ -1,4 +1,5 @@
 use ego_tree::iter::Edge;
+use quickref_core::notation;
 use scraper::{Html, Node};
 
 // Catalog metadata, page contents and errors can all contain terminal escapes.
@@ -18,8 +19,22 @@ pub fn page(html: &str) -> String {
             Edge::Open(node) => (node, true),
             Edge::Close(node) => (node, false),
         };
+        let formula;
         let inline = match node.value() {
-            Node::Text(text) if open => Some(text.text.as_ref()),
+            Node::Text(text) if open => {
+                let parent = node.parent().and_then(|p| p.value().as_element());
+                if !pre
+                    && parent.is_some_and(|el| {
+                        el.name() == "span"
+                            && matches!(el.attr("data-math"), Some("inline" | "display"))
+                    })
+                {
+                    formula = notation::plain(notation::strip_delimiters(&text.text));
+                    Some(formula.as_str())
+                } else {
+                    Some(text.text.as_ref())
+                }
+            }
             Node::Element(el) if open && el.name() == "img" => el.attr("alt"),
             _ => None,
         };
@@ -40,7 +55,11 @@ pub fn page(html: &str) -> String {
                 }
             }
         } else if let Node::Element(el) = node.value() {
-            match el.name() {
+            let tag = match el.name() {
+                "span" if !pre && el.attr("data-math") == Some("display") => "div",
+                tag => tag,
+            };
+            match tag {
                 "td" | "th" if open && !out.ends_with('\n') && !out.is_empty() => out.push('\t'),
                 "p" | "div" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "br" | "hr"
                 | "li" | "tr" | "dt" | "dd" | "blockquote" | "section" | "article" | "figure"
@@ -72,6 +91,17 @@ mod tests {
         assert_eq!(page(r#"Press <img alt="Enter">."#), "Press Enter.");
         assert_eq!(page(r#"<img alt="Go   back"> now"#), "Go back now");
         assert_eq!(page(r#"a <img alt="">b"#), "a b");
+    }
+
+    #[test]
+    fn only_marked_math_is_converted_and_display_math_gets_its_own_line() {
+        let html = r#"<p>See <span data-math="inline">\(Q_n\)</span>.
+            <span data-math="display">\[\delta(G) \le \frac n2\]</span>Then
+            <code>\(Q_n\)</code> and <span>\(x_1\)</span>.</p>"#;
+        assert_eq!(
+            page(html),
+            "See Qₙ.\nδ(G) ≤ n/2\nThen \\(Q_n\\) and \\(x_1\\)."
+        );
     }
 
     #[test]
