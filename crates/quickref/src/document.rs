@@ -25,7 +25,7 @@ pub(super) fn parse_indexed(
     anchor: &str,
     anchors: &mut Anchors,
 ) -> Result<(Vec<Block>, usize)> {
-    let tree = Html::parse_document(html);
+    let tree = Html::parse_document(&crate::math::normalize(html));
     let body = tree
         .select(&Selector::parse("body").unwrap())
         .next()
@@ -57,20 +57,38 @@ fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors)
         }
     };
     record(node);
-    if matches!(
-        tag,
-        "body"
-            | "article"
-            | "main"
-            | "section"
-            | "div"
-            | "figure"
-            | "header"
-            | "footer"
-            | "aside"
-            | "nav"
-            | "dl"
-    ) {
+    // An illustrated figure is one list item, including its subfigures and
+    // caption. Keep ordinary wrappers around code samples transparent.
+    let illustrated = tag == "figure"
+        && node
+            .descendent_elements()
+            .any(|el| el.value().name() == "img")
+        && !node.descendants().any(|child| {
+            child
+                .value()
+                .as_text()
+                .is_some_and(|text| !text.trim().is_empty())
+                && !child
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|el| el.value().name() == "figcaption")
+        });
+    if !illustrated
+        && matches!(
+            tag,
+            "body"
+                | "article"
+                | "main"
+                | "section"
+                | "div"
+                | "figure"
+                | "header"
+                | "footer"
+                | "aside"
+                | "nav"
+                | "dl"
+        )
+    {
         for child in node.children() {
             if let Some(el) = ElementRef::wrap(child) {
                 collect(el, blocks, anchors);
@@ -138,6 +156,7 @@ fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors)
     }
     if text.trim().is_empty()
         && tag != "hr"
+        && !illustrated
         && !node
             .descendent_elements()
             .chain(std::iter::once(node))
@@ -190,5 +209,28 @@ mod tests {
         }
         assert!(parse(html, "missing").is_err());
         assert_eq!(parse(html, "").unwrap().1, 0);
+    }
+
+    #[test]
+    fn grouped_figures_and_disclosures_keep_internal_destinations() {
+        let html = "<h1>Graphs</h1><figure id='graphs'><div><figure id='cube'><img alt='Cube'><figcaption>Q₃</figcaption></figure><figure><img alt='Square'></figure></div><figcaption>Hypercubes</figcaption></figure><details><summary>Why?</summary><p id='answer'>Proof</p></details>";
+        let (blocks, target) = parse(html, "cube").unwrap();
+        assert_eq!(target, 1);
+        assert_eq!(blocks.len(), 3);
+        assert_eq!(blocks[1].tag, "figure");
+        assert!(blocks[1].text.contains("Hypercubes"));
+        assert_eq!(blocks[2].tag, "details");
+        assert_eq!(parse(html, "answer").unwrap().1, 2);
+    }
+
+    #[test]
+    fn code_figures_remain_separate_native_code_blocks() {
+        let (blocks, _) = parse(
+            "<figure><pre>foo</pre><figcaption>Listing 1</figcaption><img alt='Output'></figure>",
+            "",
+        )
+        .unwrap();
+        assert_eq!(blocks[0].tag, "pre");
+        assert_eq!(blocks[1].tag, "figcaption");
     }
 }

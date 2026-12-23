@@ -1,3 +1,5 @@
+mod book;
+
 use super::theme::*;
 use gpui::{prelude::*, *};
 use gpui_base::StyledExt;
@@ -127,6 +129,7 @@ pub fn article(
             ..Default::default()
         });
     let context = BlockContext {
+        width: (width - px(64.)).max(px(1.)),
         stack_actions: width < px(200. + 460. * scale),
         scale,
         copied,
@@ -160,33 +163,65 @@ pub fn article(
                         .map_or(page.hit.kind.as_str(), |b| b.text.as_str())
                 )),
         )
-        .child(
-            list(scroll.clone(), move |i, _, _| {
-                let Some(b) = blocks.get(i) else {
-                    return div()
-                        .h(px(340.))
-                        .pt_3()
-                        .border_t_1()
-                        .border_color(rgb(RULE))
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(attribution.clone())
-                        .into_any_element();
-                };
-                let lang = b.language.as_deref().map_or(default_language, language);
-                div()
-                    .w_full()
-                    .pb_3()
-                    .child(render_block(i, b, lang, i == target, &context))
-                    .into_any_element()
-            })
-            .flex_1()
-            .min_h_0()
-            .w_full(),
-        )
+        .child(ArticleList {
+            blocks,
+            target,
+            attribution,
+            default_language,
+            context,
+        })
+}
+
+#[derive(IntoElement)]
+struct ArticleList {
+    blocks: std::rc::Rc<[Block]>,
+    target: usize,
+    attribution: String,
+    default_language: Option<&'static str>,
+    context: BlockContext,
+}
+
+impl RenderOnce for ArticleList {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            blocks,
+            target,
+            attribution,
+            default_language,
+            context,
+        } = self;
+        // Attach interactions to the page, not individual recycled list rows.
+        let book = window.use_keyed_state(("book", blocks.as_ptr() as usize), cx, |_, _| {
+            book::State::default()
+        });
+        list(context.scroll.clone(), move |i, _, cx| {
+            let Some(b) = blocks.get(i) else {
+                return div()
+                    .h(px(340.))
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(rgb(RULE))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(attribution.clone())
+                    .into_any_element();
+            };
+            let lang = b.language.as_deref().map_or(default_language, language);
+            let content = book::render(&book, i, b, &context, cx);
+            div()
+                .w_full()
+                .pb_3()
+                .child(render_block(i, b, lang, i == target, &context, content))
+                .into_any_element()
+        })
+        .flex_1()
+        .min_h_0()
+        .w_full()
+    }
 }
 
 struct BlockContext {
+    width: Pixels,
     stack_actions: bool,
     scale: f32,
     copied: Option<usize>,
@@ -197,22 +232,57 @@ struct BlockContext {
     view: WeakEntity<super::Reader>,
 }
 
+impl BlockContext {
+    fn rich(&self, id: impl Into<ElementId>, html: &str) -> TextView {
+        let view = self.view.clone();
+        TextView::html(id, quickref::math::rich(html, self.scale))
+            .style(self.style.clone())
+            .scrollable(false)
+            .selectable(true)
+            .on_link_click(move |url, event, _, cx| {
+                if !match event {
+                    ClickEvent::Mouse(click) => click.up.button == MouseButton::Left,
+                    ClickEvent::Keyboard(_) => true,
+                    ClickEvent::Touch(click) => !click.long_press,
+                } {
+                    return;
+                }
+                let _ = view.update(cx, |reader, cx| {
+                    match reader.session.follow_link(url) {
+                        Ok(Some(url)) => {
+                            reader.error = None;
+                            cx.open_url(&url);
+                        }
+                        Ok(None) => {
+                            reader.error = None;
+                            reader.stop_find();
+                            reader.library.reset_focus = true;
+                        }
+                        Err(e) => reader.error = Some(e.to_string()),
+                    }
+                    cx.notify();
+                });
+            })
+    }
+}
+
 fn render_block(
     i: usize,
     b: &Block,
     lang: Option<&'static str>,
     active: bool,
     context: &BlockContext,
+    book: Option<AnyElement>,
 ) -> Div {
     let BlockContext {
         stack_actions,
         scale,
         copied,
-        style,
         references,
         find,
         scroll,
         view,
+        ..
     } = context;
     let find = find.as_ref();
     let view = view.clone();
@@ -237,12 +307,16 @@ fn render_block(
             d.text_sm().text_color(rgb(MUTED))
         })
         .when(active, |d| d.border_l_2().border_color(rgb(BLUE)).pl_3());
+    if let Some(content) = book {
+        return block.when(marked, |d| d.bg(rgb(ACTIVE))).child(content);
+    }
+    let rich_media = b.html.contains("<img") || b.html.contains("data-formula=");
     // TextView has no HTML range reveal API. Measure the same styled text we
     // paint, including soft wraps, then adjust the list once after layout.
     let code = matches!(b.tag.as_str(), "pre" | "code");
     let links = references.get(&i);
     let reveal = marked && (b.text.lines().count() > 6 || b.text.len() > 400);
-    if (code || links.is_some() || reveal) && !b.html.contains("<img") {
+    if (code || links.is_some() || reveal) && !rich_media {
         let mut spans = if code {
             highlights(lang, &b.text)
         } else {
@@ -368,45 +442,21 @@ fn render_block(
             });
     }
     match b.tag.as_str() {
-        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "dt" | "figcaption" if !b.has_links => {
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "dt" | "figcaption"
+            if !b.has_links && !rich_media =>
+        {
             block.child(text())
         }
         "text" => block.child(text()),
-        "p" if marked && !b.html.contains("<img") => block.child(text()),
+        "p" if marked && !rich_media => block.child(text()),
         _ => block
             .when(marked && b.tag != "pre", |d| d.bg(rgb(ACTIVE)))
             .when(b.has_links, |d| {
                 d.debug_selector(|| format!("html-links-{i}"))
             })
             .child(
-                TextView::html(("rich", i), b.html.clone())
-                    .style(style.clone())
-                    .scrollable(false)
-                    .selectable(true)
-                    .on_link_click(move |url, event, _, cx| {
-                        if !match event {
-                            ClickEvent::Mouse(click) => click.up.button == MouseButton::Left,
-                            ClickEvent::Keyboard(_) => true,
-                            ClickEvent::Touch(click) => !click.long_press,
-                        } {
-                            return;
-                        }
-                        let _ = view.update(cx, |reader, cx| {
-                            match reader.session.follow_link(url) {
-                                Ok(Some(url)) => {
-                                    reader.error = None;
-                                    cx.open_url(&url);
-                                }
-                                Ok(None) => {
-                                    reader.error = None;
-                                    reader.stop_find();
-                                    reader.library.reset_focus = true;
-                                }
-                                Err(e) => reader.error = Some(e.to_string()),
-                            }
-                            cx.notify();
-                        });
-                    })
+                context
+                    .rich(("rich", i), &b.html)
                     .code_block_highlighter(move |code| {
                         let source = code.code();
                         let spans = highlights(lang, &source);
