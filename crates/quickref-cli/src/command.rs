@@ -5,6 +5,14 @@ fn value(name: &'static str) -> Arg {
     Arg::new(name).value_parser(NonEmptyStringValueParser::new())
 }
 
+fn plain() -> Arg {
+    Arg::new("plain")
+        .long("plain")
+        .action(ArgAction::SetTrue)
+        .conflicts_with("json")
+        .help("Use plain text even on an interactive terminal (automatic when piped)")
+}
+
 pub fn cli() -> Command {
     Command::new("quickref-cli")
         .version(env!("CARGO_PKG_VERSION"))
@@ -39,13 +47,14 @@ pub fn cli() -> Command {
                 Search again after an older desktop changes the library.\n\n\
                 Examples:\n  quickref-cli search 'rust:HashMap' --limit 5\n  quickref-cli search 'HashMap::get' --source rust-collections --version 1.85.0 --json"))
         .subcommand(Command::new("show")
-            .about("Read an installed symbol's full page as plain text or Markdown (offline)")
+            .about("Read a full page with terminal formatting, plain text or Markdown (offline)")
+            .arg(plain().conflicts_with("markdown"))
             .arg(Arg::new("markdown").long("markdown").action(ArgAction::SetTrue)
                 .help("Print Markdown with language-tagged code fences; with --json, add a markdown field"))
             .arg(value("id").value_name("REFERENCE_OR_ID").required(true)
                 .help("SOURCE[@VERSION]:SYMBOL or an installed-N ID from search"))
             .arg(Arg::new("no-pager").long("no-pager").action(ArgAction::SetTrue)
-                .help("Print directly instead of paging long pages ($PAGER, default: less -FX)"))
+                .help("Print directly instead of paging long pages ($PAGER, default: less -RFX)"))
             .after_help("Use the source ID from list and the exact, case-sensitive symbol name. Only the\n\
                 first colon separates them. If several entries match, show lists candidates on\n\
                 stderr. Specify a version or use the installed ID for a particular overload.\n\n\

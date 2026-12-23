@@ -1,5 +1,6 @@
 mod command;
 mod pager;
+mod terminal;
 mod text;
 mod website;
 
@@ -147,7 +148,13 @@ fn run(args: &ArgMatches) -> Result<String> {
                 )
             })
         }
-        "show" => show(&root, arg("id").unwrap(), json, args.get_flag("markdown")),
+        "show" => show(
+            &root,
+            arg("id").unwrap(),
+            json,
+            args.get_flag("markdown"),
+            !json && !args.get_flag("plain") && terminal::enabled(),
+        ),
         "discover" => discover(
             &root,
             arg("query").unwrap_or_default(),
@@ -197,11 +204,27 @@ fn resolve(db: &Library, target: &str) -> Result<String> {
     }
 }
 
-fn show(root: &Path, target: &str, json: bool, markdown: bool) -> Result<String> {
+fn show(root: &Path, target: &str, json: bool, markdown: bool, styled: bool) -> Result<String> {
     let db =
         Library::open_read_only(root)?.ok_or("No installed docsets. Try quickref-cli discover.")?;
     let doc = db.document(&resolve(&db, target)?, None)?;
     let hit = doc.linked_symbol.ok_or("Installed symbol not found")?;
+    if styled
+        && !markdown
+        && let Ok(body) = text::markdown(&doc.html, &hit.source, &hit.source_id)
+    {
+        let mut location = doc.path;
+        if let Some(fragment) = doc.fragment {
+            location.push('#');
+            location.push_str(&fragment);
+        }
+        return Ok(terminal::page(
+            &Symbol::new(hit),
+            &location,
+            &doc.attribution,
+            &body,
+        ));
+    }
     let markdown = markdown
         .then(|| text::markdown(&doc.html, &hit.source, &hit.source_id))
         .transpose()?;

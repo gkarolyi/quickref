@@ -9,11 +9,13 @@ quickref-core = { path = "../quickref-core" }
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context"] }
 ego-tree = "0.10"
 htmd = "0.8.1"
+pulldown-cmark = { version = "0.13", default-features = false }
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 scraper = { version = "0.25", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shlex = "2"
-unicode-width = "0.2"
+textwrap = { version = "0.16.4", default-features = false, features = ["std", "unicode-width"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["termios"] }
