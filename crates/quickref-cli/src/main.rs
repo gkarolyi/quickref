@@ -176,17 +176,8 @@ struct Page {
 }
 
 fn resolve(db: &Library, target: &str) -> Result<String> {
-    let Some((scope, name)) = target.split_once(':') else {
-        return Ok(target.to_owned()); // document validates legacy installed-N IDs.
-    };
-    let (source, version) = scope
-        .split_once('@')
-        .map_or((scope, None), |(s, v)| (s, Some(v)));
-    if source.is_empty() || version == Some("") || name.trim().is_empty() {
-        return Err("Invalid reference. Expected SOURCE[@VERSION]:SYMBOL.".into());
-    }
     let matches: Vec<_> = db
-        .exact_symbols(source, version, name)?
+        .show_candidates(target)?
         .into_iter()
         .map(Symbol::new)
         .collect();
