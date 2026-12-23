@@ -72,6 +72,16 @@ fn join(base: &Url, raw: &str) -> Option<Url> {
     {
         return None;
     }
+    // The Hard Problems introduction calls chapter 24 by an obsolete slug.
+    // Use the canonical TOC target for both discovery and link rewriting.
+    let raw = if base.host_str() == Some("vertex.degree")
+        && matches!(base.path(), "/hard/" | "/hard/index.html")
+        && raw == "../planar/map-coloring.html"
+    {
+        "../planar/coloring-maps.html"
+    } else {
+        raw
+    };
     base.join(raw).ok().filter(|url| {
         matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
@@ -605,6 +615,22 @@ impl Builder<'_> {
             }
             _ if notes || footnote.is_some() => "div",
             "details" | "summary" if vertex => source,
+            // Generic Q&A can collapse safely when it won't hide an indexed
+            // destination. Keep open disclosures and API sections expanded.
+            "details"
+                if self.site == Site::Generic
+                    && block.is_none()
+                    && el.attr("open").is_none()
+                    && el.child_elements().any(|e| e.value().name() == "summary")
+                    && first(
+                        el,
+                        "h1,h2,h3,h4,h5,h6,[id],a[name],details,pre,table,figure",
+                    )
+                    .is_none() =>
+            {
+                "details"
+            }
+            "summary" if block == Some("details") => "summary",
             "body" | "details" => "div",
             // pkg.go.dev wraps deprecated declarations in a summary. A paragraph
             // would swallow the heading's target and be auto-closed on reparse.
@@ -715,6 +741,7 @@ impl Builder<'_> {
             }
         }
         let child_block = match tag {
+            "details" if !vertex => Some("details"),
             "" | "article" | "main" | "section" | "div" | "figure" | "details" | "header"
             | "aside" | "dl" => block,
             _ => block.or(Some(tag)),
@@ -1035,6 +1062,33 @@ mod tests {
         );
         assert_eq!(p.symbols[1].2, "lookup");
         assert!(p.rewrite(&|_| None).contains(r#"<h2 id="lookup">"#));
+    }
+
+    #[test]
+    fn simple_questions_collapse_but_linked_sections_stay_visible() {
+        let p = page(
+            "https://docs.example/",
+            r#"<h1>Questions</h1>
+            <details><summary>Why?</summary><p>Because.</p></details>
+            <details open><summary>Read</summary><p>Instructions</p></details>
+            <details><summary>More</summary><h2 id="part">Part</h2></details>"#,
+        );
+        let html = p.rewrite(&|_| None);
+        assert!(html.contains("<details><summary>Why?</summary>"));
+        assert_eq!(html.matches("<details>").count(), 1);
+        assert!(p.anchors.contains("part"));
+    }
+
+    #[test]
+    fn vertex_chapter_link_matches_the_contents() {
+        let p = page(
+            "https://vertex.degree/hard/",
+            r#"<p><a href="../planar/map-coloring.html">Chapter 24</a></p>"#,
+        );
+        assert_eq!(
+            p.hrefs().next().unwrap().path(),
+            "/planar/coloring-maps.html"
+        );
     }
 
     #[test]
