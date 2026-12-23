@@ -241,9 +241,7 @@ fn index_page(session: &mut Session, source: &Source, number: u32) -> Result<Pag
         );
     }
     let mut page = Page {
-        book: session
-            .books
-            .for_page(db, &hit, "", None, &Default::default()),
+        book: None,
         hit,
         indexed: false,
         path: String::new(),
@@ -260,6 +258,9 @@ fn index_page(session: &mut Session, source: &Source, number: u32) -> Result<Pag
         blocks: blocks.into(),
     };
     page.use_sections();
+    page.book = session
+        .books
+        .for_page(db, &page, &session.root, None, &Default::default());
     Ok(page)
 }
 
@@ -296,9 +297,7 @@ fn page(session: &mut Session, origin: Hit, destination: Option<LocalTarget>) ->
     let mut page = Page {
         references: references(db, &hit.id, &blocks)?.into(),
         source: db.symbol_source(&hit.id)?,
-        book: session
-            .books
-            .for_page(db, &hit, &doc.path, doc.fragment.as_deref(), &anchors),
+        book: None,
         hit,
         indexed,
         path: doc.path,
@@ -318,6 +317,9 @@ fn page(session: &mut Session, origin: Hit, destination: Option<LocalTarget>) ->
     {
         page.use_sections();
     }
+    page.book = session
+        .books
+        .for_page(db, &page, &session.root, doc.fragment.as_deref(), &anchors);
     Ok(page)
 }
 

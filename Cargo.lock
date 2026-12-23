@@ -4825,6 +4825,7 @@ dependencies = [
  "regex",
  "resvg",
  "scraper",
+ "serde_json",
  "tempfile",
  "tree-sitter-bash",
  "tree-sitter-c",

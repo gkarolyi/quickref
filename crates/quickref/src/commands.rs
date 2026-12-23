@@ -261,7 +261,6 @@ impl Reader {
             self.library.palette.error = Some(e.to_string());
             return;
         }
-        self.last_row.set(None);
         self.command = None;
         self.switch(Screen::Reader);
     }

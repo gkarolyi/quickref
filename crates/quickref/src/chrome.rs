@@ -15,6 +15,9 @@ macro_rules! icon {
     };
 }
 
+mod sidebar;
+pub(super) use sidebar::Sidebar;
+
 struct Hint(SharedString, Vec<quickref::Snippet>, Option<&'static str>);
 
 pub(super) fn preview_hint(preview: quickref::Preview, cx: &mut App) -> AnyView {
@@ -421,7 +424,6 @@ impl Reader {
         self.docset_menu = None;
         if let Some(source) = self.session.sources.get(i).cloned() {
             self.error = self.session.open_home(&source).err().map(|e| e.to_string());
-            self.last_row.set(None);
             self.library.reset_focus = true;
         }
     }
@@ -520,137 +522,7 @@ impl Reader {
             )
     }
 
-    fn book_outline(book: &quickref::book::Book, top: usize, cx: &mut Context<Self>) -> Div {
-        let (rows, selected) = book.rows(top);
-        let list = uniform_list(
-            "book-list",
-            rows.len(),
-            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                let Some(book) = this
-                    .session
-                    .current
-                    .as_ref()
-                    .and_then(|page| page.book.as_ref())
-                else {
-                    return Vec::new();
-                };
-                rows[range]
-                    .iter()
-                    .map(|&i| {
-                        let chapter = book.chapter(i);
-                        let active = selected == Some(i);
-                        let disclosure = div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(22.));
-                        div()
-                            .flex()
-                            .items_center()
-                            .w_full()
-                            .h(px(28.))
-                            .pl(px(2. + 12. * chapter.depth as f32))
-                            .pr_1()
-                            .rounded_sm()
-                            .border_l_2()
-                            .border_color(rgb(if active { BLUE } else { SIDEBAR }))
-                            .when(active, |d| d.bg(rgb(ACTIVE)))
-                            .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
-                            .child(disclosure.id(("book-toggle", i)).when(
-                                chapter.has_children,
-                                |d| {
-                                    d.debug_selector(|| format!("book-toggle-{i}"))
-                                        .cursor_pointer()
-                                        .rounded_sm()
-                                        .hover(|d| d.bg(rgb(RULE)))
-                                        .child(if chapter.expanded() {
-                                            icon!("M4 6L8 10L12 6")
-                                        } else {
-                                            icon!("M6 4L10 8L6 12")
-                                        })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if let Some(book) = this
-                                                .session
-                                                .current
-                                                .as_ref()
-                                                .and_then(|p| p.book.as_ref())
-                                            {
-                                                book.chapter(i).toggle();
-                                                cx.notify();
-                                            }
-                                        }))
-                                },
-                            ))
-                            .child(
-                                div()
-                                    .id(("book-chapter", i))
-                                    .debug_selector(|| format!("book-chapter-{i}"))
-                                    .cursor_pointer()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(13.))
-                                    .when(chapter.depth == 0 || active, |d| {
-                                        d.font_weight(FontWeight::SEMIBOLD)
-                                    })
-                                    .tooltip(hint(chapter.title.clone()))
-                                    .child(chapter.title.clone())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.error = this
-                                            .session
-                                            .open_chapter(i)
-                                            .err()
-                                            .map(|e| e.to_string());
-                                        cx.notify();
-                                    })),
-                            )
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        );
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .border_b_1()
-            .border_color(rgb(RULE))
-            .child(
-                div()
-                    .mt_3()
-                    .mb_1()
-                    .px_2()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Contents"),
-            )
-            .child(list.track_scroll(book.scroll()).w_full().flex_1().min_h_0())
-    }
-
     pub(super) fn outline(&self, page: &quickref::Page, cx: &mut Context<Self>) -> Div {
-        let rows: Vec<_> = page
-            .outline
-            .iter()
-            .enumerate()
-            .filter(|(_, h)| {
-                self.find
-                    .as_ref()
-                    .and_then(|f| f.pattern.as_ref())
-                    .is_none_or(|p| p.is_match(&h.name))
-            })
-            .map(|(i, _)| i)
-            .collect();
-        let top = page.scroll.logical_scroll_top().item_ix;
-        let selected = page.active_row(top);
-        let outline_height = px(28. * rows.len().min(6) as f32);
-        let row = selected.and_then(|i| rows.iter().position(|&r| r == i));
-        if self.last_row.replace(row) != row
-            && let Some(index) = row
-        {
-            self.outline_scroll
-                .scroll_to_item(index, ScrollStrategy::Nearest);
-        }
         div()
             .flex()
             .flex_col()
@@ -685,15 +557,17 @@ impl Reader {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(page.hit.source.clone()),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(relative(0.35))
-                            .truncate()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(page.hit.version.clone()),
-                    )
+                    .when(!page.hit.version.starts_with("snapshot-"), |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .max_w(relative(0.35))
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(page.hit.version.clone()),
+                        )
+                    })
                     .when_else(
                         self.docset_menu.is_some(),
                         |d| {
@@ -707,111 +581,7 @@ impl Reader {
                         cx.notify();
                     })),
             )
-            .when_some(page.book.as_ref(), |d, book| {
-                // GPUI pulls the last few blocks up when a target can't fill a viewport.
-                let clamped = top < page.target
-                    && page.scroll.is_scrolled_to_end() != Some(false)
-                    && page
-                        .scroll
-                        .bounds_for_item(page.target)
-                        .is_some_and(|b| b.top() < page.scroll.viewport_bounds().bottom());
-                d.child(Self::book_outline(
-                    book,
-                    if clamped { page.target } else { top },
-                    cx,
-                ))
-            })
-            .child(
-                div()
-                    .mt_3()
-                    .mb_1()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_2()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("On this page")
-                    .child(rows.len().to_string()),
-            )
-            .child(
-                uniform_list(
-                    "outline-list",
-                    rows.len(),
-                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        let Some(page) = &this.session.current else {
-                            return Vec::new();
-                        };
-                        rows[range]
-                            .iter()
-                            .map(|&i| {
-                                let h = &page.outline[i];
-                                let hit = h.clone();
-                                let section = page
-                                    .section_outline
-                                    .then(|| page.outline_blocks[i])
-                                    .flatten();
-                                let active = selected == Some(i);
-                                div()
-                                    .id(("outline", i))
-                                    .debug_selector(|| format!("outline-{i}"))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .items_center()
-                                    .w_full()
-                                    .px_2()
-                                    .tooltip({
-                                        let view = cx.weak_entity();
-                                        let symbol = quickref::Reference::Symbol(h.clone());
-                                        let fallback = h.name.clone();
-                                        move |window, cx| {
-                                            if section.is_some() {
-                                                return hint(fallback.clone())(window, cx);
-                                            }
-                                            match view
-                                                .upgrade()
-                                                .and_then(|v| v.read(cx).session.preview(&symbol))
-                                            {
-                                                Some(preview) => preview_hint(preview, cx),
-                                                None => hint(fallback.clone())(window, cx),
-                                            }
-                                        }
-                                    })
-                                    .h(px(28.))
-                                    .rounded_sm()
-                                    .border_l_2()
-                                    .border_color(rgb(if active { BLUE } else { SIDEBAR }))
-                                    .when(active, |d| d.bg(rgb(ACTIVE)))
-                                    .when(!active, |d| d.hover(|d| d.bg(rgb(PANEL))))
-                                    .child(symbol(h, &[]))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(item_ix) = section
-                                            && let Some(page) = &this.session.current
-                                        {
-                                            page.scroll.scroll_to(ListOffset {
-                                                item_ix,
-                                                offset_in_item: px(0.),
-                                            });
-                                            cx.notify();
-                                            return;
-                                        }
-                                        this.error = this
-                                            .session
-                                            .open(hit.clone())
-                                            .err()
-                                            .map(|e| e.to_string());
-                                        cx.notify();
-                                    }))
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&self.outline_scroll)
-                .when(page.book.is_some(), |list| list.max_h(outline_height))
-                .w_full()
-                .flex_1()
-                .min_h_0(),
-            )
+            .child(self.sidebar_view(page, cx))
             .child(
                 div().border_t_1().border_color(rgb(RULE)).pt_1().child(
                     shortcut("Help", "?")
@@ -1047,6 +817,50 @@ impl Reader {
 #[cfg(all(test, feature = "ui-tests"))]
 mod tests {
     #[gpui::test]
+    async fn sidebar_filter_modes_and_keyboard(cx: &mut gpui::TestAppContext) {
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), |w, cx| {
+                    crate::open_reader(quickref::Session::book_fixture().unwrap(), w, cx)
+                })
+            })
+            .await
+            .unwrap();
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        let view = window.root(&mut cx).unwrap();
+        cx.run_until_parked();
+        let click = |cx: &mut gpui::VisualTestContext, label: &'static str| {
+            let point = cx.debug_bounds(label).expect(label).center();
+            cx.simulate_click(point, Default::default());
+            cx.run_until_parked();
+        };
+        click(&mut cx, "Collapse all");
+        assert!(cx.debug_bounds("book-chapter-1").is_none());
+        click(&mut cx, "Reveal current");
+        assert!(cx.debug_bounds("book-chapter-2").is_some());
+        click(&mut cx, "Symbols");
+        assert!(cx.debug_bounds("outline-1").is_some());
+        assert!(cx.debug_bounds("book-chapter-2").is_none());
+        click(&mut cx, "Contents");
+        cx.simulate_keystrokes("home left");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("book-chapter-1").is_none());
+        cx.simulate_keystrokes("right down right");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("book-chapter-2").is_some());
+        cx.simulate_keystrokes("f6 t r e e");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("book-chapter-0").is_some());
+        assert!(cx.debug_bounds("book-chapter-1").is_none());
+        assert!(cx.debug_bounds("book-chapter-3").is_some());
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        view.read_with(&cx, |r, _| {
+            assert_eq!(r.session.current.as_ref().unwrap().blocks[0].text, "Trees")
+        });
+    }
+
+    #[gpui::test]
     async fn book_disclosure_is_separate_from_chapter_navigation(cx: &mut gpui::TestAppContext) {
         let window = cx
             .update(|cx| {
@@ -1064,7 +878,7 @@ mod tests {
         cx.simulate_click(toggle, Default::default());
         cx.run_until_parked();
         assert!(cx.debug_bounds("book-chapter-2").is_none());
-        assert!(cx.debug_bounds("outline-1").is_some());
+        assert!(cx.debug_bounds("outline-1").is_none());
         view.read_with(&cx, |r, _| assert!(!r.session.can_go_back()));
         let trees = cx.debug_bounds("book-chapter-3").unwrap().center();
         cx.simulate_click(trees, Default::default());

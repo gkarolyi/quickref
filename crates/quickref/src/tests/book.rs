@@ -1,7 +1,7 @@
 //! Offscreen captures from an already imported test profile (navigation updates recents).
 //! Use the `mise run render` environment, filtering for `capture_book` instead of `capture_frames`.
 //! QUICKREF_HOME=/absolute/profile QUICKREF_CAPTURES=$'figure|123|Figure 1|-1\nhint|Degrees|Hint|0|0|open'
-//! Each line: filename stem | installed ID or exact name | text | block delta | pixels | open.
+//! Each line: filename stem | installed ID or exact name | text | block delta | pixels | open | filter.
 //! Trailing fields are optional. Without text the symbol's anchor is the starting block.
 use super::*;
 use gpui::{ListOffset, MouseDownEvent, MouseUpEvent, PlatformInput};
@@ -56,6 +56,7 @@ fn capture_book() -> Result<()> {
         let delta: isize = number().parse()?;
         let pixels: u32 = number().parse()?;
         let action = fields.next().unwrap_or_default();
+        let filter = fields.next().unwrap_or_default();
         assert!(
             matches!(action, "" | "open") && fields.next().is_none(),
             "Invalid capture: {line}"
@@ -113,6 +114,22 @@ fn capture_book() -> Result<()> {
         }
         // Settle the sidebar and any images loaded by the first draw.
         draw_after_keys(&mut cx, window, "");
+        if !filter.is_empty() {
+            draw_after_keys(&mut cx, window, "f6");
+            for ch in filter.chars() {
+                cx.update_window(window.into(), |_, w, cx| {
+                    w.dispatch_keystroke(
+                        gpui::Keystroke {
+                            key: ch.to_string(),
+                            key_char: Some(ch.to_string()),
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                })?;
+                cx.run_until_parked();
+            }
+        }
         draw_after_keys(&mut cx, window, "");
         cx.capture_screenshot(window.into())?
             .save(output.join(format!("{name}.png")))?;

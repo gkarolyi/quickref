@@ -20,7 +20,11 @@ Hover an outline symbol or a linked token in code or simple prose for a local ex
 
 ### Books and mathematics
 
-For a [book pack](packs.md#optional-book-contents), use **Contents** for reading order and **On this page** for the current document’s symbols. Click the arrow to expand a part or chapter, or the title to navigate. Click a figure panel to enlarge it, a question to reveal its answer, or scroll horizontally inside a wide table. A link into a grouped figure lands on that group.
+For [packs with navigation](packs.md#optional-book-contents), **Contents** shows the publisher’s reading order. Expand a branch with its arrow, open a destination with its title, or click a group title to toggle it. The current document’s additional anchored symbols appear under their sections. **Symbols** lists just the current page’s index; it is also available without a publisher tree. QuickRef remembers the mode and manual disclosures per installation. The sidebar starts at 320 px; drag its right edge to resize it.
+
+Press **F6** or click the filter. Matches retain their ancestors without changing your expanded branches. Enter opens the first match; ↓ moves focus to the tree. Use ↑/↓, Home/End, ← to collapse or move to the parent, → to expand or move to the first child, and Enter to open. Escape clears the filter and returns focus to the reader. Scrolling follows the article without reopening manually collapsed branches. Use **Reveal current** to reopen the active path or **Collapse all** for an overview.
+
+Click a figure panel to enlarge it, a question to reveal its answer, or scroll horizontally inside a wide table. A link into a grouped figure lands on that group.
 
 Pandoc `span.math.inline` and `span.math.display` carry TeX as text. The reader typesets supported formulas locally with Mathra and rasterizes only its generated output. Simple expressions, unsupported commands and expressions over the rendering budget use a text representation. Find and CLI output use text rather than image pixels. This does not execute the site’s MathJax, download fonts, enable arbitrary SVG or implement a complete TeX environment.
 
@@ -33,11 +37,13 @@ To check a real book separately, use a dedicated `QUICKREF_HOME` with an already
 ```bash
 mise exec -- cargo test --frozen -p quickref --features ui-tests --lib check_installed_book_destinations -- --ignored --nocapture
 unset DISPLAY WAYLAND_DISPLAY
-export QUICKREF_CAPTURES="book-figure|$QUICKREF_BOOK_SYMBOL|Three hypercube|-1|0|open"
+export QUICKREF_CAPTURES="book-chapter|$QUICKREF_BOOK_SYMBOL
+book-figure|$QUICKREF_BOOK_SYMBOL|Three hypercube|-1|0|open
+book-filter|$QUICKREF_BOOK_SYMBOL|||||platonic"
 mise exec -- cargo test --frozen -p quickref --features ui-tests --bin quickref capture_book -- --ignored --nocapture
 ```
 
-Each line in `QUICKREF_CAPTURES` is `filename stem|symbol ID or exact name|text landmark|block offset|pixel inset|open`. Trailing fields are optional. Captures go to `artifacts/gpui/`.
+Each line in `QUICKREF_CAPTURES` is `filename stem|symbol ID or exact name|text landmark|block offset|pixel inset|open|sidebar filter`. Trailing fields are optional. Captures go to `artifacts/gpui/`.
 
 ## Search latency
 

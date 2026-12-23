@@ -50,8 +50,7 @@ struct Reader {
     copy_timer: Option<gpui::Task<()>>,
     outline_width: u32,
     resizing: bool,
-    outline_scroll: gpui::UniformListScrollHandle,
-    last_row: std::cell::Cell<Option<usize>>,
+    sidebar: chrome::Sidebar,
     position: Option<(usize, gpui::Pixels)>,
     save_task: Option<gpui::Task<()>>,
     input: gpui::Entity<InputState>,
@@ -300,6 +299,9 @@ impl Render for Reader {
         }
         let toolbar = self.toolbar(cx);
         let content = if self.library.screen == Screen::Reader {
+            if self.show_outline {
+                self.prepare_sidebar(window, cx);
+            }
             if let Some(page) = &self.session.current {
                 div()
                     .flex()
@@ -465,6 +467,16 @@ impl Render for Reader {
                 }
                 if this.library.screen == Screen::Reader
                     && this.session.picker.is_none()
+                    && this.find.is_none()
+                    && this.show_outline
+                    && this.sidebar_key(k, window, cx)
+                {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                if this.library.screen == Screen::Reader
+                    && this.session.picker.is_none()
                     && (k.modifiers.control || k.modifiers.platform)
                     && let Some(delta) = match k.key.as_str() {
                         "=" | "+" => Some(1),
@@ -583,11 +595,10 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             outline_width: std::fs::read_to_string(session.root.join("outline-width"))
                 .ok()
                 .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(238)
+                .unwrap_or(320)
                 .clamp(160, 480),
             resizing: false,
-            outline_scroll: Default::default(),
-            last_row: Default::default(),
+            sidebar: chrome::Sidebar::new(window, cx),
             position: None,
             save_task: None,
             input,
@@ -923,7 +934,7 @@ mod tests {
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let view = window.root(&mut cx).unwrap();
         cx.run_until_parked();
-        let initial = view.read_with(&cx, |r, _| r.last_row.get().unwrap());
+        let initial = view.read_with(&cx, |r, _| r.sidebar.active.unwrap());
         let position = cx.debug_bounds("article-body").unwrap().center();
         for _ in 0..6 {
             cx.simulate_event(gpui::ScrollEvent {
@@ -936,8 +947,8 @@ mod tests {
         view.read_with(&cx, |r, _| {
             let page = r.session.current.as_ref().unwrap();
             let top = page.scroll.logical_scroll_top();
-            assert!(r.last_row.get().unwrap() > initial);
-            assert_eq!(r.last_row.get(), page.active_row(top.item_ix));
+            assert!(r.sidebar.active.unwrap() > initial);
+            assert_eq!(r.sidebar.active, page.active_row(top.item_ix));
             assert_eq!(r.position, Some((top.item_ix, top.offset_in_item)));
         });
     }

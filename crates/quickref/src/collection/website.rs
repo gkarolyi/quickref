@@ -195,7 +195,6 @@ impl Reader {
         match self.session.open_home(&report.source) {
             Ok(()) => {
                 self.library.website.installed = None;
-                self.last_row.set(None);
                 self.switch(Screen::Reader);
             }
             Err(e) => self.error = Some(e.to_string()),
