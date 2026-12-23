@@ -1,10 +1,8 @@
 //! Start Doing Graph Theory uses publisher CSS counters for chapter and figure
 //! numbers, and repeats the two halves of its breadcrumb at the end of a page.
-use super::{Builder, Page, attribute, class, escape, first, join, label, text};
+use super::{Builder, Entry, class, escape, first, join, label, text};
 use crate::{Result, format, invalid, notation};
 use scraper::{ElementRef, Selector};
-use std::fmt::Write;
-use url::Url;
 
 #[derive(Default)]
 pub(super) struct Counters {
@@ -138,12 +136,6 @@ pub(super) fn symbol(el: ElementRef<'_>, visible: &str, kind: &str) -> Option<(S
     Some((name, kind.to_owned()))
 }
 
-pub(super) struct Entry {
-    level: u8,
-    title: String,
-    url: Url,
-}
-
 impl Builder<'_> {
     pub(super) fn breadcrumb(&mut self, el: ElementRef<'_>, depth: usize) -> Result<()> {
         if self.vertex.breadcrumb {
@@ -222,34 +214,15 @@ impl Builder<'_> {
             escape(&mut self.page.html, &title);
             self.page.html.push_str("</a></p>");
             self.text.push_str(&title);
-            self.page.book.push(Entry { level, title, url });
+            self.page.navigation.push(Entry {
+                level,
+                title,
+                url: Some(url),
+            });
             if self.page.html.len() > format::MAX_HTML as usize {
                 return Err(invalid("Book contents exceed the reader limit"));
             }
         }
         Ok(())
-    }
-}
-
-impl Page {
-    pub(in super::super) fn book_html(
-        &self,
-        resolve: &dyn Fn(&Url) -> Option<String>,
-    ) -> Result<Option<String>> {
-        let mut html = String::new();
-        for Entry { level, title, url } in &self.book {
-            let Some(path) = resolve(url).filter(|target| !target.contains(':')) else {
-                continue;
-            };
-            let _ = write!(html, "<h{level}><a");
-            attribute(&mut html, "href", &path);
-            html.push('>');
-            escape(&mut html, title);
-            let _ = writeln!(html, "</a></h{level}>");
-            if html.len() > format::MAX_HTML as usize {
-                return Err(invalid("Book outline exceeds the reader limit"));
-            }
-        }
-        Ok((!html.is_empty()).then_some(html))
     }
 }

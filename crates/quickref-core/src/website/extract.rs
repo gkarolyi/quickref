@@ -1,6 +1,9 @@
 //! Strip site chrome and reduce a single DOM to the reader's inert HTML dialect.
 //! Keep URL slots separately: page names and surviving targets aren't known yet.
+mod navigation;
 mod vertex;
+
+pub(super) use navigation::Entry;
 
 use super::go;
 use crate::{Result, format, invalid};
@@ -16,7 +19,8 @@ pub(super) struct Page {
     pub(super) images: Vec<Url>,
     pub(super) symbols: Vec<(String, String, String)>,
     pub(super) anchors: HashSet<String>,
-    book: Vec<vertex::Entry>,
+    pub(super) navigation: Vec<Entry>,
+    pub(super) headings: HashMap<String, usize>,
     html: String,
     slots: Vec<(usize, &'static str, Url)>,
 }
@@ -268,6 +272,7 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
             page.links.push(link);
         }
     }
+    page.navigation = navigation::menu(root, site, url, &base);
     let mut kind = "Page";
     let title = first(root, "head title").map(text);
     if site == Site::RailsApi {
@@ -316,7 +321,8 @@ pub(super) fn extract(url: &Url, html: &str) -> Result<Page> {
          [role=contentinfo], :is(#sidebar, #column-side, #toc, #page-header):not(h1,h2,h3,h4,h5,h6), .sidebar, .navbar,
          .breadcrumbs, .guide-index, .sr-only, .visually-hidden, .skip-link, .hash-link, .permalink,
          .headerlink, .Documentation-idLink, .Documentation-declarationLink, .Documentation-toc,
-         .theme-doc-toc-mobile, .theme-doc-toc-desktop",
+         .theme-doc-toc-mobile, .theme-doc-toc-desktop, .theme-doc-sidebar-menu,
+         .wy-menu-vertical, .sphinxsidebar, .md-nav--primary",
     )
     .unwrap();
     let mut builder = Builder {
@@ -806,6 +812,11 @@ impl Builder<'_> {
                 self.page.title = name.clone();
             }
             if tag != "h1" || name != self.page.title {
+                if heading {
+                    self.page
+                        .headings
+                        .insert(id.clone(), usize::from(tag.as_bytes()[1] - b'0'));
+                }
                 self.page.symbols.push((name, kind, id));
             }
         }

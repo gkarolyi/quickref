@@ -1,5 +1,7 @@
 //! Breadth-first discovery and two-pass linking. Keep one page DOM in memory;
 //! never turn a remote pathname into a local filename.
+mod navigation;
+
 use super::{
     Plan, Progress, Report, Response, check, digest, extract, go, html, is_go, safe_url, within,
 };
@@ -555,6 +557,7 @@ fn link(
 ) -> Result<Vec<Symbol>> {
     let pages = stage.join("pages");
     let mut symbols = vec![];
+    let mut contents = navigation::Contents::default();
     let mut symbol_bytes = 0;
     let mut remaining = 512;
     for saved in &snapshot.pages {
@@ -570,10 +573,7 @@ fn link(
                 (url.origin() == root.origin() && safe_url(url)).then(|| url.to_string())
             })
         });
-        if let Some(book) = page.book_html(&|url| resolve(url).ok())? {
-            let dest = pages.join("quickref-book.html");
-            at(&dest, fs::write(&dest, book))?;
-        }
+        contents.menu(snapshot, plan, root, saved, &page);
         let mut targets = 0;
         let mut fragments = 0;
         let mut sampled = HashSet::new();
@@ -610,6 +610,7 @@ fn link(
         }
         let dest = pages.join(&saved.path);
         at(&dest, fs::write(&dest, output))?;
+        let start = symbols.len();
         for (name, kind, id) in page.symbols {
             if !id.is_empty() && !saved.anchors.contains(&id) {
                 continue;
@@ -630,6 +631,19 @@ fn link(
                 return Err(invalid("Website symbol index exceeds pack limit"));
             }
             symbols.push(Symbol { name, kind, target });
+        }
+        contents.outline(&saved.path, &symbols, start, &page.headings);
+    }
+    let nodes = contents.finish(&symbols);
+    if !nodes.is_empty() {
+        let bytes = serde_json::to_vec(&nodes).map_err(|err| invalid(err.to_string()))?;
+        if bytes.len() <= 16 << 20 {
+            let file = stage.join("navigation.json");
+            at(&file, fs::write(&file, bytes))?;
+        } else {
+            snapshot
+                .warnings
+                .add("Navigation exceeds the pack limit".into());
         }
     }
     Ok(symbols)

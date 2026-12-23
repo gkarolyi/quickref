@@ -385,6 +385,10 @@ fn offline_snapshot_round_trip() -> Result<()> {
     drop(library);
     // The temporary compiler workspace no longer exists.
     let library = Library::open(dir.path())?;
+    assert!(
+        library.navigation(&plan.id, &plan.version)?.is_empty(),
+        "an unlabeled navbar and links in prose are not a documentation hierarchy"
+    );
     let start = library.search("Example library", Some(&plan.id))?.remove(0);
     let home = library.document(&start.id, None)?;
     assert!(
@@ -476,6 +480,10 @@ fn scoped_publisher_indexes_discover_otherwise_unlinked_pages() -> Result<()> {
                     url.as_str(),
                     if url.path() == index {
                         body
+                    } else if url.path() == "/classes/Model.html" {
+                        r#"<title>Model</title><div class="banner"><span class="type">Class</span></div>
+                        <main><h2 id="methods">Instance methods</h2>
+                        <h3 id="method-i-find" class="method-title"><b>find</b>(id)</h3></main>"#
                     } else if url.host_str() == Some("api.rubyonrails.org") {
                         r#"<main><h1>Reference</h1><a href="/files/unpublished.html">Source file</a></main>"#
                     } else {
@@ -486,6 +494,23 @@ fn scoped_publisher_indexes_discover_otherwise_unlinked_pages() -> Result<()> {
         )?;
         assert_eq!(requests, [parse(seed)?.path(), index, expected]);
         assert_eq!(result.pages, 2);
+        let nodes = library.navigation(&plan.id, &plan.version)?;
+        if index.ends_with(".js") {
+            assert_eq!(
+                navigation_rows(&nodes),
+                [
+                    ("Model", None, Some("p1.html")),
+                    ("Instance methods", Some("Model"), Some("p1.html#methods")),
+                    (
+                        "Model#find",
+                        Some("Instance methods"),
+                        Some("p1.html#method%2Di%2Dfind")
+                    ),
+                ]
+            );
+        } else {
+            assert!(nodes.is_empty(), "a sitemap is not a contents tree");
+        }
     }
     Ok(())
 }
@@ -680,7 +705,7 @@ fn vertex_chapter_keeps_numbering_math_and_local_jump_targets() -> Result<()> {
 }
 
 #[test]
-fn vertex_book_follows_publisher_order_not_discovery_and_has_no_symbol() -> Result<()> {
+fn vertex_contents_follow_publisher_order_and_nest_statements_by_section() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let mut library = Library::open(dir.path())?;
     let home = r#"<h1>Start Doing Graph Theory</h1><a href="one.html">Read</a><a href="contents.html">Contents</a>"#;
@@ -693,7 +718,8 @@ fn vertex_book_follows_publisher_order_not_discovery_and_has_no_symbol() -> Resu
         &mut |url, _, _| {
             let body = match url.path() {
                 "/" => home,
-                "/one.html" => "<h1>First</h1><h2 id='topic:é'>A topic</h2>",
+                "/one.html" => "<h1>First</h1><h2 id='topic:é'>A topic</h2>
+                    <div id='proof:1' class='lemma'><p><strong>Lemma 1.1</strong> (Some result). Proof.</p></div><h2>Footnotes</h2>",
                 "/contents.html" => {
                     r#"<h1>Table of Contents</h1><a href="index.html">Home</a>
                 <ol class="toc"><li class="part"><a href="part.html">One &amp; Only</a>
@@ -714,22 +740,28 @@ fn vertex_book_follows_publisher_order_not_discovery_and_has_no_symbol() -> Resu
         },
     )?;
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    assert_eq!((report.pages, report.symbols), (6, 7));
-    let hit = library.search("Start Doing", Some(&plan.id))?.remove(0);
-    let Some(DocumentLink::Offline(book)) = DocumentLink::parse("index.html", "quickref-book.html")
-    else {
-        panic!()
-    };
-    let doc = library.document(&hit.id, Some(book))?;
-    assert!(doc.outline.is_empty() && doc.linked_symbol.is_none());
+    assert_eq!((report.pages, report.symbols), (6, 9));
+    let nodes = library.navigation(&plan.id, &plan.version)?;
     assert_eq!(
-        doc.html.trim(),
-        r#"<h1><a href="p3.html">I. One &amp; Only</a></h1>
-<h2><a href="p1.html">1. First</a></h2>
-<h3><a href="p1.html#topic%3A%C3%A9">1.1 A topic</a></h3>
-<h1><a href="p4.html">II. Appendix</a></h1>
-<h2><a href="p5.html">A. Proofs</a></h2>"#
+        navigation_rows(&nodes),
+        [
+            ("I. One & Only", None, Some("p3.html")),
+            ("1. First", Some("I. One & Only"), Some("p1.html")),
+            (
+                "1.1 A topic",
+                Some("1. First"),
+                Some("p1.html#topic%3A%C3%A9")
+            ),
+            (
+                "Lemma 1.1: Some result",
+                Some("1.1 A topic"),
+                Some("p1.html#proof%3A1")
+            ),
+            ("II. Appendix", None, Some("p4.html")),
+            ("A. Proofs", Some("II. Appendix"), Some("p5.html")),
+        ]
     );
+    assert!(nodes.iter().all(|node| node.symbol_id.is_some()));
     Ok(())
 }
 
@@ -773,6 +805,166 @@ fn vertex_numbered_conditions_keep_pandoc_labels_and_illustration_targets() -> R
     for id in ["tree:min-con", "eq:condition", "fig:diagram"] {
         assert!(page.anchors.contains(id));
         assert!(page.rewrite(&|_| None).contains(&format!(r#"id="{id}""#)));
+    }
+    Ok(())
+}
+
+fn navigation_rows(nodes: &[crate::NavigationNode]) -> Vec<(&str, Option<&str>, Option<&str>)> {
+    let mut titles = std::collections::HashMap::new();
+    nodes
+        .iter()
+        .map(|node| {
+            let parent = node.parent.as_ref().map(|id| titles[id]);
+            assert!(titles.insert(&node.id, node.title.as_str()).is_none());
+            (node.title.as_str(), parent, node.target.as_deref())
+        })
+        .collect()
+}
+
+fn fixture_navigation(seed: &str, pages: &[(&str, &str)]) -> Result<Vec<crate::NavigationNode>> {
+    let dir = tempfile::tempdir().unwrap();
+    let plan = inspect(&response(seed, pages[0].1))?;
+    let mut library = Library::open(dir.path())?;
+    let report = crawl::compile(
+        &mut library,
+        &plan,
+        &mut |_| {},
+        &|| false,
+        &mut |url, _, allowed| {
+            assert!(allowed(url));
+            let (_, html) = pages
+                .iter()
+                .find(|(path, _)| url.path() == *path)
+                .unwrap_or_else(|| panic!("Unexpected request for {url}"));
+            Ok(response(url.as_str(), html))
+        },
+    )?;
+    assert_eq!(report.pages, pages.len());
+    let nodes = library.navigation(&plan.id, &plan.version)?;
+    assert!(
+        nodes
+            .iter()
+            .all(|node| node.symbol_id.is_none() || node.target.is_some())
+    );
+    Ok(nodes)
+}
+
+#[test]
+fn rails_guides_keep_index_categories_not_descriptive_links() -> Result<()> {
+    let nodes = fixture_navigation(
+        "https://guides.rubyonrails.org/",
+        &[
+            (
+                "/",
+                r#"<main><h1>Rails Guides</h1><h2>Start Here</h2><dl>
+          <dt><a href="start.html">Getting Started</a></dt>
+          <dd>See <a href="other.html">other editions</a>.</dd></dl>
+          <h2>Models</h2><dl><dt><a href="associations.html">Associations</a></dt></dl></main>"#,
+            ),
+            (
+                "/start.html",
+                "<main><article><h1>Start</h1><h2 id='setup'>Setup</h2></article></main>",
+            ),
+            ("/other.html", "<main>Other editions</main>"),
+            ("/associations.html", "<main>Associations</main>"),
+        ],
+    )?;
+    assert_eq!(
+        navigation_rows(&nodes),
+        [
+            ("Start Here", None, None),
+            ("Getting Started", Some("Start Here"), Some("p1.html")),
+            ("Setup", Some("Getting Started"), Some("p1.html#setup")),
+            ("Models", None, None),
+            ("Associations", Some("Models"), Some("p3.html")),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn go_directory_keeps_pinned_packages_and_receiver_members() -> Result<()> {
+    let nodes = fixture_navigation(
+        "https://pkg.go.dev/std",
+        &[
+            (
+                "/std@go1.24.0",
+                r#"<a data-test-id="UnitHeader-breadcrumbCurrent" href="/std@go1.24.0">std</a>
+        <h1 class="UnitHeader-titleHeading">Standard library</h1><main class="UnitDetails-content">
+        <table class="UnitDirectories-table"><tr><td><a href="/net/http@go1.24.0">net/http</a></td>
+        <td><a href="/net/http@go1.23.0">Other release</a></td>
+        <td><a href="/internal/io@go1.24.0">Private</a></td></tr></table></main>"#,
+            ),
+            (
+                "/net/http@go1.24.0",
+                r#"<a data-test-id="UnitHeader-breadcrumbCurrent" href="/net/http@go1.24.0">http</a>
+        <h1 class="UnitHeader-titleHeading">http</h1><main class="UnitDetails-content">
+        <h3 id="types">Types</h3><h4 data-kind="type" id="Client">type Client</h4>
+        <h4 data-kind="method" id="Client.Get">func (c *Client) Get</h4></main>"#,
+            ),
+        ],
+    )?;
+    assert_eq!(
+        navigation_rows(&nodes),
+        [
+            ("Standard library", None, Some("index.html")),
+            ("net/http", Some("Standard library"), Some("p1.html")),
+            ("Types", Some("net/http"), Some("p1.html#types")),
+            ("http.Client", Some("Types"), Some("p1.html#Client")),
+            (
+                "http.Client.Get",
+                Some("http.Client"),
+                Some("p1.html#Client%2EGet")
+            ),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn framework_sidebars_keep_groups_and_exact_targets_before_chrome_stripping() -> Result<()> {
+    for menu in [
+        r##"<ul class="theme-doc-sidebar-menu"><li><div><a href="#">Learn</a></div><ul>LINKS</ul></li></ul>"##,
+        r#"<nav class="md-nav md-nav--primary"><ul><li><label>Learn</label><nav><ul>LINKS</ul></nav></li></ul></nav>"#,
+        r#"<div class="wy-menu-vertical"><p class="caption">Learn</p><ul>LINKS</ul></div>"#,
+        r#"<nav id="sidebar"><ol class="chapter"><li class="part-title">Learn</li>LINKS</ol></nav>"#,
+    ] {
+        let menu = menu.replace(
+            "LINKS",
+            r#"<li><a href="intro">Welcome</a><ul>
+            <li><a href="intro#caf%C3%A9">Coffee</a></li>
+            <li><a href="intro#hidden">Hidden</a></li>
+            <li><a href="intro#example">Sample</a></li></ul></li>
+            <li><a href="https://outside.example/">External</a></li>
+            <li><a href="intro">Duplicate</a></li><li><a href="./">Start</a></li>"#,
+        );
+        let home = format!("<base href='/docs/'>{menu}<main><h1>Start</h1></main>");
+        let intro = format!(
+            "{menu}<main><h1>Introduction</h1><h2 id='café'>Café</h2><p hidden id='hidden'>Secret</p><p id='example'>Sample</p></main>"
+        );
+        let page = extract::extract(&parse("https://docs.example.org/docs/")?, &home)?;
+        assert!(!page.rewrite(&|_| None).contains("Learn"));
+        let nodes = fixture_navigation(
+            "https://docs.example.org/docs/",
+            &[("/docs/", &home), ("/docs/intro", &intro)],
+        )?;
+        assert_eq!(
+            navigation_rows(&nodes),
+            [
+                ("Learn", None, None),
+                ("Welcome", Some("Learn"), Some("p1.html")),
+                ("Coffee", Some("Welcome"), Some("p1.html#caf%C3%A9")),
+                ("Sample", Some("Welcome"), Some("p1.html#example")),
+                ("Start", Some("Learn"), Some("index.html")),
+            ],
+            "{menu}"
+        );
+        assert!(nodes[0].symbol_id.is_none());
+        assert!(nodes[1..3].iter().all(|node| node.symbol_id.is_some()));
+        assert!(
+            nodes[3].symbol_id.is_none(),
+            "a paragraph is not a search symbol"
+        );
     }
     Ok(())
 }
