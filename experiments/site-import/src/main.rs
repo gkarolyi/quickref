@@ -9,6 +9,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[allow(dead_code)]
 #[path = "../../../crates/quickref/src/document.rs"]
 mod document;
+// Share the reader's plain-text normalization, without its desktop rasterizer.
+#[allow(unexpected_cfgs)]
+#[path = "../../../crates/quickref/src/math.rs"]
+mod math;
 
 fn pages() -> Result<Vec<(String, String)>> {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
