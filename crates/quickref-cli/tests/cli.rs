@@ -52,6 +52,8 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     );
     assert_eq!(serde_json::from_str::<Value>(&legacy).unwrap(), list);
     assert!(success(cli(root).arg("list")).contains("Orbit Toolkit"));
+    assert_eq!(json(root, &["toc", "orbit"]), json!([]));
+    assert!(success(cli(root).args(["toc", "orbit"])).contains("No table of contents"));
 
     let hits = json(
         root,
@@ -121,6 +123,82 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     assert!(db.last_page().unwrap().is_none());
     assert!(db.picker_recents(None).unwrap().is_empty());
     assert!(!root.join("unused").exists());
+}
+
+#[test]
+fn toc_preserves_reading_order_and_links_to_versioned_search_and_show() {
+    let profile = tempfile::tempdir().unwrap();
+    let root = profile.path();
+    let mut db = Library::open(root).unwrap();
+    let pack = root.join("book.quickref");
+    fs::create_dir_all(pack.join("pages")).unwrap();
+    fs::write(
+        pack.join("pages/index.html"),
+        "<h2 id='vectors'>Vectors</h2>",
+    )
+    .unwrap();
+    let symbols = json!([
+        {"name":"Vectors","kind":"Section","target":"index.html#vectors"},
+        {"name":"Appendix","kind":"Page","target":"index.html"}
+    ]);
+    let navigation = json!([
+        {"id":"start","title":"Geometry"},
+        {"id":"chapter","parent":"start","title":"Basics"},
+        {"id":"vectors","parent":"chapter","title":"Vectors","target":"index.html#vectors"},
+        {"id":"appendix","title":"Appendix","target":"index.html"}
+    ]);
+    fs::write(pack.join("symbols.json"), symbols.to_string()).unwrap();
+    fs::write(pack.join("navigation.json"), navigation.to_string()).unwrap();
+    for version in ["1", "2"] {
+        let manifest = json!({"format_version":1,"id":"book","name":"Book","version":version,"attribution":"Example"});
+        fs::write(pack.join("manifest.json"), manifest.to_string()).unwrap();
+        db.import(&pack).unwrap();
+        let args = ["toc", "book", "--version", version];
+        let toc = json(root, &args);
+        if version == "1" {
+            assert_eq!(toc, json(root, &["toc", "book"]));
+        }
+        let hits = json(
+            root,
+            &[
+                "search",
+                "geometry basics vec",
+                "--source",
+                "book",
+                "--version",
+                version,
+            ],
+        );
+        assert_eq!(hits.as_array().unwrap().len(), 1);
+        let id = hits[0]["id"].as_str().unwrap();
+        let appendix = json(root, &["show", &format!("book@{version}:Appendix")]);
+        assert_eq!(
+            toc,
+            json!([
+                {"id":"start","parent":null,"depth":0,"title":"Geometry","target":null,"symbol_id":null},
+                {"id":"chapter","parent":"start","depth":1,"title":"Basics","target":null,"symbol_id":null},
+                {"id":"vectors","parent":"chapter","depth":2,"title":"Vectors","target":"index.html#vectors","symbol_id":id},
+                {"id":"appendix","parent":null,"depth":0,"title":"Appendix","target":"index.html","symbol_id":appendix["id"]}
+            ])
+        );
+        let page = json(root, &["show", id]);
+        assert_eq!(page["version"], version);
+        assert_eq!(page["fragment"], "vectors");
+        let text = success(cli(root).args(args));
+        assert!(text.starts_with(&format!(
+            "Geometry\n  Basics\n    Vectors  {id}\nAppendix  "
+        )));
+    }
+    let ambiguous = error(root, &["toc", "book", "--json"]);
+    assert!(
+        ambiguous.contains("--version")
+            && ambiguous.contains("book  1")
+            && ambiguous.contains("book  2")
+    );
+    assert!(error(root, &["toc", "book", "--version", "3"]).contains("not found"));
+    assert!(error(root, &["toc", "missing"]).contains("not found"));
+    assert!(db.last_page().unwrap().is_none());
+    assert!(db.picker_recents(None).unwrap().is_empty());
 }
 
 #[test]
@@ -223,7 +301,7 @@ fn help_skill_and_offline_lookups_do_not_create_a_profile() {
     let root = &temp.path().join("absent");
     assert!(success(cli(root).arg("--help")).contains("QUICKREF_HOME"));
     for name in [
-        "list", "search", "show", "discover", "install", "website", "skill",
+        "list", "toc", "search", "show", "discover", "install", "website", "skill",
     ] {
         let help = success(cli(root).args(["help", name]));
         assert!(
@@ -239,6 +317,7 @@ fn help_skill_and_offline_lookups_do_not_create_a_profile() {
     assert_eq!(json(root, &["list"]), json!([]));
     assert_eq!(json(root, &["search", "rotate"]), json!([]));
     assert!(success(cli(root).arg("list")).contains("No installed docsets"));
+    error(root, &["toc", "orbit", "--json"]);
     error(root, &["show", "installed-1"]);
     error(root, &["show", "orbit:rotate"]);
     error(root, &["search", "rotate", "--limit", "0"]);

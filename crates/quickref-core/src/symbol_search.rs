@@ -28,6 +28,34 @@ pub(crate) fn score(name: &str, folded: &str, query: &str, term: &str) -> Option
     match_symbol(name, folded, query, term, |_| {})
 }
 
+/// Direct name matches are already ranked by the picker. For the remaining
+/// symbols, find the longest whole-word query suffix that matches the name.
+/// Return only that suffix for highlighting, never offsets into a parent title.
+pub(crate) fn ancestor_match<'a, 'b>(
+    name: &str,
+    folded: &str,
+    term: &'a str,
+    ancestors: impl Iterator<Item = &'b str> + Clone,
+) -> Option<(i64, &'a str)> {
+    // All name tiers accept subsequences. One backwards pass finds the split
+    // without retrying the fuzzy matcher for every possible prefix.
+    let mut chars = folded.chars().rev();
+    let (at, _) = term
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !chars.any(|n| n == c))?;
+    let (_, suffix) = term[at..].split_once(char::is_whitespace)?;
+    let suffix = suffix.trim_start();
+    let prefix = &term[..term.len() - suffix.len()];
+    if !prefix
+        .split_whitespace()
+        .all(|word| ancestors.clone().any(|title| title.contains(word)))
+    {
+        return None;
+    }
+    score(name, folded, "", suffix).map(|rank| (rank, suffix))
+}
+
 pub(crate) fn ranges(name: &str, query: &str, term: &str) -> Vec<Range<usize>> {
     let folded = name.to_lowercase();
     let mut matches = Vec::new();
@@ -242,6 +270,21 @@ mod tests {
             [0..1, 4..5, 12..13]
         );
         assert_eq!(score("Map", "map", "x", "x"), None);
+    }
+
+    #[test]
+    fn ancestor_terms_require_a_name_suffix_and_never_duplicate_a_direct_match() {
+        let name = "İtem::Écho Test";
+        let folded = name.to_lowercase();
+        let qualified =
+            |term| ancestor_match(name, &folded, term, ["part i", "api basics"].into_iter());
+        let (_, suffix) = qualified("part api  ité te").unwrap();
+        assert_eq!(suffix, "ité te");
+        assert_eq!(ranges(name, suffix, suffix), [0..3, 7..9, 12..15]);
+        assert!(qualified("api basics").is_none());
+        assert!(qualified("part other test").is_none());
+        assert!(qualified("écho test").is_none());
+        assert!(qualified("api").is_none());
     }
 
     #[test]

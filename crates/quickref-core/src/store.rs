@@ -393,7 +393,7 @@ impl Library {
         query: &str,
         scope: Option<(&str, Option<&str>)>,
     ) -> Result<Vec<SymbolMatch>> {
-        if query.len() > 4096 {
+        if query.len() > 4096 || scope.is_some_and(|(id, _)| id.contains(',')) {
             return Ok(vec![]);
         }
         let mut query = query.trim();
@@ -471,7 +471,7 @@ impl Library {
             bindings.push((":slugs", slugs));
         }
         let rows = stmt.query_map(bindings.as_slice(), hit)?;
-        Ok(rows
+        let mut results = rows
             .map(|row| {
                 let hit = row?;
                 let ranges = if term.is_empty() {
@@ -481,7 +481,78 @@ impl Library {
                 };
                 Ok(SymbolMatch { hit, ranges })
             })
-            .collect::<rusqlite::Result<_>>()?)
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        results.extend(self.ancestor_matches(
+            &term,
+            slug.or(slugs.as_deref()),
+            version,
+            PICKER_LIMIT - results.len(),
+        )?);
+        Ok(results)
+    }
+
+    // Only fill unused slots: even a fuzzy name match outranks an ancestor
+    // match. Stream the preorder tree so aliases need no materialized paths.
+    fn ancestor_matches(
+        &self,
+        term: &str,
+        scoped: Option<&str>,
+        version: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<SymbolMatch>> {
+        if limit == 0 || !term.contains(char::is_whitespace) || !self.has_navigation_table()? {
+            return Ok(vec![]);
+        }
+        let mut stmt = self.db.prepare_cached(
+            "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug,n.id,n.parent,n.title,i.folded
+             FROM navigation n JOIN sources s ON s.key=n.source_key
+             LEFT JOIN symbols i ON i.id=n.symbol_id AND i.source_key=s.key
+             WHERE (?1 IS NULL OR instr(',' || ?1 || ',', ',' || s.slug || ',') > 0)
+               AND (?2 IS NULL OR s.version=?2)
+             ORDER BY n.source_key,n.position",
+        )?;
+        let mut rows = stmt.query(params![scoped, version])?;
+        let mut path: Vec<(String, String)> = Vec::new();
+        let mut best: Vec<(i64, Hit, &str)> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let text = |column: usize| -> rusqlite::Result<_> {
+                Ok(row.get_ref(column)?.as_str_or_null()?)
+            };
+            let parent = text(7)?;
+            while path
+                .last()
+                .is_some_and(|(id, _)| Some(id.as_str()) != parent)
+            {
+                path.pop();
+            }
+            if !path.is_empty()
+                && let (Some(name), Some(folded)) = (text(3)?, text(9)?)
+                && let Some((rank, suffix)) = symbol_search::ancestor_match(
+                    name,
+                    folded,
+                    term,
+                    path.iter().map(|(_, title)| title.as_str()),
+                )
+            {
+                // Keep publisher order on ties and show each destination once.
+                let at = best.partition_point(|(score, _, _)| *score <= rank);
+                if at < limit {
+                    let hit = hit(row)?;
+                    if !best.iter().any(|(_, other, _)| hit.id == other.id) {
+                        best.insert(at, (rank, hit, suffix));
+                        best.truncate(limit);
+                    }
+                }
+            }
+            path.push((row.get(6)?, row.get::<_, String>(8)?.to_lowercase()));
+        }
+        Ok(best
+            .into_iter()
+            .map(|(_, hit, suffix)| SymbolMatch {
+                ranges: symbol_search::ranges(&hit.name, suffix, suffix),
+                hit,
+            })
+            .collect())
     }
 
     pub fn remember_offset(&self, block: usize, pixels: f32) -> Result<()> {
@@ -665,10 +736,16 @@ impl Library {
             FROM symbols i JOIN sources s ON s.key=i.source_key
             WHERE (?2 IS NULL OR instr(',' || ?2 || ',', ',' || s.slug || ',') > 0)
               AND (?3 IS NULL OR s.version=?3) AND rank IS NOT NULL
-            ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT 40",
+            ORDER BY rank, length(i.name), i.folded, s.slug, s.version, i.id LIMIT ?4",
         )?;
-        let rows = stmt.query_map(params![term, scoped, version], hit)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let rows = stmt.query_map(params![term, scoped, version, PICKER_LIMIT as i64], hit)?;
+        let mut results = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        results.extend(
+            self.ancestor_matches(term, scoped, version, PICKER_LIMIT - results.len())?
+                .into_iter()
+                .map(|m| m.hit),
+        );
+        Ok(results)
     }
 
     /// Browse one installed version in case-folded name order, with stable ties.

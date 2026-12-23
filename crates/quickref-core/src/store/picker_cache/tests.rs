@@ -147,3 +147,60 @@ fn change_during_warmup_discards_the_old_snapshot() {
     let hits = cache.search_if_ready(&fresh, "new", None).unwrap().unwrap();
     assert_eq!(hits[0].hit.name, "New");
 }
+
+#[test]
+fn ancestor_matches_fill_remaining_slots_once_in_cached_and_scoped_search() {
+    let profile = tempfile::tempdir().unwrap();
+    let writer = Library::open(profile.path()).unwrap();
+    writer
+        .db
+        .execute_batch(
+            "INSERT INTO sources VALUES (1,'book','Book','1','test','pack');
+         INSERT INTO symbols(id,source_key,name,folded,kind,page) VALUES
+         (1,1,'Geometry Vectors','geometry vectors','Page','direct.html'),
+         (2,1,'Vectors','vectors','Page','child.html'),
+         (3,1,'Vectors','vectors','Page','sibling.html');
+         INSERT INTO navigation(source_key,position,id,parent,title,symbol_id) VALUES
+         (1,0,'root',NULL,'Geometry',NULL),
+         (1,1,'direct','root','Direct',1),
+         (1,2,'child','root','Child',2),
+         (1,3,'alias','root','Alias',2),
+         (1,4,'sibling',NULL,'Other chapter',3);",
+        )
+        .unwrap();
+    let reader = Library::open_read_only(profile.path()).unwrap().unwrap();
+    let mut cache = PickerCache::default();
+    let query = "Geometry vec";
+    for edit in ["Geometry", "Geometry v", query] {
+        compare(&mut cache, &reader, edit, None);
+    }
+    let hits = cache
+        .search_if_ready(&reader, query, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].hit.id, "installed-1");
+    assert_eq!(hits[1].hit.id, "installed-2");
+    assert_eq!(hits[1].ranges, [0..3]);
+    assert_eq!(reader.search("book:Geometry vec", None).unwrap().len(), 2);
+    assert_eq!(reader.search_version(query, "book", "1").unwrap().len(), 2);
+    assert!(
+        reader
+            .search_version(query, "book", "2")
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        reader
+            .search_picker("book:Geometry vec", None)
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(
+        reader
+            .search_picker_in(query, Some(("other,book", None)))
+            .unwrap()
+            .is_empty()
+    );
+}

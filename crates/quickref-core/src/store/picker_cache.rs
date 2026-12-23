@@ -124,14 +124,21 @@ impl PickerCache {
             "SELECT i.id,s.name,s.version,i.name,i.kind,s.slug
              FROM symbols i JOIN sources s ON i.source_key=s.key WHERE i.id=?1",
         )?;
-        ids.into_iter()
+        let mut results = ids
+            .into_iter()
             .map(|id| {
                 let hit = stmt.query_row([id], hit)?;
                 let ranges = symbol_search::ranges(&hit.name, query, &term);
                 Ok(SymbolMatch { hit, ranges })
             })
-            .collect::<Result<Vec<_>>>()
-            .map(Some)
+            .collect::<Result<Vec<_>>>()?;
+        results.extend(library.ancestor_matches(
+            &term,
+            None,
+            None,
+            PICKER_LIMIT - results.len(),
+        )?);
+        Ok(Some(results))
     }
 }
 

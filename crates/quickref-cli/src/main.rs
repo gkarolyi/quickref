@@ -124,6 +124,7 @@ fn run(args: &ArgMatches) -> Result<String> {
                 )
             })
         }
+        "toc" => toc(&root, arg("source").unwrap(), arg("version"), json),
         "search" => {
             let query = arg("query").unwrap();
             if query.trim().is_empty() || query.len() > 4096 {
@@ -163,6 +164,73 @@ fn run(args: &ArgMatches) -> Result<String> {
         }
         _ => unreachable!("unknown subcommand"),
     }
+}
+
+#[derive(Serialize)]
+struct TocEntry<'a> {
+    id: &'a str,
+    parent: Option<&'a str>,
+    depth: usize,
+    title: &'a str,
+    target: Option<&'a str>,
+    symbol_id: Option<String>,
+}
+
+fn toc(root: &Path, id: &str, version: Option<&str>, json: bool) -> Result<String> {
+    let db =
+        Library::open_read_only(root)?.ok_or("No installed docsets. Try quickref-cli discover.")?;
+    let sources: Vec<_> = db
+        .sources()?
+        .into_iter()
+        .filter(|s| s.id == id && version.is_none_or(|v| s.version == v))
+        .collect();
+    let selected = match sources.as_slice() {
+        [] => {
+            return Err(
+                format!("Installed docset not found: {id}. Check quickref-cli list.").into(),
+            );
+        }
+        [only] => only,
+        _ => {
+            return Err(format!(
+                "Ambiguous source {id}. Retry toc with --version:\n{}",
+                rows(&sources, "", source)
+            )
+            .into());
+        }
+    };
+    let nodes = db.navigation(id, &selected.version)?;
+    let mut path = Vec::new();
+    let mut entries = Vec::with_capacity(nodes.len());
+    for node in &nodes {
+        let parent = node.parent.as_deref();
+        while !path.is_empty() && path.last().copied() != parent {
+            path.pop();
+        }
+        entries.push(TocEntry {
+            id: &node.id,
+            parent,
+            depth: path.len(),
+            title: &node.title,
+            target: node.target.as_deref(),
+            symbol_id: node.symbol_id.map(|id| format!("installed-{id}")),
+        });
+        path.push(node.id.as_str());
+    }
+    output(json, &entries, || {
+        rows(
+            &entries,
+            "No table of contents. Try quickref-cli search.",
+            |entry| {
+                let mut line = "  ".repeat(entry.depth) + entry.title;
+                if let Some(link) = entry.symbol_id.as_deref().or(entry.target) {
+                    line.push_str("  ");
+                    line.push_str(link);
+                }
+                line
+            },
+        )
+    })
 }
 
 #[derive(Serialize)]

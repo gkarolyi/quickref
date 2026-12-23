@@ -14,7 +14,7 @@ pub fn cli() -> Command {
         .arg(Arg::new("json").long("json").global(true).action(ArgAction::SetTrue)
             .help("Write one JSON value to stdout instead of human-readable text"))
         .after_help("Profile: QUICKREF_HOME, then QUICKREF_GPUI_HOME, then ~/.quickref-gpui.\n\
-            list, search and show work offline and do not change your reading history.\n\
+            list, toc, search and show work offline and do not change your reading history.\n\
             discover, install and website may access the network.\n\
             Errors go to stderr with a nonzero exit.\n\n\
             Examples:\n  quickref-cli list\n  quickref-cli search 'HashMap' --json\n  quickref-cli help show")
@@ -23,10 +23,20 @@ pub fn cli() -> Command {
             .after_help("Use an ID with search --source. JSON returns an array with id, version, name\n\
                 and attribution; an empty library returns [].\n\n\
                 Examples:\n  quickref-cli list\n  QUICKREF_HOME=./profile quickref-cli list --json"))
+        .subcommand(Command::new("toc")
+            .about("Browse an installed docset's table of contents in reading order (offline)")
+            .arg(value("source").value_name("SOURCE").required(true)
+                .help("Exact installed source ID from list"))
+            .arg(value("version").long("version").value_name("VERSION")
+                .help("Exact installed version; required if several versions are installed"))
+            .after_help("JSON returns an array in preorder, with id, parent (null for roots), depth, title,\n\
+                target and symbol_id. Use non-null symbol_id values with show. A docset without\n\
+                a table of contents returns [].\n\n\
+                Examples:\n  quickref-cli toc book\n  quickref-cli toc book --version 1 --json"))
         .subcommand(Command::new("search")
             .about("Rank installed symbols and print references and IDs for show (offline)")
             .arg(value("query").value_name("QUERY").required(true)
-                .help("Symbol or fuzzy query, optionally prefixed by source: (up to 4096 bytes)"))
+                .help("Symbol or fuzzy query; try 'chapter symbol' for books. Optional source: prefix (up to 4096 bytes)"))
             .arg(value("source").long("source").value_name("ID")
                 .help("Exact ID from list; treats colons in QUERY literally"))
             .arg(value("version").long("version").requires("source").value_name("VERSION")
@@ -41,7 +51,7 @@ pub fn cli() -> Command {
         .subcommand(Command::new("show")
             .about("Read an installed symbol's full page as plain text (offline)")
             .arg(value("id").value_name("REFERENCE_OR_ID").required(true)
-                .help("SOURCE[@VERSION]:SYMBOL or an installed-N ID from search"))
+                .help("SOURCE[@VERSION]:SYMBOL or an installed-N ID from search or toc"))
             .arg(Arg::new("no-pager").long("no-pager").action(ArgAction::SetTrue)
                 .help("Print directly instead of paging long pages ($PAGER, default: less -FX)"))
             .after_help("Use the source ID from list and the exact, case-sensitive symbol name. Only the\n\
