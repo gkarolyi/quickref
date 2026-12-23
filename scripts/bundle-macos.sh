@@ -16,6 +16,8 @@ if [[ -e "$app" || -L "$app" ]]; then
 fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$binary" "$app/Contents/MacOS/quickref"
+cli="$app/Contents/MacOS/quickref-cli"
+install -m 755 "$(dirname "$binary")/quickref-cli" "$cli"
 install -m 644 "$(dirname "$0")/../assets/app-icon.icns" "$app/Contents/Resources/QuickRef.icns"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -43,5 +45,8 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 plutil -lint "$app/Contents/Info.plist"
+# Sign nested executables before sealing the enclosing bundle.
+codesign --force --sign - "$cli"
+codesign --verify --strict "$cli"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
