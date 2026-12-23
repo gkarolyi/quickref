@@ -4807,6 +4807,7 @@ dependencies = [
  "gpui",
  "gpui-base",
  "gpui_platform",
+ "percent-encoding",
  "quickref-core",
  "regex",
  "scraper",

@@ -1,5 +1,7 @@
 mod document;
+mod quicklink;
 pub use document::Block;
+pub use quicklink::Quicklink;
 use quickref_core::{DocumentLink, Hit, Library, LocalTarget, Source, SymbolMatch};
 use std::path::{Path, PathBuf};
 
@@ -556,6 +558,17 @@ impl Session {
             self.db.remember_picker_scope(source)?;
             self.preferred_scope = Some(source.clone());
         }
+        self.set_picker(source, query, results, recent_count);
+        Ok(())
+    }
+
+    fn set_picker(
+        &mut self,
+        source: Option<Source>,
+        query: String,
+        results: Vec<SymbolMatch>,
+        recent_count: usize,
+    ) {
         self.picker = Some(Picker {
             #[cfg(feature = "desktop")]
             lookup: None,
@@ -570,7 +583,6 @@ impl Session {
             #[cfg(feature = "desktop")]
             scroll: gpui::ScrollHandle::new(),
         });
-        Ok(())
     }
 
     pub fn choose_scope(&mut self, query: String) {
