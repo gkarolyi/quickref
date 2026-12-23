@@ -925,6 +925,25 @@ mod tests {
             (narrow.height() / 5..narrow.height()).all(|y| narrow.get_pixel(margin, y) == paper)
         );
         narrow.save(output.join("unified.png")).unwrap();
+        window
+            .update(&mut cx, |reader, _, cx| {
+                reader.switch(Screen::Installed);
+                cx.notify();
+            })
+            .unwrap();
+        draw_after_keys(&mut cx, window, "");
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(output.join("cli-settings.png"))
+            .unwrap();
+        window
+            .update(&mut cx, |reader, w, cx| reader.toggle_commands(w, cx))
+            .unwrap();
+        draw_after_keys(&mut cx, window, "c l i");
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(output.join("cli-command.png"))
+            .unwrap();
 
         palette::capture_frames(&mut cx, &output);
         #[cfg(any(target_os = "macos", target_os = "linux"))]

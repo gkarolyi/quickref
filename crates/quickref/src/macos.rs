@@ -1,4 +1,5 @@
 //! Native application commands must remain available even with no open window.
+pub(super) mod cli;
 use super::{Reader, Result, Screen, Session, input};
 use gpui::{
     App, Context, Div, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, Window, actions,

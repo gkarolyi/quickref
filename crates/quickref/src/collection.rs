@@ -176,6 +176,8 @@ impl Reader {
             return self.welcome(cx);
         }
         let sidebar = div()
+            .id("settings-sidebar")
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .flex_none()
@@ -231,19 +233,29 @@ impl Reader {
                 1 => "1 installed version".to_owned(),
                 count => format!("{count} installed versions"),
             }))
-            .child(div().flex_1())
-            .child(
-                div()
-                    .id("return")
-                    .cursor_pointer()
-                    .text_sm()
-                    .text_color(rgb(BLUE))
-                    .child("←  Back to reader")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.switch(Screen::Reader);
-                        cx.notify();
-                    })),
-            );
+            .child(div().flex_1());
+        #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+        let sidebar = sidebar.when(self.unified_titlebar, |d| {
+            d.child(
+                button("install-cli", super::macos::cli::TITLE)
+                    .text_xs()
+                    .text_center()
+                    .mb_2()
+                    .on_click(cx.listener(|_, _, window, cx| super::macos::cli::run(window, cx))),
+            )
+        });
+        let sidebar = sidebar.child(
+            div()
+                .id("return")
+                .cursor_pointer()
+                .text_sm()
+                .text_color(rgb(BLUE))
+                .child("←  Back to reader")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.switch(Screen::Reader);
+                    cx.notify();
+                })),
+        );
         if screen == Screen::Help {
             let modifier = if cfg!(target_os = "macos") {
                 "⌘"
