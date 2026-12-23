@@ -111,12 +111,16 @@ fn run(args: &ArgMatches) -> Result<String> {
     }
 
     let root = profile_dir()?;
+    let styled = || !json && !args.get_flag("plain") && terminal::enabled();
     match command {
         "list" => {
             let sources = Library::open_read_only(&root)?
                 .map(|db| db.sources())
                 .transpose()?
                 .unwrap_or_default();
+            if styled() && !sources.is_empty() {
+                return Ok(terminal::sources(&sources));
+            }
             output(json, &sources, || {
                 rows(
                     &sources,
@@ -140,6 +144,9 @@ fn run(args: &ArgMatches) -> Result<String> {
                 .take(limit.into())
                 .map(|m| Symbol::new(m.hit))
                 .collect();
+            if styled() && !hits.is_empty() {
+                return Ok(terminal::hits(&hits));
+            }
             output(json, &hits, || {
                 rows(
                     &hits,
@@ -153,7 +160,7 @@ fn run(args: &ArgMatches) -> Result<String> {
             arg("id").unwrap(),
             json,
             args.get_flag("markdown"),
-            !json && !args.get_flag("plain") && terminal::enabled(),
+            styled(),
         ),
         "discover" => discover(
             &root,

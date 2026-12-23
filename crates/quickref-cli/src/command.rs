@@ -23,15 +23,19 @@ pub fn cli() -> Command {
             .help("Write one JSON value to stdout instead of human-readable text"))
         .after_help("Profile: QUICKREF_HOME, then QUICKREF_GPUI_HOME, then ~/.quickref-gpui.\n\
             list, search and show work offline and do not change your reading history.\n\
+            These commands use styled output on terminals. Use --plain or NO_COLOR=1 to\n\
+            disable styling. Pipes, redirected files and TERM=dumb use plain text by default.\n\
             discover, install and website may access the network.\n\
             Errors go to stderr with a nonzero exit.\n\n\
             Examples:\n  quickref-cli list\n  quickref-cli search 'HashMap' --json\n  quickref-cli help show")
         .subcommand(Command::new("list")
+            .arg(plain())
             .about("List installed source IDs, versions and names (offline)")
             .after_help("Use an ID with search --source. JSON returns an array with id, version, name\n\
                 and attribution; an empty library returns [].\n\n\
                 Examples:\n  quickref-cli list\n  QUICKREF_HOME=./profile quickref-cli list --json"))
         .subcommand(Command::new("search")
+            .arg(plain())
             .about("Rank installed symbols and print references and IDs for show (offline)")
             .arg(value("query").value_name("QUERY").required(true)
                 .help("Symbol or fuzzy query, optionally prefixed by source: (up to 4096 bytes)"))

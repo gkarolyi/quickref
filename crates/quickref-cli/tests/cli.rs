@@ -31,6 +31,61 @@ fn error(root: &Path, args: &[&str]) -> String {
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 
+#[cfg(target_os = "linux")]
+#[test]
+fn interactive_lookups_style_only_human_output() {
+    use rustix::pty::{self, OpenptFlags};
+    use std::io::Read;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    Library::open(root)
+        .unwrap()
+        .import(&Path::new(FIXTURES).join("rust.quickref"))
+        .unwrap();
+    let tty = |args: &[&str], term: &str, no_color: &str| {
+        let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
+        let master = pty::openpt(flags).unwrap();
+        pty::unlockpt(&master).unwrap();
+        let slave = pty::ioctl_tiocgptpeer(&master, flags).unwrap();
+        let mut child = cli(root)
+            .args(args)
+            .env("TERM", term)
+            .env("NO_COLOR", no_color)
+            .env("PAGER", "")
+            .stdout(slave)
+            .spawn()
+            .unwrap();
+        let mut bytes = vec![];
+        // Linux returns EIO after the last slave descriptor is closed.
+        if let Err(e) = fs::File::from(master).read_to_end(&mut bytes) {
+            assert_eq!(e.raw_os_error(), Some(rustix::io::Errno::IO.raw_os_error()));
+        }
+        assert!(child.wait().unwrap().success());
+        String::from_utf8(bytes).unwrap().replace("\r\n", "\n")
+    };
+    let target = "rust-collections:Entry::or_insert_with";
+    for args in [&["list"][..], &["search", "Entry"], &["show", target]] {
+        let piped = success(cli(root).args(args));
+        assert!(!piped.contains('\x1b'));
+        let styled = tty(args, "xterm", "");
+        assert!(styled.contains("\x1b[1;36m"));
+        assert_eq!(tty(args, "dumb", ""), piped);
+        assert_eq!(tty(args, "xterm", "1"), piped);
+        assert_eq!(tty(&[args, &["--plain"]].concat(), "xterm", ""), piped);
+        let json_args = [args, &["--json"]].concat();
+        assert_eq!(
+            tty(&json_args, "xterm", ""),
+            success(cli(root).args(&json_args))
+        );
+    }
+    for args in [
+        vec!["show", target, "--markdown"],
+        vec!["show", target, "--markdown", "--json"],
+    ] {
+        assert_eq!(tty(&args, "xterm", ""), success(cli(root).args(&args)));
+    }
+}
+
 #[test]
 fn markdown_show_keeps_the_json_contract_and_mixed_languages() {
     let temp = tempfile::tempdir().unwrap();

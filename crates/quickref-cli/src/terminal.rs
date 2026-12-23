@@ -21,6 +21,75 @@ fn field(s: &str) -> String {
     text::terminal(s.to_owned()).replace(['\n', '\t'], " ")
 }
 
+pub fn sources(sources: &[quickref_core::Source]) -> String {
+    columns(
+        ["Source ID", "Version", "Docset"],
+        sources.iter().map(|s| {
+            [
+                format!("{TITLE}{}{RESET}", field(&s.id)),
+                format!("{MUTED}{}{RESET}", field(&s.version)),
+                field(&s.name),
+            ]
+        }),
+        pager::size().0,
+    )
+}
+
+pub fn hits(hits: &[Symbol]) -> String {
+    columns(
+        ["Reference", "Kind", "Source", "ID"],
+        hits.iter().map(|s| {
+            let h = &s.hit;
+            let prefix = s.reference.strip_suffix(&h.name).unwrap_or_default();
+            [
+                format!(
+                    "{MUTED}{}{RESET}{TITLE}{}{RESET}",
+                    field(prefix),
+                    field(&h.name)
+                ),
+                field(&h.kind),
+                format!("{} {}", field(&h.source), field(&h.version)),
+                format!("{MUTED}{}{RESET}", field(&h.id)),
+            ]
+        }),
+        pager::size().0,
+    )
+}
+
+fn columns<const N: usize>(
+    head: [&str; N],
+    rows: impl Iterator<Item = [String; N]>,
+    width: usize,
+) -> String {
+    let mut widths = head.map(display_width);
+    let rows: Vec<_> = rows
+        .inspect(|row| {
+            for (w, value) in widths.iter_mut().zip(row) {
+                *w = (*w).max(display_width(value));
+            }
+        })
+        .collect();
+    let mut out = String::new();
+    if widths.iter().sum::<usize>() + 2 * (N - 1) > width {
+        // Keep long references intact for copying instead of truncating them.
+        for row in rows {
+            let _ = writeln!(out, "{}\n  {}", row[0], row[1..].join(" · "));
+        }
+    } else {
+        let header = head.map(|s| format!("{BOLD}{s}{RESET}"));
+        for row in std::iter::once(header).chain(rows) {
+            for (i, value) in row.iter().enumerate() {
+                out.push_str(value);
+                if i + 1 < N {
+                    out.push_str(&" ".repeat(widths[i] + 2 - display_width(value)));
+                }
+            }
+            out.push('\n');
+        }
+    }
+    out
+}
+
 pub fn page(symbol: &Symbol, location: &str, attribution: &str, markdown: &str) -> String {
     let width = pager::size().0.min(100);
     let mut out = format!(
@@ -168,9 +237,13 @@ fn table<'a>(out: &mut String, events: &mut impl Iterator<Item = Event<'a>>, wid
         }
     }
     let fits = widths.iter().sum::<usize>() + widths.len().saturating_sub(1) * 3 <= width;
+    // Avoid repeating large prose headers for every row on narrow screens.
+    let stack = rows.len() > 1 && rows[0].iter().all(|s| s.len() <= 80);
     for (i, row) in rows.iter().enumerate() {
         if !fits {
-            if i > 0 {
+            if !stack {
+                let _ = writeln!(out, "{}", textwrap::fill(&row.join(" │ "), width));
+            } else if i > 0 {
                 for (label, value) in rows[0].iter().zip(row) {
                     let _ = writeln!(
                         out,
@@ -247,6 +320,16 @@ fn code_block(out: &mut String, lang: &str, code: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn columns_measure_visible_width_and_keep_long_references() {
+        let row = [format!("{TITLE}文{RESET}"), "v1".into()];
+        let wide = columns(["Name", "Version"], [row.clone()].into_iter(), 40);
+        assert!(wide.contains(&format!("{}{RESET}    v1", '文')));
+        let narrow = columns(["Name", "Version"], [row.clone()].into_iter(), 8);
+        assert_eq!(narrow, format!("{}\n  v1\n", row[0]));
+        assert_eq!(field("doc\x1b[2J\nname"), "doc[2J name");
+    }
 
     #[test]
     fn terminal_renders_headings_links_lists_and_highlighted_code() {
