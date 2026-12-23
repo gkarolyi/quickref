@@ -198,13 +198,23 @@ impl Render<'_> {
 }
 
 pub(crate) fn page(dir: &Dir, path: &str) -> Result<String> {
+    render(dir, path, 2 * 1024 * 1024)
+}
+
+/// Navigation needs the reader's surviving anchors and links, not the bytes
+/// of every image referenced by potentially thousands of indexed pages.
+pub(crate) fn metadata(dir: &Dir, path: &str) -> Result<String> {
+    render(dir, path, 0)
+}
+
+fn render(dir: &Dir, path: &str, image_bytes: u64) -> Result<String> {
     let bytes = format::read(dir, path, format::MAX_HTML)?;
     let dom = Html::parse_document(&String::from_utf8_lossy(&bytes));
     let mut render = Render {
         out: String::new(),
         dir,
         page: path,
-        image_bytes: 2 * 1024 * 1024,
+        image_bytes,
         images: 128,
     };
     render.node(dom.tree.root(), 0)?;

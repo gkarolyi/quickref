@@ -54,6 +54,7 @@ A pack is a directory, conventionally ending in `.quickref`, containing:
 ```text
 manifest.json
 symbols.json
+navigation.json  (optional)
 pages/
   index.html
   assets/…
@@ -85,7 +86,7 @@ A target is a relative HTML, HTM, or XHTML path under `pages/` and an optional f
 
 ### Worked example
 
-[`fixtures/orbit.quickref`](../fixtures/orbit.quickref) is both an importable pack and an authoring example. The build command reads `manifest.json`, `pages/`, and `symbols.tsv` (UTF-8, no header, one `name<TAB>kind<TAB>target` per line) and generates `symbols.json` in a new directory. No change to the QuickRef app is needed:
+[`fixtures/orbit.quickref`](../fixtures/orbit.quickref) is both an importable pack and an authoring example. The build command reads `manifest.json`, `pages/`, and `symbols.tsv` (UTF-8, no header, one `name<TAB>kind<TAB>target` per line) and generates `symbols.json` in a new directory. It also validates and copies `navigation.json` when present. No change to the QuickRef app is needed:
 
 ```sh
 mise exec -- cargo run --locked -p quickref-core --bin quickref-pack -- build fixtures/orbit.quickref ./example.quickref
@@ -102,7 +103,28 @@ QuickRef rebuilds imported pages as sanitized HTML and renders them with native 
 
 ### Optional book contents
 
-To provide a **Contents** tree independent of the alphabetical symbol index, include `pages/quickref-book.html` in the pack. Use headings in reading order, with one local link per heading. `h1` starts a part, `h2` a chapter, `h3` a section; deeper levels up to `h6` work too. Destinations are relative to this file. External links do not become tree entries. The contents file itself needs no symbol.
+To give readers a **Contents** tree in reading order, add `navigation.json` beside `symbols.json`. This is an optional part of pack v1. It does not replace the alphabetical symbol index. For example:
+
+```json
+[
+  { "id": "part-1", "title": "I. Foundations" },
+  { "id": "graphs", "parent": "part-1", "title": "1. Graphs", "target": "graphs.html" },
+  { "id": "degrees", "parent": "graphs", "title": "1.1 Degrees", "target": "graphs.html#degrees" },
+  { "id": "trees", "parent": "part-1", "title": "2. Trees", "target": "trees.html" }
+]
+```
+
+- Use a flat UTF-8 JSON array. Give each entry a unique, stable `id` within this pack and a `title`. IDs are case-sensitive. Titles may repeat. Entries with the same parent appear in array order, not alphabetical order.
+- `parent` is another entry's ID. Omit it or use `null` for a root. Parents can appear anywhere in the file; missing parents and cycles are errors.
+- Omit `target` or use `null` for a group. Otherwise use a pack-relative HTML target as in `symbols.json`. The page must exist, and a fragment must match an `id` or `<a name>` retained by the reader. No external URLs, traversal or queries. Multiple entries can point to the same destination.
+- Targets need not have symbols. QuickRef links each destination to the first symbol with the same decoded page and fragment in that installed version. Do not supply symbol IDs in the pack.
+- Limits: 16 MiB for `navigation.json`, 1–50,000 entries, 64 levels, 256 bytes per ID, 500 bytes per title and 8,192 bytes per target. IDs and titles must be nonblank and contain no control characters. Invalid metadata prevents installation.
+
+Use `quickref-cli toc <source-id> --version <version>` to inspect an installed tree. Without a tree, the symbol index still works.
+
+#### Older book packs
+
+If `navigation.json` is absent, QuickRef also recognizes `pages/quickref-book.html` in new and previously installed packs. The older convention uses headings in reading order with one local link per heading, from `h1` through `h6`. Destinations are relative to this file. External links are ignored. The contents file itself needs no symbol.
 
 ```html
 <h1><a href="part-one.html">I. Foundations</a></h1>
@@ -110,4 +132,4 @@ To provide a **Contents** tree independent of the alphabetical symbol index, inc
 <h3><a href="graphs.html#degrees">1.1 Degrees</a></h3>
 ```
 
-The Vertex importer builds this file from the publisher’s table of contents, materializes CSS numbering and indexes named statements. Other sites don’t automatically get a book tree. Standard figures, tables, simple question disclosures and Pandoc math spans are reusable without a tree.
+New website snapshots can include a tree when the importer recognizes the publisher’s navigation. The Vertex importer uses the publisher’s table of contents, materializes CSS numbering and indexes named statements. Standard figures, tables, simple question disclosures and Pandoc math spans are reusable without a tree.

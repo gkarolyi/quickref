@@ -2,6 +2,7 @@ mod archive;
 mod format;
 mod http;
 mod links;
+mod navigation;
 pub mod notation;
 pub mod remote;
 mod render;
@@ -11,6 +12,7 @@ pub mod website;
 
 pub use format::{Manifest, build_pack, validate_pack};
 pub use links::{DocumentLink, LocalTarget};
+pub use navigation::NavigationNode;
 pub use remote::{DEVDOCS, Docset, DocsetVersion};
 pub use store::{BrowsePage, Document, Hit, Library, PickerCache, Source};
 pub use symbol_search::SymbolMatch;

@@ -1,3 +1,4 @@
+mod navigation;
 mod picker_cache;
 pub use picker_cache::PickerCache;
 
@@ -138,7 +139,9 @@ impl Library {
                 opened INTEGER NOT NULL
             );",
         )?;
-        Self::with_connection(root, db)
+        let mut library = Self::with_connection(root, db)?;
+        library.migrate_navigation()?;
+        Ok(library)
     }
 
     /// Open an existing index without creating directories or modifying the schema.
@@ -245,6 +248,10 @@ impl Library {
                 )));
             }
         }
+        let navigation = match pack.navigation {
+            Some(bytes) => crate::navigation::validate(&bytes, &snapshot)?,
+            None => crate::navigation::legacy(&snapshot),
+        };
         indexing();
         let tx = self.db.transaction()?;
         if tx.execute("INSERT INTO sources(slug,name,version,attribution,folder) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(slug,version) DO NOTHING", params![source.id, source.name, source.version, source.attribution, folder])? == 0 {
@@ -273,6 +280,7 @@ impl Library {
                 ])?;
             }
         }
+        navigation::insert(&tx, key, navigation)?;
         // Keep the finished content before publishing the index. A failed
         // commit leaves no visible source and discards the unreferenced copy.
         let dest = temp.keep();
@@ -699,12 +707,7 @@ impl Library {
             "SELECT s.key,s.folder,i.page,i.fragment,s.attribution FROM symbols i JOIN sources s ON s.key=i.source_key WHERE i.id=?1",
             [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?.ok_or_else(|| invalid("Installed symbol not found"))?;
         let (page, fragment, active) = if let Some(target) = target {
-            let path = if Path::new(&target.path)
-                .extension()
-                .and_then(|s| s.to_str())
-                .is_some_and(|ext| {
-                    ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm")
-                }) {
+            let path = if format::html_page(&target.path) {
                 target.path
             } else {
                 // DevDocs exports extensionless page keys and installs them as .html files.

@@ -1,4 +1,4 @@
-use crate::{Result, at, invalid};
+use crate::{Result, at, invalid, navigation};
 use cap_std::{ambient_authority, fs::Dir};
 use rusqlite::{Connection, OpenFlags, PrepFlags, config::DbConfig, limits::Limit};
 use serde::{Deserialize, Serialize};
@@ -37,13 +37,14 @@ pub(crate) struct IndexedSymbol {
 pub(crate) struct Pack {
     pub manifest: Manifest,
     pub symbols: Vec<IndexedSymbol>,
+    pub navigation: Option<Vec<u8>>,
 }
 
 fn open(path: &Path) -> Result<Dir> {
     at(path, Dir::open_ambient_dir(path, ambient_authority()))
 }
 
-fn label(value: &str, max: usize) -> bool {
+pub(crate) fn label(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
@@ -167,6 +168,15 @@ fn documents(root: &Dir, path: &str) -> Result<Dir> {
     at(path, root.open_dir(path))
 }
 
+pub(crate) fn html_page(path: &str) -> bool {
+    matches!(
+        path.rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase())
+            .as_deref(),
+        Some("html" | "htm" | "xhtml")
+    )
+}
+
 fn index(symbols: Vec<Symbol>, pages: &Dir) -> Result<Vec<IndexedSymbol>> {
     if symbols.is_empty() || symbols.len() > MAX_SYMBOLS {
         return Err(invalid(format!(
@@ -191,12 +201,7 @@ fn index(symbols: Vec<Symbol>, pages: &Dir) -> Result<Vec<IndexedSymbol>> {
             let page = decode(raw)
                 .filter(|s| safe_path(s) && !raw.contains('?'))
                 .ok_or_else(|| fail("unsafe relative page path"))?;
-            if !matches!(
-                page.rsplit_once('.')
-                    .map(|(_, ext)| ext.to_ascii_lowercase())
-                    .as_deref(),
-                Some("html" | "htm" | "xhtml")
-            ) {
+            if !html_page(&page) {
                 return Err(fail("target is not an HTML page"));
             }
             let fragment = fragment
@@ -373,6 +378,11 @@ pub(crate) fn load(path: &Path) -> Result<(Pack, Dir)> {
         Pack {
             manifest,
             symbols: index(symbols, &pages)?,
+            navigation: if is_dash {
+                None
+            } else {
+                navigation::read(&root)?
+            },
         },
         pages,
     ))
@@ -440,7 +450,11 @@ pub(crate) fn copy_pages(dir: &Dir, destination: &Path) -> Result<()> {
 pub fn validate_pack(path: &Path) -> Result<Manifest> {
     let (pack, pages) = load(path)?;
     let temp = at(path, tempfile::tempdir())?;
-    copy_pages(&pages, &temp.path().join("pages"))?;
+    let staged = temp.path().join("pages");
+    copy_pages(&pages, &staged)?;
+    if let Some(bytes) = pack.navigation {
+        navigation::validate(&bytes, &open(&staged)?)?;
+    }
     Ok(pack.manifest)
 }
 
@@ -490,13 +504,22 @@ pub fn build_pack(source: &Path, output: &Path) -> Result<Manifest> {
     let temp = at(output, tempfile::tempdir())?;
     let staged = temp.path().join("pages");
     copy_pages(&pages, &staged)?;
-    index(symbols, &open(&staged)?)?;
+    let snapshot = open(&staged)?;
+    index(symbols, &snapshot)?;
+    let navigation = navigation::read(&dir)?;
+    if let Some(bytes) = &navigation {
+        navigation::validate(bytes, &snapshot)?;
+    }
     if !parent.is_dir() {
         return Err(invalid("Output parent directory does not exist"));
     }
     at(output, fs::create_dir(output))?;
     let result = (|| {
-        copy_pages(&open(&staged)?, &output.join("pages"))?;
+        copy_pages(&snapshot, &output.join("pages"))?;
+        if let Some(bytes) = navigation {
+            let file = output.join("navigation.json");
+            at(&file, fs::write(&file, bytes))?;
+        }
         let file = output.join("manifest.json");
         at(
             &file,
