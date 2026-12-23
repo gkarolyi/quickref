@@ -24,6 +24,7 @@ Paste a page URL, preview it, then check the source ID, name, snapshot version a
 | `https://api.rubyonrails.org/` | Rails API classes, modules and methods. The publisher's search index supplies page URLs without executing JavaScript. |
 | `https://guides.rubyonrails.org/` | Rails guides and their sections. |
 | `https://actualbudget.org/docs/` | Guides and API sections, including `getBudgetMonths`. |
+| `https://vertex.degree/` | Mikhail Lavrov’s [Start Doing Graph Theory](https://vertex.degree/) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Start at the root for the full contents tree. Search `Handshake lemma` or `Polyhedra`. |
 
 Other sites use page titles, headings and definition terms. This is symbol search, not a full-text index. For a site, use an origin and path that contain the start page, e.g. `https://example.org/docs/`, not an entire domain unless necessary. The crawler follows in-scope links and can also fetch publisher indexes and same-origin images outside that path. For Go, package/module scope comes from the pinned publisher URL; external dependencies and `internal` subtrees aren't recursively imported. Specify an older release in the **URL** to download it. Editing the version field only changes the local label. A `snapshot-…` default identifies the seed response, not a digest of every child page. Reimport with a distinct version label to keep both copies. No automatic refresh.
 
@@ -98,3 +99,15 @@ QuickRef supports a standard `searchIndex` table and the [legacy ZDash layout us
 ### Native reader
 
 QuickRef rebuilds imported pages as sanitized HTML and renders them with native controls. It strips scripts, imported styles, interactive widgets, and remote image sources, and embeds bounded local PNG, JPEG, GIF, and WebP images resolved inside the installed copy. Validated relative links stay inside the same installation. An explicit HTTP(S) link opens in the system browser only when activated. See [reader behavior and limits](native-reader.md).
+
+### Optional book contents
+
+To provide a **Contents** tree independent of the alphabetical symbol index, include `pages/quickref-book.html` in the pack. Use headings in reading order, with one local link per heading. `h1` starts a part, `h2` a chapter, `h3` a section; deeper levels up to `h6` work too. Destinations are relative to this file. External links do not become tree entries. The contents file itself needs no symbol.
+
+```html
+<h1><a href="part-one.html">I. Foundations</a></h1>
+<h2><a href="graphs.html">1. Graphs</a></h2>
+<h3><a href="graphs.html#degrees">1.1 Degrees</a></h3>
+```
+
+The Vertex importer builds this file from the publisher’s table of contents, materializes CSS numbering and indexes named statements. Other sites don’t automatically get a book tree. Standard figures, tables, simple question disclosures and Pandoc math spans are reusable without a tree.

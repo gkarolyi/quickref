@@ -18,9 +18,26 @@ Use Ctrl/Cmd with minus and plus to change the reader size (12–24 px). Press C
 
 Hover an outline symbol or a linked token in code or simple prose for a local excerpt. Previews do not open external links or change history. Complex rich HTML remains with the HTML renderer. The original examples in `fixtures/fidelity.quickref` exercise Go, Python, MDN, PostgreSQL and Rails markup through the offline importer.
 
+### Books and mathematics
+
+For a [book pack](packs.md#optional-book-contents), use **Contents** for reading order and **On this page** for the current document’s symbols. Click the arrow to expand a part or chapter, or the title to navigate. Click a figure panel to enlarge it, a question to reveal its answer, or scroll horizontally inside a wide table. A link into a grouped figure lands on that group.
+
+Pandoc `span.math.inline` and `span.math.display` carry TeX as text. The reader typesets supported formulas locally with Mathra and rasterizes only its generated output. Simple expressions, unsupported commands and expressions over the rendering budget use a text representation. Find and CLI output use text rather than image pixels. This does not execute the site’s MathJax, download fonts, enable arbitrary SVG or implement a complete TeX environment.
+
 ## Offline verification
 
 Run `mise run check` for core and simulated GPUI interaction tests. `mise run render` additionally writes `artifacts/gpui/` captures for the reader, picker, recents, anchors, history, Settings, onboarding, discovery, import, and Find. Opening the picker leaves the lower half of the document unchanged. Back restores the document and sidebar pixel for pixel, and closing Settings restores the earlier reader frame. The narrow `unified.png` layout reserves room for native controls but cannot verify AppKit. Pointer tests use GPUI debug selectors, not hard-coded positions or accessibility names.
+
+To check a real book separately, use a dedicated `QUICKREF_HOME` with an already installed snapshot (these commands update history). Set `QUICKREF_BOOK_SYMBOL` to a numeric ID from `quickref-cli search`, without `installed-`. For Vertex use the chapter “4. The Degree of a Vertex”. The first test follows every contents entry and returns; the second captures the actual reader after clicking the question above Figure 4.1. Neither test downloads anything.
+
+```bash
+mise exec -- cargo test --frozen -p quickref --features ui-tests --lib check_installed_book_destinations -- --ignored --nocapture
+unset DISPLAY WAYLAND_DISPLAY
+export QUICKREF_CAPTURES="book-figure|$QUICKREF_BOOK_SYMBOL|Three hypercube|-1|0|open"
+mise exec -- cargo test --frozen -p quickref --features ui-tests --bin quickref capture_book -- --ignored --nocapture
+```
+
+Each line in `QUICKREF_CAPTURES` is `filename stem|symbol ID or exact name|text landmark|block offset|pixel inset|open`. Trailing fields are optional. Captures go to `artifacts/gpui/`.
 
 ## Search latency
 
