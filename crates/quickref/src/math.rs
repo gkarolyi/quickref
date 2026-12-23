@@ -165,8 +165,10 @@ mod raster {
                 }).clone()
             }) else { return fallback(); };
             budget = budget.saturating_sub(f.src.len());
-            let br = if display { "<br>" } else { "" };
-            format!(r#"{br}<img src="data:image/png;base64,{}" width="{}" height="{}" alt="{}" align="middle">{br}"#, f.src, (f.width*scale).ceil(), (f.height*scale).ceil(), escape(&decode(&c[3])))
+            // GPUI Base interprets a direct <img> child as a standalone block.
+            // Keep inline images in the surrounding text run, even at line start.
+            let (start, end) = if display { ("<br>", "<br>") } else { ("<span>&#8288;", "&#8288;</span>") };
+            format!(r#"{start}<img src="data:image/png;base64,{}" width="{}" height="{}" alt="{}" align="middle">{end}"#, f.src, (f.width*scale).ceil(), (f.height*scale).ceil(), escape(&decode(&c[3])))
         }).into_owned()
     }
 }

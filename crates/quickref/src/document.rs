@@ -120,7 +120,17 @@ fn collect(node: ElementRef<'_>, blocks: &mut Vec<Block>, anchors: &mut Anchors)
             continue;
         };
         let start = text.len();
-        text.push_str(part);
+        // Source line wraps aren't hard breaks in HTML. Keep the native
+        // heading and linked-prose paths consistent with the rich renderer.
+        if matches!(
+            tag,
+            "p" | "dt" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "figcaption"
+        ) && part.contains('\n')
+        {
+            text.push_str(&part.replace('\n', " "));
+        } else {
+            text.push_str(part);
+        }
         if matches!(tag, "p" | "dt")
             && child
                 .ancestors()
@@ -195,6 +205,14 @@ mod tests {
         assert_eq!(blocks[0].language.as_deref(), Some("sh"));
         assert_eq!(blocks[1].language.as_deref(), Some("rust"));
         assert_eq!(blocks[2].language, None);
+    }
+
+    #[test]
+    fn book_prose_reflows_without_changing_code_or_link_ranges() {
+        let (blocks, _) = parse("<h2>The purpose of\nthis chapter</h2><p>See\n<a href='p.html'>Chapter\n2</a></p><pre>x\ny</pre>", "").unwrap();
+        assert_eq!(blocks[0].text, "The purpose of this chapter");
+        assert_eq!(&blocks[1].text[blocks[1].links[0].0.clone()], "Chapter 2");
+        assert_eq!(blocks[2].text, "x\ny");
     }
 
     #[test]
