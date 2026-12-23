@@ -1,5 +1,6 @@
 mod command;
 mod pager;
+mod section;
 mod terminal;
 mod text;
 mod website;
@@ -214,7 +215,10 @@ fn resolve(db: &Library, target: &str) -> Result<String> {
 fn show(root: &Path, target: &str, json: bool, markdown: bool, styled: bool) -> Result<String> {
     let db =
         Library::open_read_only(root)?.ok_or("No installed docsets. Try quickref-cli discover.")?;
-    let doc = db.document(&resolve(&db, target)?, None)?;
+    let mut doc = db.document(&resolve(&db, target)?, None)?;
+    if let Some(html) = section::select(&doc) {
+        doc.html = html;
+    }
     let hit = doc.linked_symbol.ok_or("Installed symbol not found")?;
     if styled
         && !markdown

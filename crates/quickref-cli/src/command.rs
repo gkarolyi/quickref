@@ -51,7 +51,7 @@ pub fn cli() -> Command {
                 Search again after an older desktop changes the library.\n\n\
                 Examples:\n  quickref-cli search 'rust:HashMap' --limit 5\n  quickref-cli search 'HashMap::get' --source rust-collections --version 1.85.0 --json"))
         .subcommand(Command::new("show")
-            .about("Read a full page with terminal formatting, plain text or Markdown (offline)")
+            .about("Read a symbol's documentation as terminal text, plain text or Markdown (offline)")
             .arg(plain().conflicts_with("markdown"))
             .arg(Arg::new("markdown").long("markdown").action(ArgAction::SetTrue)
                 .help("Print Markdown with language-tagged code fences; with --json, add a markdown field"))
@@ -63,7 +63,8 @@ pub fn cli() -> Command {
                 first colon separates them. If several entries match, show lists candidates on\n\
                 stderr. Specify a version or use the installed ID for a particular overload.\n\n\
                 Paging applies only to terminal text. Press q to quit less. Set PAGER='' to disable.\n\n\
-                One page may cover multiple symbols. JSON includes the search fields (id, reference,\n\
+            Show the indexed section and its subsections, or the page when no reliable section\n\
+            is available. JSON includes the search fields (id, reference,\n\
                 source_id), path, fragment (or null), attribution and text. If an older desktop\n\
                 changed the library, search again: a reused ID can point to a different symbol.\n\n\
             Examples:\n  quickref-cli show 'rust:HashMap::entry' --markdown\n  quickref-cli show 'python@3.13:dict.get' --markdown --json\n  quickref-cli show installed-42"))

@@ -105,10 +105,17 @@ fn markdown_show_keeps_the_json_contract_and_mixed_languages() {
         format!("{md}\n")
     );
     assert!(md.contains("```rust\npub fn or_insert_with<F: FnOnce() -> V>(\n    self,"));
-    assert!(md.contains("```bash\n"));
-    assert!(md.contains("[HashMap::entry](map.html#entry)"));
+    assert!(!md.contains("Entry::and") && !md.contains("map.html#entry"));
+    assert!(
+        !plain["text"]
+            .as_str()
+            .unwrap()
+            .contains("Entry::and_modify")
+    );
+    let entry = success(cli(root).args(["show", "rust-collections:Entry", "--markdown"]));
+    assert!(entry.contains("```bash\n") && entry.contains("[HashMap::entry](map.html#entry)"));
     let page = success(cli(root).args(["show", "rust-collections:HashMap", "--markdown"]));
-    assert!(page.starts_with("# std::collections\n\n## HashMap\n"));
+    assert!(page.starts_with("## HashMap\n") && page.contains("## HashMap::new"));
     assert!(page.contains("`Eq` and `Hash`"));
     assert!(page.contains("* Read a value with [get](#get)."));
     assert!(page.contains("| Method") && page.contains("| Missing key"));
@@ -182,6 +189,11 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     assert_eq!(doc, json(root, &["show", "orbit@1.2.0:rotate"]));
     let entry = json(root, &["show", "rust-collections:HashMap::entry"]);
     assert_eq!(entry["fragment"], "entry");
+    let section = entry["text"].as_str().unwrap();
+    assert!(
+        section.starts_with("HashMap::entry") && section.contains("Choosing an update strategy")
+    );
+    assert!(!section.contains("pub fn get<"));
     for reference in [
         "rust:HashMap::entry",
         "orbit:Rotate",
@@ -200,6 +212,7 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     let text = doc["text"].as_str().unwrap();
     assert!(text.contains("let east = Vec2(1, 0)\nlet north = rotate(east, π / 2)"));
     assert!(!text.contains("<pre>") && !text.contains("base64"));
+    assert!(!text.contains("rotateAxis"));
     let human = success(cli(root).args(["show", id]));
     assert!(human.contains("#rotate(angle)") && human.contains(text));
     assert!(db.last_page().unwrap().is_none());
