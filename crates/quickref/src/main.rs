@@ -653,6 +653,7 @@ mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
 
+    mod book;
     mod palette;
     mod scale;
 
