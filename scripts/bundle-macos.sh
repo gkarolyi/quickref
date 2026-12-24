@@ -16,6 +16,8 @@ if [[ -e "$app" || -L "$app" ]]; then
 fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$binary" "$app/Contents/MacOS/quickref"
+cli="$app/Contents/MacOS/quickref-cli"
+install -m 755 "$(dirname "$binary")/quickref-cli" "$cli"
 install -m 644 "$(dirname "$0")/../assets/app-icon.icns" "$app/Contents/Resources/QuickRef.icns"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,6 +32,12 @@ cat > "$app/Contents/Info.plist" <<EOF
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>QuickRef</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>org.quickref.native</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>CFBundleURLSchemes</key><array><string>quickref</string></array>
+    </dict></array>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -37,5 +45,8 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 plutil -lint "$app/Contents/Info.plist"
+# Sign nested executables before sealing the enclosing bundle.
+codesign --force --sign - "$cli"
+codesign --verify --strict "$cli"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

@@ -4,13 +4,21 @@ use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
     hotkey::{Code, HotKey, Modifiers},
 };
-use gpui::{App, Context, Entity, Task, Window, WindowHandle};
+use gpui::{App, Context, Task, Window};
+
+// A macOS app can outlive every reader window. Keep the registration and
+// foreground listener alive until the app exits, not just until the first close.
+struct Registration {
+    _manager: GlobalHotKeyManager,
+    _listener: Task<()>,
+}
+impl gpui::Global for Registration {}
 
 fn shortcut() -> HotKey {
     HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space)
 }
 
-pub(super) fn install(reader: &Entity<Reader>, window: &Window, cx: &App) {
+pub(super) fn install(cx: &mut App) {
     if std::env::var("QUICKREF_DISABLE_GLOBAL_SHORTCUT").as_deref() == Ok("1") {
         return;
     }
@@ -18,9 +26,6 @@ pub(super) fn install(reader: &Entity<Reader>, window: &Window, cx: &App) {
     if cx.compositor_name() != "X11" {
         return;
     }
-    let Some(handle) = window.window_handle().downcast::<Reader>() else {
-        return;
-    };
     let (tx, rx) = mpsc::unbounded();
     // The native callback may run on the X11 thread. Only GPUI's foreground task touches the UI.
     GlobalHotKeyEvent::set_event_handler(Some(move |event| {
@@ -32,28 +37,34 @@ pub(super) fn install(reader: &Entity<Reader>, window: &Window, cx: &App) {
     });
     match manager {
         Ok(manager) => {
-            let task = listen(handle, rx, cx);
-            cx.observe_release(reader, move |_, _| drop((manager, task)))
-                .detach();
+            cx.set_global(Registration {
+                _manager: manager,
+                _listener: listen(rx, cx),
+            });
         }
         Err(error) => eprintln!("QuickRef: cannot register Ctrl+Alt+Space: {error}"),
     }
 }
 
-fn listen(
-    handle: WindowHandle<Reader>,
-    mut events: mpsc::UnboundedReceiver<GlobalHotKeyEvent>,
-    cx: &App,
-) -> Task<()> {
+fn listen(mut events: mpsc::UnboundedReceiver<GlobalHotKeyEvent>, cx: &App) -> Task<()> {
     let id = shortcut().id();
     cx.spawn(async move |cx| {
         while let Some(event) = events.next().await {
             if event.id != id || event.state != HotKeyState::Pressed {
                 continue;
             }
-            if handle.update(cx, summon).is_err() {
-                break;
-            }
+            cx.update(|cx| {
+                #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+                super::macos::show(cx, summon);
+                #[cfg(not(any(target_os = "macos", all(test, feature = "ui-tests"))))]
+                if let Some(handle) = cx
+                    .windows()
+                    .into_iter()
+                    .find_map(|w| w.downcast::<Reader>())
+                {
+                    let _ = handle.update(cx, summon);
+                }
+            });
         }
     })
 }
@@ -92,6 +103,29 @@ pub(super) fn capture_summon(cx: &mut gpui::HeadlessAppContext, output: &std::pa
         .unwrap()
         .save(output.join("summon.png"))
         .unwrap();
+    for (name, url) in [
+        ("quicklink-search", "quickref://search?q=orbit:rotate"),
+        (
+            "quicklink-show",
+            "quickref://show?ref=rust-collections:HashMap::get",
+        ),
+    ] {
+        window
+            .update(cx, |reader, window, cx| {
+                super::macos::apply_link(
+                    reader,
+                    window,
+                    cx,
+                    quickref::Quicklink::parse(url).unwrap(),
+                );
+            })
+            .unwrap();
+        super::tests::draw_after_keys(cx, window, "");
+        cx.capture_screenshot(window.into())
+            .unwrap()
+            .save(output.join(format!("{name}.png")))
+            .unwrap();
+    }
 }
 
 #[cfg(all(test, feature = "ui-tests"))]
@@ -99,6 +133,34 @@ mod tests {
     use super::*;
     use crate::{Session, open_reader};
     use gpui::{TestAppContext, VisualTestContext};
+
+    #[gpui::test]
+    async fn shortcut_reopens_closed_reader_with_global_search(cx: &mut TestAppContext) {
+        let (tx, rx) = mpsc::unbounded();
+        let _task = cx.update(|cx| {
+            crate::macos::install(cx, Session::reference_fixture);
+            crate::macos::reopen(cx);
+            listen(rx, cx)
+        });
+        cx.run_until_parked();
+        let first = cx.read(|cx| cx.windows()[0]);
+        cx.simulate_keystrokes(first, "cmd-l cmd-w");
+        assert!(cx.read(|cx| cx.windows().is_empty()));
+        tx.unbounded_send(GlobalHotKeyEvent {
+            id: shortcut().id(),
+            state: HotKeyState::Pressed,
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let next = cx.read(|cx| cx.windows()[0].downcast::<Reader>().unwrap());
+        cx.simulate_keystrokes(next.into(), "m a p");
+        next.update(cx, |reader, _, _| {
+            let picker = reader.session.picker.as_ref().unwrap();
+            assert!(!picker.scoped);
+            assert_eq!(picker.query, "map");
+        })
+        .unwrap();
+    }
 
     #[gpui::test]
     async fn summon_focuses_fresh_global_search(cx: &mut TestAppContext) {
@@ -110,7 +172,7 @@ mod tests {
             .await
             .unwrap();
         let (tx, rx) = mpsc::unbounded();
-        let _task = cx.update(|cx| listen(window, rx, cx));
+        let _task = cx.update(|cx| listen(rx, cx));
         let other = cx.add_window(|_, _| gpui::EmptyView);
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let reader = window.root(&mut cx).unwrap();

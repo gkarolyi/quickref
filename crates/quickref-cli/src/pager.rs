@@ -3,13 +3,13 @@ use std::{
     io::{self, IsTerminal, Write},
     process::{Command, Stdio},
 };
-use unicode_width::UnicodeWidthStr;
+use textwrap::core::display_width;
 
 fn exceeds_screen(text: &str, columns: usize, rows: usize) -> bool {
     // Leave a line for the prompt. A single line may wrap many times.
     let mut remaining = rows;
     for line in text.lines() {
-        let height = line.width().div_ceil(columns).max(1);
+        let height = display_width(line).div_ceil(columns).max(1);
         if height >= remaining {
             return true;
         }
@@ -18,11 +18,7 @@ fn exceeds_screen(text: &str, columns: usize, rows: usize) -> bool {
     false
 }
 
-/// Return false to print directly, including when a configured pager won't start.
-pub fn display(text: &str) -> bool {
-    if !io::stdout().is_terminal() || env::var("TERM").as_deref() == Ok("dumb") {
-        return false;
-    }
+pub fn size() -> (usize, usize) {
     #[cfg(unix)]
     let size = rustix::termios::tcgetwinsize(io::stdout())
         .ok()
@@ -30,13 +26,25 @@ pub fn display(text: &str) -> bool {
         .filter(|&(w, h)| w > 0 && h > 0);
     #[cfg(not(unix))]
     let size = None;
-    let (width, height) = size.unwrap_or((80, 24));
+    size.unwrap_or((80, 24))
+}
+
+pub fn interactive() -> bool {
+    io::stdout().is_terminal() && env::var("TERM").as_deref() != Ok("dumb")
+}
+
+/// Return false to print directly, including when a configured pager won't start.
+pub fn display(text: &str) -> bool {
+    if !interactive() {
+        return false;
+    }
+    let (width, height) = size();
     if !exceeds_screen(text, width, height) {
         return false;
     }
 
     // Support quoted arguments, but never evaluate PAGER as shell code.
-    let pager = env::var("PAGER").unwrap_or_else(|_| "less -FX".into());
+    let pager = env::var("PAGER").unwrap_or_else(|_| "less -RFX".into());
     let Some(words) = shlex::split(&pager) else {
         return false;
     };
@@ -67,5 +75,6 @@ mod tests {
         assert!(exceeds_screen("1234\n\n5\n", 4, 3));
         assert!(exceeds_screen("1234文\nx", 4, 3));
         assert!(!exceeds_screen("文文\nx", 4, 3));
+        assert!(!exceeds_screen("\x1b[1;36m文文\x1b[0m\nx", 4, 3));
     }
 }

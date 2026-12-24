@@ -5,6 +5,14 @@ fn value(name: &'static str) -> Arg {
     Arg::new(name).value_parser(NonEmptyStringValueParser::new())
 }
 
+fn plain() -> Arg {
+    Arg::new("plain")
+        .long("plain")
+        .action(ArgAction::SetTrue)
+        .conflicts_with("json")
+        .help("Use plain text even on an interactive terminal (automatic when piped)")
+}
+
 pub fn cli() -> Command {
     Command::new("quickref-cli")
         .version(env!("CARGO_PKG_VERSION"))
@@ -15,10 +23,13 @@ pub fn cli() -> Command {
             .help("Write one JSON value to stdout instead of human-readable text"))
         .after_help("Profile: QUICKREF_HOME, then QUICKREF_GPUI_HOME, then ~/.quickref-gpui.\n\
             list, toc, search and show work offline and do not change your reading history.\n\
+            list, search and show style terminal output. Use --plain or NO_COLOR=1 to\n\
+            disable styling. Pipes, redirected files and TERM=dumb use plain text by default.\n\
             discover, install and website may access the network.\n\
             Errors go to stderr with a nonzero exit.\n\n\
             Examples:\n  quickref-cli list\n  quickref-cli search 'HashMap' --json\n  quickref-cli help show")
         .subcommand(Command::new("list")
+            .arg(plain())
             .about("List installed source IDs, versions and names (offline)")
             .after_help("Use an ID with search --source. JSON returns an array with id, version, name\n\
                 and attribution; an empty library returns [].\n\n\
@@ -34,6 +45,7 @@ pub fn cli() -> Command {
                 a table of contents returns [].\n\n\
                 Examples:\n  quickref-cli toc book\n  quickref-cli toc book --version 1 --json"))
         .subcommand(Command::new("search")
+            .arg(plain())
             .about("Rank installed symbols and print references and IDs for show (offline)")
             .arg(value("query").value_name("QUERY").required(true)
                 .help("Symbol or fuzzy query; try 'chapter symbol' for books. Optional source: prefix (up to 4096 bytes)"))
@@ -49,19 +61,23 @@ pub fn cli() -> Command {
                 Search again after an older desktop changes the library.\n\n\
                 Examples:\n  quickref-cli search 'rust:HashMap' --limit 5\n  quickref-cli search 'HashMap::get' --source rust-collections --version 1.85.0 --json"))
         .subcommand(Command::new("show")
-            .about("Read an installed symbol's full page as plain text (offline)")
+            .about("Read a symbol's documentation as terminal text, plain text or Markdown (offline)")
+            .arg(plain().conflicts_with("markdown"))
+            .arg(Arg::new("markdown").long("markdown").action(ArgAction::SetTrue)
+                .help("Print Markdown with language-tagged code fences; with --json, add a markdown field"))
             .arg(value("id").value_name("REFERENCE_OR_ID").required(true)
                 .help("SOURCE[@VERSION]:SYMBOL or an installed-N ID from search or toc"))
             .arg(Arg::new("no-pager").long("no-pager").action(ArgAction::SetTrue)
-                .help("Print directly instead of paging long pages ($PAGER, default: less -FX)"))
+                .help("Print directly instead of paging long pages ($PAGER, default: less -RFX)"))
             .after_help("Use the source ID from list and the exact, case-sensitive symbol name. Only the\n\
                 first colon separates them. If several entries match, show lists candidates on\n\
                 stderr. Specify a version or use the installed ID for a particular overload.\n\n\
                 Paging applies only to terminal text. Press q to quit less. Set PAGER='' to disable.\n\n\
-                One page may cover multiple symbols. JSON includes the search fields (id, reference,\n\
+            Show the indexed section and its subsections, or the page when no reliable section\n\
+            is available. JSON includes the search fields (id, reference,\n\
                 source_id), path, fragment (or null), attribution and text. If an older desktop\n\
                 changed the library, search again: a reused ID can point to a different symbol.\n\n\
-                Examples (use installed sources or a result ID):\n  quickref-cli show 'rust:HashMap::entry'\n  quickref-cli show 'python@3.13:dict.get' --json\n  quickref-cli show installed-42"))
+            Examples:\n  quickref-cli show 'rust:HashMap::entry' --markdown\n  quickref-cli show 'python@3.13:dict.get' --markdown --json\n  quickref-cli show installed-42"))
         .subcommand(Command::new("discover")
             .about("Find downloadable DevDocs docsets (may access the network)")
             .arg(value("query").value_name("QUERY").help("Case-insensitive substring of name, ID or version; omit to list all"))

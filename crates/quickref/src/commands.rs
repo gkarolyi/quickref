@@ -24,6 +24,8 @@ enum Command {
     SearchCatalog,
     RefreshCatalog,
     Install(Request),
+    #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+    InstallCli,
 }
 
 struct Row {
@@ -86,9 +88,9 @@ impl Row {
                 let command = self.command.clone();
                 d.cursor_pointer()
                     .hover(|d| d.bg(rgb(RULE)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.select_command(i, cx);
-                        this.run_command(command.clone(), cx);
+                        this.run_command(command.clone(), window, cx);
                     }))
             })
     }
@@ -135,6 +137,14 @@ fn commands(query: &str, sources: &[Source], catalog: Catalog, docsets_only: boo
         command,
     })
     .collect();
+    #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+    if !docsets_only && matches("Install Command Line Tool quickref-cli") {
+        rows.push(Row {
+            title: super::macos::cli::TITLE.into(),
+            detail: "quickref-cli".into(),
+            command: Command::InstallCli,
+        });
+    }
     let browse = !docsets_only && q.is_empty();
     if browse {
         rows.insert(
@@ -265,7 +275,7 @@ impl Reader {
         self.switch(Screen::Reader);
     }
 
-    fn run_command(&mut self, cmd: Command, cx: &mut Context<Self>) {
+    fn run_command(&mut self, cmd: Command, _window: &mut Window, cx: &mut Context<Self>) {
         match cmd {
             Command::SearchCatalog | Command::RefreshCatalog => {
                 if self.command_input.read(cx).value().trim().is_empty() {
@@ -280,6 +290,12 @@ impl Reader {
                     self.library.palette.open_after_install = Some(request.clone());
                     self.install(vec![request], cx);
                 }
+            }
+            #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+            Command::InstallCli => {
+                self.command = None;
+                self.library.reset_focus = true;
+                super::macos::cli::run(_window, cx);
             }
             Command::Open(source) => self.open_from_palette(&source),
             Command::Screen(s) => {
@@ -355,10 +371,10 @@ impl Reader {
                             cx,
                         );
                     }))
-                    .capture_action(cx.listener(move |this, _: &input::Enter, _, cx| {
+                    .capture_action(cx.listener(move |this, _: &input::Enter, window, cx| {
                         cx.stop_propagation();
                         if let Some(cmd) = active.clone() {
-                            this.run_command(cmd, cx);
+                            this.run_command(cmd, window, cx);
                         }
                     }))
                     .child(

@@ -1,5 +1,7 @@
 mod command;
 mod pager;
+mod section;
+mod terminal;
 mod text;
 mod website;
 
@@ -110,12 +112,16 @@ fn run(args: &ArgMatches) -> Result<String> {
     }
 
     let root = profile_dir()?;
+    let styled = || !json && !args.get_flag("plain") && terminal::enabled();
     match command {
         "list" => {
             let sources = Library::open_read_only(&root)?
                 .map(|db| db.sources())
                 .transpose()?
                 .unwrap_or_default();
+            if styled() && !sources.is_empty() {
+                return Ok(terminal::sources(&sources));
+            }
             output(json, &sources, || {
                 rows(
                     &sources,
@@ -140,6 +146,9 @@ fn run(args: &ArgMatches) -> Result<String> {
                 .take(limit.into())
                 .map(|m| Symbol::new(m.hit))
                 .collect();
+            if styled() && !hits.is_empty() {
+                return Ok(terminal::hits(&hits));
+            }
             output(json, &hits, || {
                 rows(
                     &hits,
@@ -148,7 +157,13 @@ fn run(args: &ArgMatches) -> Result<String> {
                 )
             })
         }
-        "show" => show(&root, arg("id").unwrap(), json),
+        "show" => show(
+            &root,
+            arg("id").unwrap(),
+            json,
+            args.get_flag("markdown"),
+            styled(),
+        ),
         "discover" => discover(
             &root,
             arg("query").unwrap_or_default(),
@@ -241,20 +256,13 @@ struct Page {
     fragment: Option<String>,
     attribution: String,
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    markdown: Option<String>,
 }
 
 fn resolve(db: &Library, target: &str) -> Result<String> {
-    let Some((scope, name)) = target.split_once(':') else {
-        return Ok(target.to_owned()); // document validates legacy installed-N IDs.
-    };
-    let (source, version) = scope
-        .split_once('@')
-        .map_or((scope, None), |(s, v)| (s, Some(v)));
-    if source.is_empty() || version == Some("") || name.trim().is_empty() {
-        return Err("Invalid reference. Expected SOURCE[@VERSION]:SYMBOL.".into());
-    }
     let matches: Vec<_> = db
-        .exact_symbols(source, version, name)?
+        .show_candidates(target)?
         .into_iter()
         .map(Symbol::new)
         .collect();
@@ -272,12 +280,39 @@ fn resolve(db: &Library, target: &str) -> Result<String> {
     }
 }
 
-fn show(root: &Path, target: &str, json: bool) -> Result<String> {
+fn show(root: &Path, target: &str, json: bool, markdown: bool, styled: bool) -> Result<String> {
     let db =
         Library::open_read_only(root)?.ok_or("No installed docsets. Try quickref-cli discover.")?;
-    let doc = db.document(&resolve(&db, target)?, None)?;
+    let mut doc = db.document(&resolve(&db, target)?, None)?;
+    if let Some(html) = section::select(&doc) {
+        doc.html = html;
+    }
+    let hit = doc.linked_symbol.ok_or("Installed symbol not found")?;
+    if styled
+        && !markdown
+        && let Ok(body) = text::markdown(&doc.html, &hit.source, &hit.source_id)
+    {
+        let mut location = doc.path;
+        if let Some(fragment) = doc.fragment {
+            location.push('#');
+            location.push_str(&fragment);
+        }
+        return Ok(terminal::page(
+            &Symbol::new(hit),
+            &location,
+            &doc.attribution,
+            &body,
+        ));
+    }
+    let markdown = markdown
+        .then(|| text::markdown(&doc.html, &hit.source, &hit.source_id))
+        .transpose()?;
+    if !json && let Some(body) = markdown {
+        return Ok(body + "\n");
+    }
     let page = Page {
-        symbol: Symbol::new(doc.linked_symbol.ok_or("Installed symbol not found")?),
+        symbol: Symbol::new(hit),
+        markdown,
         path: doc.path,
         fragment: doc.fragment,
         attribution: doc.attribution,

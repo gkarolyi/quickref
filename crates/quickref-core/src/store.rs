@@ -671,6 +671,22 @@ impl Library {
         Ok(self.db.query_row("SELECT s.slug,s.name,s.version,s.attribution FROM sources s JOIN symbols i ON i.source_key=s.key WHERE i.id=?1", [id], |r| Ok(Source { id:r.get(0)?,name:r.get(1)?,version:r.get(2)?,attribution:r.get(3)? }))?)
     }
 
+    /// Resolve a CLI or quicklink `show` target without guessing between overloads.
+    pub fn show_candidates(&self, target: &str) -> Result<Vec<Hit>> {
+        let Some((scope, name)) = target.split_once(':') else {
+            return Ok(self.symbol(installed_id(target)?)?.into_iter().collect());
+        };
+        let (source, version) = scope
+            .split_once('@')
+            .map_or((scope, None), |(s, v)| (s, Some(v)));
+        if source.is_empty() || version == Some("") || name.trim().is_empty() {
+            return Err(invalid(
+                "Invalid reference. Expected SOURCE[@VERSION]:SYMBOL.",
+            ));
+        }
+        self.exact_symbols(source, version, name)
+    }
+
     /// Return every case-sensitive match, including overloads and distinct versions.
     pub fn exact_symbols(
         &self,

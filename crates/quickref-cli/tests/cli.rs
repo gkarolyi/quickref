@@ -31,6 +31,97 @@ fn error(root: &Path, args: &[&str]) -> String {
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures");
 
+#[cfg(target_os = "linux")]
+#[test]
+fn interactive_lookups_style_only_human_output() {
+    use rustix::pty::{self, OpenptFlags};
+    use std::io::Read;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    Library::open(root)
+        .unwrap()
+        .import(&Path::new(FIXTURES).join("rust.quickref"))
+        .unwrap();
+    let tty = |args: &[&str], term: &str, no_color: &str| {
+        let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC;
+        let master = pty::openpt(flags).unwrap();
+        pty::unlockpt(&master).unwrap();
+        let slave = pty::ioctl_tiocgptpeer(&master, flags).unwrap();
+        let mut child = cli(root)
+            .args(args)
+            .env("TERM", term)
+            .env("NO_COLOR", no_color)
+            .env("PAGER", "")
+            .stdout(slave)
+            .spawn()
+            .unwrap();
+        let mut bytes = vec![];
+        // Linux returns EIO after the last slave descriptor is closed.
+        if let Err(e) = fs::File::from(master).read_to_end(&mut bytes) {
+            assert_eq!(e.raw_os_error(), Some(rustix::io::Errno::IO.raw_os_error()));
+        }
+        assert!(child.wait().unwrap().success());
+        String::from_utf8(bytes).unwrap().replace("\r\n", "\n")
+    };
+    let target = "rust-collections:Entry::or_insert_with";
+    for args in [&["list"][..], &["search", "Entry"], &["show", target]] {
+        let piped = success(cli(root).args(args));
+        assert!(!piped.contains('\x1b'));
+        let styled = tty(args, "xterm", "");
+        assert!(styled.contains("\x1b[1;36m"));
+        assert_eq!(tty(args, "dumb", ""), piped);
+        assert_eq!(tty(args, "xterm", "1"), piped);
+        assert_eq!(tty(&[args, &["--plain"]].concat(), "xterm", ""), piped);
+        let json_args = [args, &["--json"]].concat();
+        assert_eq!(
+            tty(&json_args, "xterm", ""),
+            success(cli(root).args(&json_args))
+        );
+    }
+    for args in [
+        vec!["show", target, "--markdown"],
+        vec!["show", target, "--markdown", "--json"],
+    ] {
+        assert_eq!(tty(&args, "xterm", ""), success(cli(root).args(&args)));
+    }
+}
+
+#[test]
+fn markdown_show_keeps_the_json_contract_and_mixed_languages() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    Library::open(root)
+        .unwrap()
+        .import(&Path::new(FIXTURES).join("rust.quickref"))
+        .unwrap();
+    let target = "rust-collections:Entry::or_insert_with";
+    let plain = json(root, &["show", target]);
+    let mut rich = json(root, &["show", target, "--markdown"]);
+    let body = rich.as_object_mut().unwrap().remove("markdown").unwrap();
+    assert_eq!(plain, rich);
+    let md = body.as_str().unwrap();
+    assert_eq!(
+        success(cli(root).args(["show", target, "--markdown"])),
+        format!("{md}\n")
+    );
+    assert!(md.contains("```rust\npub fn or_insert_with<F: FnOnce() -> V>(\n    self,"));
+    assert!(!md.contains("Entry::and") && !md.contains("map.html#entry"));
+    assert!(
+        !plain["text"]
+            .as_str()
+            .unwrap()
+            .contains("Entry::and_modify")
+    );
+    let entry = success(cli(root).args(["show", "rust-collections:Entry", "--markdown"]));
+    assert!(entry.contains("```bash\n") && entry.contains("[HashMap::entry](map.html#entry)"));
+    let page = success(cli(root).args(["show", "rust-collections:HashMap", "--markdown"]));
+    assert!(page.starts_with("## HashMap\n") && page.contains("## HashMap::new"));
+    assert!(page.contains("`Eq` and `Hash`"));
+    assert!(page.contains("* Read a value with [get](#get)."));
+    assert!(page.contains("| Method") && page.contains("| Missing key"));
+    assert!(page.contains("\n| ---") && page.contains("| Update in place |"));
+}
+
 #[test]
 fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     let temp = tempfile::tempdir().unwrap();
@@ -100,6 +191,11 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     assert_eq!(doc, json(root, &["show", "orbit@1.2.0:rotate"]));
     let entry = json(root, &["show", "rust-collections:HashMap::entry"]);
     assert_eq!(entry["fragment"], "entry");
+    let section = entry["text"].as_str().unwrap();
+    assert!(
+        section.starts_with("HashMap::entry") && section.contains("Choosing an update strategy")
+    );
+    assert!(!section.contains("pub fn get<"));
     for reference in [
         "rust:HashMap::entry",
         "orbit:Rotate",
@@ -118,6 +214,7 @@ fn list_search_and_show_share_the_desktop_profile_without_recording_history() {
     let text = doc["text"].as_str().unwrap();
     assert!(text.contains("let east = Vec2(1, 0)\nlet north = rotate(east, π / 2)"));
     assert!(!text.contains("<pre>") && !text.contains("base64"));
+    assert!(!text.contains("rotateAxis"));
     let human = success(cli(root).args(["show", id]));
     assert!(human.contains("#rotate(angle)") && human.contains(text));
     assert!(db.last_page().unwrap().is_none());
