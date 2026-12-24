@@ -2,7 +2,7 @@ name: Native release builds
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
 
 permissions:
@@ -94,3 +94,32 @@ jobs:
           name: QuickRef-macOS-arm64
           path: artifacts/QuickRef-*.dmg
           if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [linux, macos]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: QuickRef-*
+          path: artifacts
+          merge-multiple: true
+      - name: Publish verified packages under the version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          base="artifacts/QuickRef-${TAG#v}"
+          packages=("$base-linux-x86_64.tar.gz" "$base-linux-aarch64.tar.gz" "$base-macos-arm64.dmg")
+          for package in "${packages[@]}"; do
+            test -s "$package"
+          done
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "${packages[@]}"
