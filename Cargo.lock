@@ -4935,7 +4935,7 @@ dependencies = [
 
 [[package]]
 name = "quickref"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -4978,7 +4978,7 @@ dependencies = [
 
 [[package]]
 name = "quickref-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "ego-tree 0.10.0",
@@ -4997,7 +4997,7 @@ dependencies = [
 
 [[package]]
 name = "quickref-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "cap-std",
