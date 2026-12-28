@@ -39,14 +39,18 @@ pub(super) fn install(cx: &mut App) {
         Ok(manager) => {
             cx.set_global(Registration {
                 _manager: manager,
-                _listener: listen(rx, cx),
+                _listener: listen(rx, cx, hide),
             });
         }
         Err(error) => eprintln!("QuickRef: cannot register Ctrl+Alt+Space: {error}"),
     }
 }
 
-fn listen(mut events: mpsc::UnboundedReceiver<GlobalHotKeyEvent>, cx: &App) -> Task<()> {
+fn listen(
+    mut events: mpsc::UnboundedReceiver<GlobalHotKeyEvent>,
+    cx: &App,
+    hide: impl Fn(&mut Window, &mut Context<Reader>) + 'static,
+) -> Task<()> {
     let id = shortcut().id();
     cx.spawn(async move |cx| {
         while let Some(event) = events.next().await {
@@ -54,19 +58,34 @@ fn listen(mut events: mpsc::UnboundedReceiver<GlobalHotKeyEvent>, cx: &App) -> T
                 continue;
             }
             cx.update(|cx| {
-                #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
-                super::macos::show(cx, summon);
-                #[cfg(not(any(target_os = "macos", all(test, feature = "ui-tests"))))]
                 if let Some(handle) = cx
                     .windows()
                     .into_iter()
                     .find_map(|w| w.downcast::<Reader>())
                 {
-                    let _ = handle.update(cx, summon);
+                    let _ = handle.update(cx, |reader, window, cx| {
+                        if window.is_window_active() {
+                            hide(window, cx);
+                        } else {
+                            summon(reader, window, cx);
+                        }
+                    });
+                } else {
+                    #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
+                    super::macos::show(cx, summon);
                 }
             });
         }
     })
+}
+
+fn hide(_window: &mut Window, _cx: &mut Context<Reader>) {
+    #[cfg(target_os = "macos")]
+    _cx.hide();
+    // The Linux app-level hide API is a no-op. Let the X11 window manager
+    // iconify the window; activation requests restore it on the next press.
+    #[cfg(target_os = "linux")]
+    _window.minimize_window();
 }
 
 fn summon(reader: &mut Reader, window: &mut Window, cx: &mut Context<Reader>) {
@@ -75,6 +94,7 @@ fn summon(reader: &mut Reader, window: &mut Window, cx: &mut Context<Reader>) {
     if reader.command.is_some() {
         reader.toggle_commands(window, cx);
     }
+    reader.close_font_picker();
     reader.docset_menu = None;
     reader.session.cancel();
     // Re-enter edit mode on render to clear and refocus even an already-open picker.
@@ -140,7 +160,7 @@ mod tests {
         let _task = cx.update(|cx| {
             crate::macos::install(cx, Session::reference_fixture);
             crate::macos::reopen(cx);
-            listen(rx, cx)
+            listen(rx, cx, |_, _| unreachable!("the reader was closed"))
         });
         cx.run_until_parked();
         let first = cx.read(|cx| cx.windows()[0]);
@@ -172,8 +192,13 @@ mod tests {
             .await
             .unwrap();
         let (tx, rx) = mpsc::unbounded();
-        let _task = cx.update(|cx| listen(rx, cx));
         let other = cx.add_window(|_, _| gpui::EmptyView);
+        let _task = cx.update(|cx| {
+            // Simulate the desktop returning focus to the previous window.
+            listen(rx, cx, move |_, cx| {
+                other.update(cx, |_, w, _| w.activate_window()).unwrap();
+            })
+        });
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let reader = window.root(&mut cx).unwrap();
         let send = |id, state| tx.unbounded_send(GlobalHotKeyEvent { id, state }).unwrap();
@@ -210,6 +235,13 @@ mod tests {
                 assert!(!picker.scoped);
                 assert_eq!(picker.query, "bear");
                 assert_eq!(picker.results[0].hit.name, "bearing");
+                assert_eq!(reader.session.current.as_ref().unwrap().hit.name, "rotate");
+            });
+            send(id, HotKeyState::Pressed);
+            cx.run_until_parked();
+            reader.read_with(&cx, |reader, cx| {
+                assert_eq!(cx.active_window(), Some(other.into()));
+                assert_eq!(reader.session.picker.as_ref().unwrap().query, "bear");
                 assert_eq!(reader.session.current.as_ref().unwrap().hit.name, "rotate");
             });
         }

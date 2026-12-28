@@ -354,11 +354,11 @@ impl Reader {
                     .on_click(click)
                     .tooltip(move |w, cx| {
                         if !section
-                            && let Some(p) = view
-                                .upgrade()
-                                .and_then(|v| v.read(cx).session.preview(&reference))
+                            && let Some(view) = view.upgrade()
+                            && let reader = view.read(cx)
+                            && let Some(p) = reader.session.preview(&reference)
                         {
-                            return preview_hint(p, cx);
+                            return preview_hint(p, reader.fonts.families(), cx);
                         }
                         hint(fallback.clone())(w, cx)
                     });

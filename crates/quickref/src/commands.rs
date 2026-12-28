@@ -242,6 +242,7 @@ impl Reader {
         if self.command.take().is_some() {
             self.library.reset_focus = true;
         } else {
+            self.close_font_picker();
             self.session.cancel();
             self.editing = false;
             self.stop_find();

@@ -1,6 +1,6 @@
 # Summon QuickRef
 
-While QuickRef is running, press **Control+Option+Space** on macOS or **Ctrl+Alt+Space** on Linux/X11 from another app. QuickRef asks the desktop to bring its existing window forward and focuses a fresh search across all installed docsets. Type immediately, then press Enter to open a result or Esc to dismiss the picker. Summoning again clears the query and scope; it does not navigate away from the current page.
+While QuickRef is running, press **Control+Option+Space** on macOS or **Ctrl+Alt+Space** on Linux/X11. From another app, this brings QuickRef forward and focuses a fresh search across all installed docsets. Type immediately, then press Enter to open a result or Esc to dismiss the picker. When QuickRef already has focus, the same shortcut hides the app on macOS or minimizes its window on X11 without navigating away from the current page.
 
 On **macOS**, **⌘W** or the red close button closes the window without quitting. Click QuickRef in the Dock or choose **File → Show QuickRef** (**⌘N**) to reopen it. **Control+Option+Space** also reopens it with the search field focused. **⌘Q** quits and releases the shortcut. On **Linux**, closing the last window quits QuickRef.
 

@@ -18,27 +18,46 @@ macro_rules! icon {
 mod sidebar;
 pub(super) use sidebar::Sidebar;
 
-struct Hint(SharedString, Vec<quickref::Snippet>, Option<&'static str>);
+struct Hint(
+    SharedString,
+    Vec<quickref::Snippet>,
+    Option<&'static str>,
+    Option<(SharedString, SharedString)>,
+);
 
-pub(super) fn preview_hint(preview: quickref::Preview, cx: &mut App) -> AnyView {
-    cx.new(|_| Hint::from(preview)).into()
+pub(super) fn preview_hint(
+    preview: quickref::Preview,
+    families: (SharedString, SharedString),
+    cx: &mut App,
+) -> AnyView {
+    cx.new(|_| Hint::preview(preview, families)).into()
 }
 
-impl From<quickref::Preview> for Hint {
-    fn from(preview: quickref::Preview) -> Self {
+impl Hint {
+    fn preview(preview: quickref::Preview, families: (SharedString, SharedString)) -> Self {
         let lang = super::syntax::source_language(&preview.source, &preview.source_id);
-        Self(preview.title.into(), preview.snippets, lang)
+        Self(preview.title.into(), preview.snippets, lang, Some(families))
     }
 }
 
 #[cfg(all(test, feature = "ui-tests"))]
 pub(super) fn capture_preview(cx: &mut HeadlessAppContext, output: &std::path::Path) {
+    use super::fonts::Kind;
     let session = quickref::Session::reference_fixture().unwrap();
     let hit = session.current.as_ref().unwrap().hit.clone();
     let preview = session.preview(&quickref::Reference::Symbol(hit)).unwrap();
     let window = cx
         .open_window(size(px(440.), px(150.)), move |_, cx| {
-            cx.new(|_| Hint::from(preview))
+            super::init_theme(cx);
+            cx.new(|_| {
+                Hint::preview(
+                    preview,
+                    (
+                        Kind::Text.default_family().into(),
+                        Kind::Code.default_family().into(),
+                    ),
+                )
+            })
         })
         .unwrap();
     cx.run_until_parked();
@@ -61,13 +80,14 @@ impl Render for Hint {
             .px_2()
             .py_1()
             .max_w(px(440.))
+            .when_some(self.3.as_ref(), |d, (text, _)| d.font_family(text.clone()))
             .child(self.0.clone())
             .children(self.1.iter().map(|snippet| match snippet {
                 quickref::Snippet::Code(text, label) => {
                     let lang = label.as_deref().map_or(self.2, super::syntax::language);
                     let spans = super::syntax::highlights(lang, text);
                     div()
-                        .font_family(MONO)
+                        .when_some(self.3.as_ref(), |d, (_, code)| d.font_family(code.clone()))
                         .my_1()
                         .p_1()
                         .rounded_sm()
@@ -84,7 +104,13 @@ impl Render for Hint {
                             },
                         )
                     });
-                    div().child(StyledText::new(text.clone()).with_highlights(spans))
+                    let code = &self.3.as_ref().expect("preview uses reader fonts").1;
+                    div().child(super::article::styled_prose(
+                        text,
+                        spans.collect(),
+                        inline,
+                        code,
+                    ))
                 }
             }))
     }
@@ -92,7 +118,10 @@ impl Render for Hint {
 
 pub(super) fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text = text.into();
-    move |_, cx| cx.new(|_| Hint(text.clone(), Vec::new(), None)).into()
+    move |_, cx| {
+        cx.new(|_| Hint(text.clone(), Vec::new(), None, None))
+            .into()
+    }
 }
 
 fn tool(id: &'static str, label: &'static str, icon: Svg) -> Stateful<Div> {

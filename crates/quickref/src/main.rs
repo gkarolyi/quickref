@@ -10,6 +10,7 @@ use collection::{Collection, Screen};
 mod chrome;
 mod commands;
 mod find;
+mod fonts;
 #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
 mod macos;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -48,6 +49,7 @@ struct Reader {
     docset_menu: Option<usize>,
     docset_scroll: gpui::ScrollHandle,
     font_size: i32,
+    fonts: fonts::Fonts,
     copied: Option<(std::rc::Weak<[quickref::Block]>, usize)>,
     copy_timer: Option<gpui::Task<()>>,
     outline_width: u32,
@@ -156,6 +158,7 @@ impl Reader {
     }
 
     fn change_scope(&mut self, scoped: bool, cx: &mut Context<Self>) -> Result<()> {
+        self.close_font_picker();
         let query = self
             .session
             .picker
@@ -339,6 +342,7 @@ impl Render for Reader {
                         page,
                         self.find.as_ref(),
                         self.font_size,
+                        &self.fonts,
                         window.viewport_size().width
                             - px(if self.show_outline {
                                 self.outline_width as f32
@@ -415,6 +419,16 @@ impl Render for Reader {
                     cx.notify();
                 }))
             })
+            .when(
+                self.fonts.picking.is_some() && !editing && self.command.is_none(),
+                |d| {
+                    d.capture_action(cx.listener(|this, _: &input::Escape, _, cx| {
+                        cx.stop_propagation();
+                        this.close_font_picker();
+                        cx.notify();
+                    }))
+                },
+            )
             .when(self.find.is_some(), |d| {
                 d.capture_action(cx.listener(|this, _: &input::Escape, _, cx| {
                     cx.stop_propagation();
@@ -535,6 +549,7 @@ impl Render for Reader {
 
 fn init_theme(cx: &mut App) {
     if !cx.has_global::<gpui_base::Theme>() {
+        fonts::register(cx);
         gpui_base::init(cx);
         let theme = gpui_base::Theme::global_mut(cx);
         theme.appearance = gpui_base::ThemeAppearance::Dark;
@@ -594,6 +609,7 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
             show_outline: true,
             docset_menu: None,
             docset_scroll: Default::default(),
+            fonts: fonts::Fonts::new(&session.root, window, cx),
             font_size: std::fs::read_to_string(session.root.join("reader-size"))
                 .ok()
                 .and_then(|s| s.parse::<i32>().ok())
@@ -624,11 +640,16 @@ fn open_reader(session: Session, window: &mut Window, cx: &mut App) -> gpui::Ent
 }
 
 fn main() -> Result<()> {
-    if std::env::args_os()
-        .nth(1)
+    let arg = std::env::args_os().nth(1);
+    if arg
+        .as_ref()
         .is_some_and(|arg| arg == "--version" || arg == "-V")
     {
         println!("QuickRef {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if arg.is_some_and(|arg| arg == "--font-licenses") {
+        print!("{}", fonts::LICENSES);
         return Ok(());
     }
     let session = Session::desktop()?;
@@ -958,6 +979,7 @@ mod tests {
             .unwrap();
 
         palette::capture_frames(&mut cx, &output);
+        fonts::capture(&mut cx, &output);
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         shortcut::capture_summon(&mut cx, &output);
     }
