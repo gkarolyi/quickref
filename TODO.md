@@ -14,5 +14,9 @@
 - [ ] Add native Wayland global shortcuts where the compositor supports them.
 - [ ] Add native menus, broader app state restoration and accessibility coverage.
 - [ ] Add developer integrations: Raycast, MCP and Zed.
-- [ ] Add a font picker and improve the default font.
+- [x] Add a reader font picker with bundled defaults and support for installed fonts.
 - [x] Limit discovery and automatic installation to DevDocs in the app and CLI. Remove Dash/Zeal catalog and feed requests and direct Dash downloads, but keep local `.docset` imports.
+- [ ] improve command palette experience - most settings should be there
+- [x] Move command-line tool installation out of Settings; keep it in the command palette.
+- [x] Make the global shortcut hide QuickRef when it is active.
+- [ ] TOC for API documentation like rails guides, rust book etc

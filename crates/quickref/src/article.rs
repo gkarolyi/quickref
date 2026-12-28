@@ -1,5 +1,6 @@
 mod book;
 
+use super::fonts::Fonts;
 use super::theme::*;
 use gpui::{prelude::*, *};
 use gpui_base::StyledExt;
@@ -19,17 +20,56 @@ fn with_matches(mut spans: Spans, matches: Spans) -> Spans {
     spans
 }
 
+// GPUI applies font overrides to whole highlight runs, so split runs at
+// inline-code boundaries even when a find match or link crosses them.
+pub(super) fn styled_prose(
+    text: &str,
+    spans: Spans,
+    inline: &[std::ops::Range<usize>],
+    code_font: &SharedString,
+) -> StyledText {
+    let styled = StyledText::new(text.to_owned());
+    if inline.is_empty() {
+        return styled.with_highlights(spans);
+    }
+    let mut edges: Vec<_> = spans
+        .iter()
+        .map(|(span, _)| span)
+        .chain(inline)
+        .flat_map(|range| [range.start, range.end])
+        .collect();
+    edges.sort_unstable();
+    edges.dedup();
+    let mut spans = spans.into_iter().peekable();
+    let runs = edges.windows(2).map(|edge| {
+        let (start, end) = (edge[0], edge[1]);
+        while spans.peek().is_some_and(|(r, _)| r.end <= start) {
+            spans.next();
+        }
+        let style = spans
+            .peek()
+            .filter(|(r, _)| r.start <= start)
+            .map_or_else(HighlightStyle::default, |(_, style)| *style);
+        (start..end, style)
+    });
+    styled.with_highlights(runs).with_font_family_overrides(
+        inline
+            .iter()
+            .cloned()
+            .map(|range| (range, code_font.clone())),
+    )
+}
+
 fn heading(scale: f32) -> StyleRefinement {
     StyleRefinement::default()
-        .font_family(MONO)
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(21. * scale))
         .line_height(px(30. * scale))
 }
 
-fn code_style(scale: f32) -> StyleRefinement {
+fn code_style(scale: f32, family: SharedString) -> StyleRefinement {
     StyleRefinement::default()
-        .font_family(MONO)
+        .font_family(family)
         .text_size(px(13. * scale))
         .line_height(px(21. * scale))
 }
@@ -86,6 +126,7 @@ pub fn article(
     page: &Page,
     find: Option<&super::find::Find>,
     size: i32,
+    fonts: &Fonts,
     width: Pixels,
     copied: Option<usize>,
     cx: &mut Context<super::Reader>,
@@ -99,11 +140,12 @@ pub fn article(
     let attribution = page.attribution.clone();
     let find = find.cloned();
     let scroll = page.scroll.clone();
+    let (body_font, code_font) = fonts.families();
     let style = TextViewStyle::default()
         .with_dark(true)
         .with_heading(move |_| heading(scale))
-        .with_code_block(code_style(scale))
-        .with_inline_code_style(code_style(scale))
+        .with_code_block(code_style(scale, code_font.clone()))
+        .with_inline_code_style(code_style(scale, code_font.clone()))
         .with_table(StyleRefinement::default().bg(rgb(PANEL)))
         .with_table_head(
             StyleRefinement::default()
@@ -147,6 +189,8 @@ pub fn article(
         width: (width - px(64.)).max(px(1.)),
         stack_actions: width < px(200. + 460. * scale),
         scale,
+        body_font,
+        code_font,
         copied,
         style,
         references,
@@ -240,6 +284,8 @@ struct BlockContext {
     width: Pixels,
     stack_actions: bool,
     scale: f32,
+    body_font: SharedString,
+    code_font: SharedString,
     copied: Option<usize>,
     style: TextViewStyle,
     references: std::rc::Rc<References>,
@@ -308,10 +354,11 @@ fn render_block(
     let copy_view = view.clone();
     let marks = find.map(|f| f.marks(i)).unwrap_or_default();
     let marked = !marks.is_empty();
-    let text = || StyledText::new(b.text.clone()).with_highlights(marks.clone());
+    let text = || styled_prose(&b.text, marks.clone(), &b.inline_code, &context.code_font);
     let pattern = find.and_then(|f| f.pattern.clone());
     let block = div()
         .w_full()
+        .font_family(context.body_font.clone())
         .text_size(px(16. * scale))
         .line_height(px(25. * scale))
         .when(
@@ -372,12 +419,16 @@ fn render_block(
             spans,
             ranges.iter().cloned().map(|r| (r, link_style)).collect(),
         );
-        let content =
-            StyledText::new(b.text.clone()).with_highlights(with_matches(spans, marks.clone()));
+        let spans = with_matches(spans, marks.clone());
+        let content = if code {
+            StyledText::new(b.text.clone()).with_highlights(spans)
+        } else {
+            styled_prose(&b.text, spans, &b.inline_code, &context.code_font)
+        };
         let layout = content.layout().clone();
         let block = block.when(code, |d| {
             d.relative()
-                .refine_style(&code_style(scale))
+                .refine_style(&code_style(scale, context.code_font.clone()))
                 .bg(rgb(PANEL))
                 .border_1()
                 .border_color(rgb(RULE))
@@ -404,8 +455,14 @@ fn render_block(
                     if !range.contains(&index) {
                         return None;
                     }
-                    let preview = hover.upgrade()?.read(cx).session.preview(reference)?;
-                    Some(super::chrome::preview_hint(preview, cx))
+                    let view = hover.upgrade()?;
+                    let reader = view.read(cx);
+                    let preview = reader.session.preview(reference)?;
+                    Some(super::chrome::preview_hint(
+                        preview,
+                        reader.fonts.families(),
+                        cx,
+                    ))
                 })
                 .on_click(ranges, move |ix, _, cx| {
                     let _ = view.update(cx, |reader, cx| {

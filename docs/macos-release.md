@@ -6,7 +6,7 @@ The [Native release builds workflow](https://github.com/gkarolyi/quickref/action
 
 ## Install the command line tool
 
-Move `QuickRef.app` to Applications and open it. Choose **Install Command Line Tool** in the Settings sidebar (⌘,) or search for `cli` in the command palette (⇧⌘P). This creates `~/.local/bin/quickref-cli` as a symlink to `QuickRef.app/Contents/MacOS/quickref-cli`. Updating the app in place updates the CLI too. No administrator access is needed.
+Move `QuickRef.app` to Applications and open it. Open the command palette (⇧⌘P), search for `cli`, and choose **Install Command Line Tool**. This creates `~/.local/bin/quickref-cli` as a symlink to `QuickRef.app/Contents/MacOS/quickref-cli`. Updating the app in place updates the CLI too. No administrator access is needed.
 
 Run `quickref-cli --help` in Terminal. If the command isn't found, add `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file and start a new shell.
 

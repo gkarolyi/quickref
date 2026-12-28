@@ -16,6 +16,10 @@ Drag the right edge of the outline to resize it. The highlighted row follows the
 
 Use Ctrl/Cmd with minus and plus to change the reader size (12–24 px). Press Ctrl/Cmd+0 to reset to 16 px. Press `?` in the reader for keyboard shortcuts. Code actions move above the text in narrow layouts. Copy briefly changes to Copied without adding the language label to the clipboard.
 
+In **Settings → Appearance**, choose the reader’s **Text font** and **Code font** independently. Search by family name, then click a match or press Enter to select the first result. Clear the search to find the default at the top. To use your own font, install it in your operating system first and restart QuickRef if it doesn’t appear. Choices are saved in your QuickRef profile; unavailable fonts fall back to the bundled defaults.
+
+The defaults are [Source Sans 3 (3.052)](https://github.com/adobe-fonts/source-sans/releases/tag/3.052R) for prose and [Fira Code (6.2)](https://github.com/tonsky/FiraCode/releases/tag/6.2) for code. Both are distributed under the SIL Open Font License 1.1. The original notices are in [`assets/fonts/`](../assets/fonts/) and are available from `quickref --font-licenses` (or `QuickRef.app/Contents/MacOS/quickref --font-licenses` from the app bundle).
+
 Hover an outline symbol or a linked token in code or simple prose for a local excerpt. Previews do not open external links or change history. Complex rich HTML remains with the HTML renderer. The original examples in `fixtures/fidelity.quickref` exercise Go, Python, MDN, PostgreSQL and Rails markup through the offline importer.
 
 ### Books and mathematics

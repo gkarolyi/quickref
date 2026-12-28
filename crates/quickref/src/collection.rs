@@ -67,7 +67,7 @@ impl Collection {
     }
 }
 
-fn label(text: impl Into<SharedString>) -> Div {
+pub(super) fn label(text: impl Into<SharedString>) -> Div {
     div().text_xs().text_color(rgb(MUTED)).child(text.into())
 }
 
@@ -87,7 +87,7 @@ fn badge(name: &str) -> Div {
         .child(name.chars().take(2).collect::<String>())
 }
 
-fn button(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+pub(super) fn button(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
         .cursor_pointer()
@@ -157,6 +157,7 @@ impl Reader {
     }
 
     pub(super) fn switch(&mut self, screen: Screen) {
+        self.close_font_picker();
         self.session.cancel();
         if screen == Screen::Reader && self.session.welcome {
             if let Err(e) = self.session.finish_welcome() {
@@ -234,16 +235,6 @@ impl Reader {
                 count => format!("{count} installed versions"),
             }))
             .child(div().flex_1());
-        #[cfg(any(target_os = "macos", all(test, feature = "ui-tests")))]
-        let sidebar = sidebar.when(self.unified_titlebar, |d| {
-            d.child(
-                button("install-cli", super::macos::cli::TITLE)
-                    .text_xs()
-                    .text_center()
-                    .mb_2()
-                    .on_click(cx.listener(|_, _, window, cx| super::macos::cli::run(window, cx))),
-            )
-        });
         let sidebar = sidebar.child(
             div()
                 .id("return")
@@ -275,9 +266,9 @@ impl Reader {
                 ("Forward", "Mod ]"),
                 ("Commands and docsets", "Mod Shift P"),
                 #[cfg(target_os = "linux")]
-                ("Summon QuickRef (X11)", "Ctrl Alt Space"),
+                ("Show or hide QuickRef (X11)", "Ctrl Alt Space"),
                 #[cfg(target_os = "macos")]
-                ("Summon QuickRef", "Control Option Space"),
+                ("Show or hide QuickRef", "Control Option Space"),
                 ("Settings", "Mod ,"),
                 ("Reader size: larger / smaller / reset", "Mod + / − / 0"),
                 ("Help", "?"),
@@ -318,19 +309,32 @@ impl Reader {
             );
         }
         if screen == Screen::Appearance {
-            return div().flex().flex_1().child(sidebar).child(
-                div()
-                    .p_8()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Appearance"),
-                    )
+            let picking = self.fonts.picking;
+            let panel = div()
+                .id(if picking.is_some() {
+                    "font-picker"
+                } else {
+                    "appearance-panel"
+                })
+                .overflow_y_scroll()
+                .p_6()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .text_2xl()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Appearance"),
+                );
+            let panel = if let Some(kind) = picking {
+                panel.child(self.font_picker(kind, cx))
+            } else {
+                panel
+                    .child(label("Reader fonts"))
+                    .child(self.font_settings(cx))
                     .child(label("Colour scheme"))
                     .children(SCHEMES.iter().enumerate().map(|(i, name)| {
                         button(("scheme", i), *name)
@@ -345,12 +349,8 @@ impl Reader {
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| this.set_scheme(i, cx)))
                     }))
-                    .child(label(if cfg!(target_os = "macos") {
-                        "⌘⇧P   Command palette"
-                    } else {
-                        "Ctrl+Shift+P   Command palette"
-                    })),
-            );
+            };
+            return div().flex().flex_1().min_h_0().child(sidebar).child(panel);
         }
         if screen == Screen::Discover {
             return div()
